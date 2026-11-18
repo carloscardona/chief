@@ -2378,3 +2378,33 @@ p {
 .bot-st.pending {
   color: var(--accent);
 }
+.bot-hook {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: 13px;
+}
+.bot-hook p {
+  margin: 0;
+}
+.bot-hook-key {
+  display: grid;
+  grid-template-columns: 1fr 2fr;
+  gap: 6px;
+}
+.bot-hook-btns {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.bot-st.done {
+  color: var(--green);
+}
+.bot-st.answered {
+  color: var(--accent);
+}

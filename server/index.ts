@@ -6,6 +6,7 @@ import express from 'express';
 import type { AgentEvent } from '../shared/types.ts';
 import { bus, changed, flush, readEvents, state, HOME } from './store.ts';
 import { botRoutes, newKey, turnOff } from './bot.ts';
+import { removeWebhook, saveWebhook, testWebhook } from './webhook.ts';
 import { connectTools, deleteAgent, messageAgent, pm, redoAgent, resetPM, retryLimited, stopAgent, undoAgent, userMessage } from './agents.ts';
 import { fileDiff } from './checkpoints.ts';
 import { callTool, mcpHandler, toolsVersion, workerMcpHandler } from './tools.ts';
@@ -283,6 +284,13 @@ app.post('/api/settings', wrap((req) => {
 }));
 
 // Bot inbox key: shown once when made; only its hash is kept.
+// Bot webhook: where finished bot work is reported. Set only here, by the owner, never by a bot.
+app.post('/api/botwebhook', wrap(async (req) => {
+  const b = req.body ?? {};
+  if (b.action === 'off') return removeWebhook();
+  if (b.action === 'test') return testWebhook();
+  saveWebhook(b);
+}));
 app.post('/api/botkey', wrap((req) => (req.body?.action === 'off' ? (turnOff(), { ok: true }) : { key: newKey() })));
 
 // "Try again now": forget a provider's usage limit and start whatever was waiting for it.

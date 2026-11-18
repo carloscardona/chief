@@ -108,6 +108,8 @@ For small text jobs (summarize these files, sort these emails, pull fields out a
 
 Settings › Bots gives another program (a bot of yours, a script) its own key. With it, the program can `POST /api/bot/message` (`{"from","text"}`), poll `GET /api/bot/messages/<id>` for Chief's reply, and read a trimmed `GET /api/bot/status`. The key opens nothing else: not the app, settings, stop/undo, approvals or MCP. Only a fingerprint of the key is stored (`~/.chief/bot.json`, mode 600). Requests from browsers are refused, and the limits are 20 messages and 120 reads a minute.
 
+**Bot webhook.** Settings › Bots › *Bot webhook* takes an address (https, or plain http only for this Mac or the tailnet), a header name and a key. When everything a bot message started is finished (the agents Chief started for it, and any follow-ups Chief started while reading their reports), Chief POSTs `{id, from, request, status: done|failed, reply, project, tasks, finished_at}` to it. `reply` is the agents' own reports (up to 8,000 characters), or Chief's answer if it started no work. It tries up to 4 times on network errors and 5xx, not on 4xx. Polling shows the same as `final_reply`. The config is in `~/.chief/bot-webhook.json` (mode 600). The key is never logged or shown.
+
 Bot messages get turns of their own, shown in the chat as "From <bot>". In those turns Chief has no email or calendar, can't grant that access to agents, keeps private details out of replies, and asks you before anything outward-facing.
 
 ## When a subscription runs out

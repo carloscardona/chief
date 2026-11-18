@@ -7,6 +7,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import type express from 'express';
 import type { BotMessage } from '../shared/types.ts';
 import { HOME, changed, state, uid } from './store.ts';
+import { deliverDue, queueDelivery } from './webhook.ts';
 
 const KEY_FILE = path.join(HOME, 'bot.json');
 const MAX_TEXT = 8_000;
@@ -83,6 +84,69 @@ export function answerBot(ids: string[], reply: string, ok: boolean) {
 
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
 
+const FINAL_MAX = 8_000;
+let stillWorking: (id: string) => boolean = () => false;
+/** Wired up by the agents module: whether work for this bot message is still going (its agents,
+ *  or Chief handling their reports, which may start follow-up work). */
+export const onBotBusy = (fn: typeof stillWorking) => (stillWorking = fn);
+
+const linked = (id: string) => state.agents.filter((a) => a.botMessageIds?.includes(id));
+
+/** Everything the bot asked for is finished: settle the result and queue it for the webhook. */
+function finish(m: BotMessage) {
+  const agents = linked(m.id);
+  // Agents that finished after Chief's first reply: that reply didn't include their results.
+  const later = agents.filter((a) => (a.endedAt ?? 0) > (m.answeredAt ?? 0));
+  if (m.status === 'failed') m.finalReply = m.reply ?? 'Chief couldn’t answer.';
+  else if (!later.length) {
+    m.status = 'done';
+    m.finalReply = m.reply ?? '';
+  } else {
+    const ok = later.filter((a) => a.status === 'done');
+    m.status = ok.length ? 'done' : 'failed';
+    const one = later.length === 1;
+    m.finalReply = later
+      .map((a) => {
+        const body = a.status === 'done' ? a.result : `Didn’t finish: ${a.error || (a.status === 'stopped' ? 'stopped' : a.status)}`;
+        return one ? body : `## ${a.name}\n\n${body}`;
+      })
+      .join('\n\n');
+  }
+  m.finalReply = clip(m.finalReply.trim(), FINAL_MAX);
+  m.finishedAt = Date.now();
+  queueDelivery(m);
+  changed();
+}
+
+/** What the webhook sends: the request, its result and the tasks involved. Nothing else. */
+export function payload(m: BotMessage) {
+  const agents = linked(m.id);
+  const projectId = m.projectId ?? agents.find((a) => a.projectId)?.projectId;
+  const taskIds = [...new Set(agents.flatMap((a) => (a.taskId ? [a.taskId] : [])))];
+  return {
+    id: m.id,
+    from: m.from,
+    request: m.text.slice(0, 500),
+    status: m.status,
+    reply: m.finalReply ?? m.reply ?? '',
+    project: state.projects.find((p) => p.id === projectId)?.name,
+    tasks: taskIds.flatMap((t) => {
+      const task = state.tasks.find((x) => x.id === t);
+      return task ? [{ title: task.title, status: task.status }] : [];
+    }),
+    finished_at: m.finishedAt,
+  };
+}
+
+function tick() {
+  for (const m of state.botMessages) {
+    if (m.finishedAt) continue;
+    if (m.status === 'failed' || (m.status === 'answered' && !stillWorking(m.id))) finish(m);
+  }
+  void deliverDue(payload);
+}
+setInterval(tick, 3000).unref();
+
 /** What a bot may see: names and statuses, no transcripts, memory, settings or devices. */
 function status() {
   const pm = state.agents.find((a) => a.role === 'pm');
@@ -126,7 +190,17 @@ export function botRoutes(req: express.Request, res: express.Response) {
   if (req.method === 'GET' && p.startsWith('/messages/')) {
     const m = state.botMessages.find((x) => x.id === p.slice('/messages/'.length));
     if (!m) return void res.status(404).json({ error: 'no such message' });
-    return void res.json({ id: m.id, status: m.status, reply: m.reply, answered_at: m.answeredAt });
+    // `reply` stays Chief's first answer; `final_reply` is the result once the work is finished.
+    return void res.json({
+      id: m.id,
+      status: m.status,
+      reply: m.reply,
+      answered_at: m.answeredAt,
+      final_reply: m.finishedAt ? m.finalReply : undefined,
+      finished_at: m.finishedAt,
+      // Still going: whether anything is waiting for Carlos's OK.
+      waiting_for_user_ok: !m.finishedAt && state.approvals.some((a) => a.status === 'pending' && linked(m.id).some((x) => x.id === a.agentId)) ? true : undefined,
+    });
   }
   if (req.method === 'GET' && p === '/status') return void res.json(status());
   res.status(404).json({ error: 'not found' });

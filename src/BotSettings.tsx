@@ -9,6 +9,22 @@ const when = (t: number) => new Date(t).toLocaleString([], { month: 'short', day
 export function BotSettings({ app }: { app: AppState }) {
   const [key, setKey] = useState('');
   const [note, setNote] = useState('');
+  const wh = app.botWebhook;
+  const [hookUrl, setHookUrl] = useState('');
+  const [hookHeader, setHookHeader] = useState(wh.keyHeader ?? 'Authorization');
+  const [hookKey, setHookKey] = useState('');
+  const [hookNote, setHookNote] = useState('');
+  const hook = async (body: object, done: string) => {
+    setHookNote('');
+    try {
+      await api('POST', '/botwebhook', body);
+      setHookNote(done);
+      setHookKey('');
+      setHookUrl('');
+    } catch (e: any) {
+      setHookNote(e.message);
+    }
+  };
   const base = app.remote.serving && app.remote.url ? app.remote.url.replace(/\/+$/, '') : `http://127.0.0.1:${location.port || 4477}`;
   const make = async () => {
     if (app.bot.enabled && !confirm('Make a new key? The old one stops working right away.')) return;
@@ -66,6 +82,35 @@ export function BotSettings({ app }: { app: AppState }) {
           </p>
         </details>
       )}
+      {app.bot.enabled && (
+        <div className="bot-hook">
+          <b>Bot webhook</b>
+          <p className="hint">
+            When work a bot asked for is finished, Chief sends the result here, for example to your Grok Bot’s “Chief job finished” routine. {wh.configured ? `Now: ${wh.host}${wh.hasKey ? `, key in ${wh.keyHeader}` : ', no key'}.` : 'Not set.'}
+          </p>
+          <input placeholder={wh.configured ? 'New address (leave empty to keep)' : 'https://… (from the routine panel)'} value={hookUrl} onChange={(e) => setHookUrl(e.target.value)} />
+          <div className="bot-hook-key">
+            <input placeholder="Key header" value={hookHeader} onChange={(e) => setHookHeader(e.target.value)} />
+            <input type="password" placeholder={wh.hasKey ? 'Key (leave empty to keep)' : 'Key, exactly as the panel shows (e.g. Bearer …)'} value={hookKey} onChange={(e) => setHookKey(e.target.value)} />
+          </div>
+          <div className="bot-hook-btns">
+            <button className="btn small" disabled={!hookUrl && !wh.configured} onClick={() => hook({ url: hookUrl || undefined, keyHeader: hookHeader, key: hookKey }, 'Saved.')}>
+              Save
+            </button>
+            {wh.configured && (
+              <>
+                <button className="btn ghost small" onClick={() => hook({ action: 'test' }, 'Test sent: the bot should have received {"status":"test"}.')}>
+                  Send test
+                </button>
+                <button className="btn ghost small" onClick={() => confirm('Remove the webhook?') && hook({ action: 'off' }, 'Removed.')}>
+                  Remove
+                </button>
+              </>
+            )}
+            {hookNote && <span className="muted">{hookNote}</span>}
+          </div>
+        </div>
+      )}
       {recent.length > 0 && (
         <div className="bot-log">
           {recent.map((m) => (
@@ -73,7 +118,10 @@ export function BotSettings({ app }: { app: AppState }) {
               <span className="muted">{when(m.at)}</span>
               <b>{m.from}</b>
               <span className="grow">{m.text.split('\n')[0].slice(0, 90)}</span>
-              <span className={`bot-st ${m.status}`}>{m.status === 'pending' ? 'waiting' : m.status}</span>
+              <span className={`bot-st ${m.status}`} title={m.webhook ? `Webhook: ${m.webhook.status}${m.webhook.lastError ? ` (${m.webhook.lastError})` : ''}` : ''}>
+                {m.status === 'pending' ? 'waiting' : m.status === 'answered' ? 'working' : m.status}
+                {m.webhook?.status === 'sent' ? ' · sent' : m.webhook?.status === 'failed' ? ' · not sent' : ''}
+              </span>
             </div>
           ))}
         </div>

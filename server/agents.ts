@@ -12,13 +12,15 @@ import { ensureLocal, isLocalLmStudio } from './lmstudio.ts';
 import { localHealth } from './providers.ts';
 import { cancelFor, gateFor, onPMNote } from './approvals.ts';
 import { grantable } from './connectors.ts';
-import { answerBot, onBotMessage } from './bot.ts';
+import { answerBot, onBotBusy, onBotMessage } from './bot.ts';
 import { PROVIDER_NAME, clearLimit, fallbackFor, fmtTime, isLimitText, isLimited, limitFor, markLimited, usedUp, waitingFor, whenReset } from './limits.ts';
 
 const handles = new Map<string, TurnHandle>();
 /** Follow-ups that arrived while a worker was mid-turn. */
 const inbox = new Map<string, string[]>();
-const pmInbox: { kind: 'user' | 'update' | 'scheduled' | 'bot'; text: string; bot?: BotMessage }[] = [];
+const pmInbox: { kind: 'user' | 'update' | 'scheduled' | 'bot'; text: string; bot?: BotMessage; links?: string[] }[] = [];
+/** Bot messages the current PM turn is working for: agents it starts are linked to them. */
+let pmLinks: string[] = [];
 /** Why the PM's current turn started: decides whether its reply is worth a notification. */
 let pmTrigger: 'user' | 'update' | 'scheduled' | 'bot' = 'user';
 /** Bot messages the current PM turn is answering. Such a turn runs without email and calendar. */
@@ -177,6 +179,8 @@ export function createWorker(opts: {
     model: model || undefined,
     access: opts.access?.length ? opts.access : undefined,
     quick: opts.quick ? { json: opts.quick.json, inputs: opts.quick.inputs } : undefined,
+    // Started while Chief works for a bot message (its own turn, or handling a linked agent's report).
+    botMessageIds: pmLinks.length ? [...pmLinks] : undefined,
     projectId: project?.id,
     taskId: opts.taskId,
     cwd,
@@ -269,9 +273,9 @@ export function userMessage(text: string) {
   pmPump();
 }
 
-function notifyPM(text: string, label: string) {
+function notifyPM(text: string, label: string, links?: string[]) {
   addEvent('pm', { kind: 'notice', text: label });
-  pmInbox.push({ kind: 'update', text });
+  pmInbox.push({ kind: 'update', text, links: links?.length ? links : undefined });
   // Agents often finish in clusters; give them a moment so the PM handles them in one turn.
   if (!pmTimer)
     pmTimer = setTimeout(() => {
@@ -315,6 +319,9 @@ function pmPump() {
   const items = pmInbox.splice(0, n < 0 ? pmInbox.length : n);
   pmItems = items;
   pmBotIds = items.flatMap((i) => (i.bot ? [i.bot.id] : []));
+  // Follow-up work counts for the bot too, unless the user's own messages are in the same turn
+  // (then what Chief starts may be for the user).
+  pmLinks = firstBot ? [...pmBotIds] : items.some((i) => i.kind === 'user') ? [] : [...new Set(items.flatMap((i) => i.links ?? []))];
   pmTrigger = firstBot ? 'bot' : items.some((i) => i.kind === 'user') ? 'user' : items.some((i) => i.kind === 'scheduled') ? 'scheduled' : 'update';
   let moved = '';
   if (p.provider !== want) {
@@ -376,6 +383,16 @@ onBotMessage((m) => {
   pmInbox.push({ kind: 'bot', text: m.text, bot: m });
   pmPump();
 });
+
+// A bot request is still being worked on while any agent started for it is running or queued,
+// or Chief has its report still to handle (it may start follow-up work).
+onBotBusy(
+  (id) =>
+    state.agents.some((a) => a.botMessageIds?.includes(id) && (a.status === 'running' || a.status === 'queued')) ||
+    pmInbox.some((i) => i.links?.includes(id) || i.bot?.id === id) ||
+    // Set for the whole PM turn, including its start-up, and cleared when it ends.
+    pmLinks.includes(id),
+);
 
 function finishBotTurn(ok: boolean, text: string) {
   if (!pmBotIds.length) return;
@@ -630,6 +647,7 @@ function startTurn(agent: Agent, message: string, retried = false) {
 
     if (agent.role === 'pm') {
       finishBotTurn(ok, ok ? agent.result : wasStopped ? 'Stopped before answering.' : `Chief couldn't answer: ${agent.error}`);
+      pmLinks = [];
       // Chief speaking up on its own (not answering you) is what you'd want to hear about.
       if (ok && pmTrigger !== 'user' && agent.result.trim())
         notify({
@@ -658,6 +676,7 @@ function startTurn(agent: Agent, message: string, retried = false) {
       notifyPM(
         `Agent ${agent.id} "${agent.name}"${project ? ` (project ${project.id} "${project.name}")` : ''}${agent.taskId ? ` on task ${agent.taskId}` : ''} ${ok ? 'finished' : 'FAILED'}.\n${ok ? 'Its report' : 'Error'}:\n${body.length > 8000 ? body.slice(0, 8000) + '\n… (truncated; use get_agent for more)' : body}`,
         `${agent.name} ${ok ? 'finished' : 'failed'}`,
+        agent.botMessageIds,
       );
     }
     schedule();
@@ -676,6 +695,7 @@ function failBeforeStart(agent: Agent, error: string) {
   changed();
   if (agent.role === 'pm') {
     finishBotTurn(false, `Chief couldn't start: ${error}`);
+    pmLinks = [];
     return pmPump();
   }
   const waiter = quickWaiters.get(agent.id);
@@ -684,7 +704,7 @@ function failBeforeStart(agent: Agent, error: string) {
     waiter(agent);
     return schedule();
   }
-  notifyPM(`Agent ${agent.id} "${agent.name}" FAILED before starting.\nError:\n${error}`, `${agent.name} failed`);
+  notifyPM(`Agent ${agent.id} "${agent.name}" FAILED before starting.\nError:\n${error}`, `${agent.name} failed`, agent.botMessageIds);
   schedule();
 }
 

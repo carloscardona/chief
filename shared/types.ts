@@ -98,6 +98,8 @@ export interface Agent {
   model?: string;
   /** Model the provider reported it actually ran on, most recent turn. */
   activeModel?: string;
+  /** Bot messages this agent's work was started for (directly, or as follow-up work). */
+  botMessageIds?: string[];
   /** A quick job: one direct request to the local model, no tools. */
   quick?: { json: boolean; inputs: string[] };
   /** Moved here from another provider when that one hit its usage limit. */
@@ -168,9 +170,16 @@ export interface BotMessage {
   text: string;
   projectId?: string;
   at: number;
-  status: 'pending' | 'answered' | 'failed';
+  /** pending → answered (Chief's first reply) → done or failed, once the work it started is finished. */
+  status: 'pending' | 'answered' | 'done' | 'failed';
+  /** Chief's first reply. */
   reply?: string;
   answeredAt?: number;
+  /** The result once everything is finished: the agents' reports, or Chief's reply if it started none. */
+  finalReply?: string;
+  finishedAt?: number;
+  /** Sending the result to the bot webhook. */
+  webhook?: { status: 'pending' | 'sent' | 'failed' | 'off'; attempts: number; nextAt?: number; lastError?: string; sentAt?: number };
 }
 
 export interface Settings {
@@ -289,6 +298,8 @@ export interface AppState {
   /** Bot inbox: whether a key is set (the key itself is never sent), and recent messages. */
   bot: { enabled: boolean; createdAt?: number; tail?: string };
   botMessages: BotMessage[];
+  /** The webhook bots are told about finished work on. The key itself is never sent here. */
+  botWebhook: { configured: boolean; host?: string; keyHeader?: string; hasKey?: boolean };
   /** Providers whose usage limit is used up right now. */
   limits: Partial<Record<RealProvider, ProviderLimit>>;
   memory: string[];
