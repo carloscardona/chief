@@ -75,6 +75,26 @@ the same time, the list is marked *shared folder* because it may include the oth
 
 State lives in `~/.chief` (`CHIEF_HOME` to change it): `state.json` plus one event log per agent.
 
+## Approvals: agents ask before risky steps
+
+With **Settings › Ask me before risky steps** on (the default), agents pause and ask you before
+they push code, send data to a website, install software, delete or write outside the project,
+touch private files (SSH keys, shell settings, `~/Library`), change system settings, or send
+email or change your calendar. Requests show under **Waiting for you** in Mission control and in
+the agent's drawer, and as a notification on your Mac and phone. Approve, decline, or (for
+commands) *always allow here* for that exact command in that project. If nobody answers in time
+(30 minutes by default), the step is skipped; the agent says so and Chief is told. Everything
+else is still decided by the autonomy level (Balanced: Claude Code's own judgement).
+
+How: each Claude agent runs with a pre-command check (a Claude Code hook) that asks Chief's rules
+(`server/policy.ts`, tests in `server/policy.test.ts`), and its permission requests go to Chief's
+approval tool, which holds the request until you answer. This also applies on Unrestricted.
+Codex agents can't pause to ask, so Chief prefers Claude agents for risky work.
+
+**Sending email and changing events** works the same way: Chief starts an agent with
+`send_email` or `edit_calendar` access, and each send, reply, forward or calendar change waits
+for your yes, showing the recipients, subject and text. These can't be "always allowed".
+
 ## Email and calendar
 
 Chief uses the Gmail and Google Calendar connectors from your Claude account (claude.ai ›
@@ -161,6 +181,8 @@ Push keys and the devices list live in `~/.chief/push.json`.
 | `scripts/autostart.sh` | Run Chief at login with launchd |
 | `server/tailnet.ts` | Tailscale address, owner check, `tailscale serve` on/off |
 | `server/push.ts` | Phone notifications (Web Push) |
+| `server/approvals.ts` | The approval inbox: hook decisions, the approval tool, your answers |
+| `server/policy.ts` | Which steps need your yes (with `policy.test.ts`) |
 | `server/connectors.ts` | Which connectors each agent gets (none unless granted, then read-only) |
 | `server/lmstudio.ts` | Starts LM Studio's server and loads the model before local agents run |
 | `server/checkpoints.ts` | Folder snapshots for listing and undoing agents' changes |

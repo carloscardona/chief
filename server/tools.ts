@@ -1,5 +1,6 @@
 // The PM's toolset, served over MCP (streamable HTTP, JSON responses) to whichever CLI is running the PM.
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import type { Request, Response } from 'express';
@@ -7,6 +8,7 @@ import type { Access, Provider, TaskStatus } from '../shared/types.ts';
 import { WORKSPACES, changed, getAgent, slugify, state, uid } from './store.ts';
 import { agentBrief, createWorker, messageAgent, stopAgent } from './agents.ts';
 import { fetchUrl } from './web.ts';
+import { grantable } from './connectors.ts';
 import { createSchedule, describeSchedule, parseRepeat, parseWhen, updateSchedule } from './schedules.ts';
 
 interface Tool {
@@ -194,9 +196,9 @@ export const tools: Record<string, Tool> = {
       model: str('Optional model override for this agent'),
       access: {
         type: 'array',
-        items: { type: 'string', enum: ['email', 'calendar'] },
+        items: { type: 'string', enum: ['email', 'calendar', 'send_email', 'edit_calendar'] },
         description:
-          'Read-only access to the user’s Gmail ("email", including saving drafts) or Google Calendar ("calendar"), only when the task needs it. Claude agents only. Agents get no connectors otherwise.',
+          'Connector access, only when the task needs it; Claude agents only; agents get none otherwise. "email": read Gmail and save drafts. "calendar": read Google Calendar. "send_email": also send, reply and forward. "edit_calendar": also create, change, delete and answer events. Every send or change waits for the user’s yes.',
       },
     },
     required: ['name', 'prompt'],
@@ -204,11 +206,16 @@ export const tools: Record<string, Tool> = {
       if (project_id) needProject(project_id);
       if (task_id && !state.tasks.some((t) => t.id === task_id)) throw new Error(`No task with id ${task_id}`);
       const p = availableProvider(provider);
-      const want: Access[] = Array.isArray(access) ? [...new Set(access.filter((x: unknown) => x === 'email' || x === 'calendar'))] as Access[] : [];
+      const want: Access[] = Array.isArray(access)
+        ? ([...new Set(access.filter((x: unknown) => ['email', 'calendar', 'send_email', 'edit_calendar'].includes(String(x))))] as Access[])
+        : [];
       if (want.length && p !== 'claude' && p !== 'mock')
         throw new Error('Only Claude agents can be given email or calendar access. Use provider "claude", or read what is needed yourself and put it in the brief.');
-      const missing = want.filter((x) => !state.connectorsReady.includes(x));
-      if (missing.length) throw new Error(`${missing.join(' and ')} access isn’t available: it is switched off in Chief’s Settings or not connected in the user’s Claude account.`);
+      const missing = want.filter((x) => !grantable(x, state.connectorsReady, state.settings.approvals !== 'off'));
+      if (missing.length)
+        throw new Error(
+          `${missing.join(' and ')} access isn’t available: it is switched off in Chief’s Settings, not connected in the user’s Claude account${missing.some((m) => m.startsWith('send') || m.startsWith('edit')) ? ', or approvals are off (sending and changing events need them)' : ''}.`,
+        );
       const a = createWorker({ projectId: project_id, taskId: task_id, name, prompt, provider: p, model, access: want });
       return { agent_id: a.id, status: a.status, provider: a.provider, access: want.length ? want : undefined, note: 'Running in the background. You will get an update when it finishes.' };
     },
@@ -349,6 +356,12 @@ async function callIn(set: Record<string, Tool>, name: string, args: any): Promi
 }
 
 export const callTool = (name: string, args: any) => callIn(tools, name, args);
+
+/** Changes whenever a tool's name, description or options change. */
+export const toolsVersion = createHash('sha1')
+  .update(JSON.stringify(Object.entries(tools).map(([n, t]) => [n, t.description, t.schema])))
+  .digest('hex')
+  .slice(0, 12);
 
 async function rpc(msg: any, set: Record<string, Tool>, server: string): Promise<object | null> {
   const reply = (result: unknown) => ({ jsonrpc: '2.0', id: msg.id, result });

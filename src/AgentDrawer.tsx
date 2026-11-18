@@ -5,6 +5,7 @@ import { describeTool, fmtDuration, fmtTokens, modelLabel } from '../shared/desc
 import { api, loadEvents, useNow, useStore } from './store';
 import { MD, ProviderMark, StatusPill, toolIcon } from './bits';
 import { Edits } from './Edits';
+import { Approvals } from './Approvals';
 
 const EMPTY: AgentEvent[] = [];
 
@@ -92,7 +93,11 @@ export function AgentDrawer({ app, agentId, onClose }: { app: AppState; agentId:
             <span>{agent.toolCalls} tool calls</span>
             {agent.tokensIn + agent.tokensOut > 0 && <span>{fmtTokens(agent.tokensIn + agent.tokensOut)} tokens</span>}
             <span title={agent.activeModel || agent.model || ''}>{modelLabel(agent)}</span>
-            {agent.access?.length ? <span>Can read {agent.access.map((x) => (x === 'email' ? 'Gmail' : 'Calendar')).join(' & ')}</span> : null}
+            {agent.access?.length ? (
+              <span>
+                {agent.access.map((x) => ({ email: 'Reads Gmail', calendar: 'Reads Calendar', send_email: 'Sends Gmail (with your OK)', edit_calendar: 'Edits Calendar (with your OK)' })[x]).join(' · ')}
+              </span>
+            ) : null}
           </div>
           {agent.todos.length > 0 && (
             <ul className="todos">
@@ -104,6 +109,7 @@ export function AgentDrawer({ app, agentId, onClose }: { app: AppState; agentId:
               ))}
             </ul>
           )}
+          <Approvals app={app} agentId={agent.id} />
           <Edits agent={agent} />
         </header>
 

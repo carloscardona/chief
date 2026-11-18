@@ -139,6 +139,36 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
             ))}
           </div>
 
+          <h3>Ask me before risky steps</h3>
+          <div className="choices two">
+            <button className={`choice ${s.approvals === 'risky' ? 'on' : ''}`} onClick={() => save({ approvals: 'risky' })}>
+              <b>Ask me</b>
+              <span>
+                Agents pause before pushing code, sending data out, installing software, deleting or writing outside the project, or changing
+                system settings. You answer here or from your phone.
+              </span>
+            </button>
+            <button className={`choice ${s.approvals === 'off' ? 'on' : ''}`} onClick={() => save({ approvals: 'off' })}>
+              <b>Don’t ask</b>
+              <span>Risky steps are left to the setting above: refused on Careful, judged by Claude Code on Balanced, allowed on Unrestricted.</span>
+            </button>
+          </div>
+          {s.approvals === 'risky' && (
+            <Field label="If you don’t answer, skip the step after">
+              <Seg
+                value={String(s.approvalTimeoutMin)}
+                onChange={(v) => save({ approvalTimeoutMin: Number(v) })}
+                options={[
+                  ['10', '10 min'],
+                  ['30', '30 min'],
+                  ['60', '1 hour'],
+                  ['240', '4 hours'],
+                ]}
+              />
+            </Field>
+          )}
+          <p className="hint">Codex agents can’t pause to ask, so Chief uses Claude agents for work that may need a risky step.</p>
+
           <h3>Email and calendar</h3>
           <p className="hint">
             From the connectors in your Claude account. Chief can read them and save Gmail drafts; it can’t send, delete or change

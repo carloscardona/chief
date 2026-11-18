@@ -2128,3 +2128,102 @@ p {
 .devices li .btn {
   flex: none;
 }
+
+/* ───────── approvals ───────── */
+.approvals {
+  margin-bottom: 4px;
+}
+.mission section h3.approvals-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--accent);
+}
+.approval {
+  border: 1px solid rgba(232, 161, 77, 0.35);
+  background: var(--accent-soft);
+  border-radius: 12px;
+  padding: 11px 13px;
+  margin-bottom: 8px;
+}
+.approval-what {
+  font: 12.5px/1.45 var(--mono);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.approval-why {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+.approval-why .link {
+  font-size: 12px;
+}
+.approval-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-top: 6px;
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+.approval-more .chev {
+  transition: transform 0.15s;
+}
+.approval-more .chev.open {
+  transform: rotate(90deg);
+}
+.approval-input {
+  margin-top: 6px;
+  font: 11.5px/1.5 var(--mono);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 10px;
+  max-height: 220px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.approval-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+.drawer-head .approvals {
+  margin-top: 12px;
+}
+@media (max-width: 760px) {
+  .approval-actions .btn {
+    padding: 7px 12px;
+    font-size: 13px;
+  }
+}
+.tab-badge.alert {
+  background: var(--red);
+  color: #fff;
+}
+.choices.two {
+  grid-template-columns: repeat(2, 1fr);
+}
+@media (max-width: 560px) {
+  .choices.two {
+    grid-template-columns: 1fr;
+  }
+}
+.approval-email {
+  margin-top: 8px;
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 9px 11px;
+  font-size: 12.5px;
+  max-height: 240px;
+  overflow: auto;
+}
+.approval-email p {
+  white-space: pre-wrap;
+  margin-top: 4px;
+  color: var(--text-2);
+}

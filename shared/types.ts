@@ -12,6 +12,8 @@ export interface Project {
   status: ProjectStatus;
   path: string;
   notes: string;
+  /** Actions the user said to always allow in this project (exact command or file). */
+  allowRules?: string[];
   createdAt: number;
   updatedAt: number;
 }
@@ -62,8 +64,9 @@ export interface Todo {
   status: 'pending' | 'in_progress' | 'completed';
 }
 
-/** Connectors Chief can grant to an agent, read-only. */
-export type Access = 'email' | 'calendar';
+/** Connectors Chief can grant to an agent. email/calendar read (and draft); send_email and
+ *  edit_calendar also allow sending and changing events, each one only after the user's yes. */
+export type Access = 'email' | 'calendar' | 'send_email' | 'edit_calendar';
 
 export interface FileChange {
   path: string;
@@ -114,6 +117,8 @@ export interface Agent {
   turns: number;
   toolCalls: number;
   edits?: AgentEdits;
+  /** PM only: the version of Chief's tools it last saw, to notice when they changed. */
+  toolsVersion?: string;
   /** Connectors this agent may read, granted by Chief for its task. */
   access?: Access[];
   createdAt: number;
@@ -172,9 +177,14 @@ export interface Settings {
   /** Same choices, for phones that signed up for notifications. */
   phoneNotifications: 'all' | 'scheduled' | 'off';
   /** Which of the user's connectors Chief may read and grant to agents. */
-  connectors: Record<Access, boolean>;
+  connectors: Record<'email' | 'calendar', boolean>;
   /** Devices allowed to open Chief through Tailscale, besides this Mac. */
   trustedDevices: Device[];
+  /** risky: agents wait for the user's yes before risky steps. off: they never ask (risky steps are
+   *  left to Claude Code's own judgement, as before). */
+  approvals: 'risky' | 'off';
+  /** How long an approval waits before the step is skipped. */
+  approvalTimeoutMin: number;
 }
 
 export interface ProviderHealth {
@@ -186,6 +196,26 @@ export interface ProviderHealth {
   models?: string[];
   /** Local provider only: models loaded right now. */
   loaded?: string[];
+}
+
+/** Something an agent wants to do that waits for the user's yes. */
+export interface Approval {
+  id: string;
+  agentId: string;
+  projectId?: string;
+  tool: string;
+  /** One plain line: "Run: git push origin main". */
+  summary: string;
+  /** Why it needs a yes: "Pushes code to a remote repository". */
+  reason: string;
+  input: unknown;
+  status: 'pending' | 'approved' | 'denied' | 'expired';
+  decidedBy?: 'user' | 'timeout' | 'stopped' | 'restart';
+  /** The user chose "always allow this in this project". */
+  always?: boolean;
+  createdAt: number;
+  decidedAt?: number;
+  expiresAt: number;
 }
 
 /** A device on the user's tailnet, identified by Tailscale's stable node ID. */
@@ -217,6 +247,8 @@ export interface AppState {
   tasks: Task[];
   agents: Agent[];
   schedules: Schedule[];
+  /** Pending approvals, and the most recent decided ones. */
+  approvals: Approval[];
   settings: Settings;
   memory: string[];
   health: Record<RealProvider, ProviderHealth>;

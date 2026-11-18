@@ -29,6 +29,8 @@ const defaultSettings: Settings = {
   phoneNotifications: 'scheduled',
   connectors: { email: true, calendar: true },
   trustedDevices: [],
+  approvals: 'risky',
+  approvalTimeoutMin: 30,
 };
 
 const blankHealth = { installed: false, loggedIn: false, version: '', detail: 'checking…' };
@@ -45,6 +47,7 @@ function load(): AppState {
     tasks: saved.tasks ?? [],
     agents: saved.agents ?? [],
     schedules: saved.schedules ?? [],
+    approvals: saved.approvals ?? [],
     settings: { ...defaultSettings, ...(saved.settings ?? {}), connectors: { ...defaultSettings.connectors, ...(saved.settings?.connectors ?? {}) } },
     memory: saved.memory ?? [],
     health: { claude: { ...blankHealth }, codex: { ...blankHealth }, local: { ...blankHealth } },
@@ -55,6 +58,9 @@ function load(): AppState {
     thisDevice: '',
     mock: MOCK,
   };
+  // An approval can't outlive the agent that was waiting for it.
+  for (const a of state.approvals)
+    if (a.status === 'pending') Object.assign(a, { status: 'expired', decidedBy: 'restart', decidedAt: Date.now() });
   // Nothing survives a restart mid-turn: the child processes are gone.
   for (const a of state.agents) {
     if (a.status === 'running' || a.status === 'queued') {

@@ -16,19 +16,24 @@ self.addEventListener('push', (e) => {
       icon: '/icon-192.png',
       badge: '/icon-192.png',
       tag: n.tag,
-      data: { url: '/' },
+      data: { url: n.url || '/' },
     }),
   );
 });
 
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
+  const url = new URL(e.notification.data?.url || '/', self.location.origin).href;
   e.waitUntil(
     (async () => {
       const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
       const open = wins.find((w) => new URL(w.url).origin === self.location.origin);
-      if (open) return open.focus();
-      return self.clients.openWindow('/');
+      if (open) {
+        // Tell the open app where to go; navigating would reload it.
+        open.postMessage({ type: 'open', url });
+        return open.focus();
+      }
+      return self.clients.openWindow(url);
     })(),
   );
 });

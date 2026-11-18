@@ -82,7 +82,8 @@ export async function pushTest(id?: string) {
 export function startPush() {
   load();
   bus.on('notify', (n: Notice) => {
-    if (state.mock || !wanted(state.settings.phoneNotifications, n.reason)) return;
-    for (const d of data.devices) void send(d, { title: n.title, body: n.body, tag: n.reason === 'update' ? 'update' : undefined });
+    const mode = state.settings.phoneNotifications;
+    if (state.mock || !(n.reason === 'approval' ? mode !== 'off' : wanted(mode, n.reason))) return;
+    for (const d of data.devices) void send(d, { title: n.title, body: n.body, tag: n.reason === 'update' ? 'update' : undefined, url: n.url });
   });
 }

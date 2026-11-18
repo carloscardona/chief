@@ -7,13 +7,14 @@ import type { AgentEvent } from '../shared/types.ts';
 import { bus, changed, flush, readEvents, state, HOME } from './store.ts';
 import { connectTools, deleteAgent, messageAgent, pm, redoAgent, resetPM, stopAgent, undoAgent, userMessage } from './agents.ts';
 import { fileDiff } from './checkpoints.ts';
-import { callTool, mcpHandler, workerMcpHandler } from './tools.ts';
+import { callTool, mcpHandler, toolsVersion, workerMcpHandler } from './tools.ts';
 import { checkHealth, childEnv, killAll } from './providers.ts';
 import { available, probeClaude, probeCodex } from './connectors.ts';
 import { fire, startScheduler, updateSchedule } from './schedules.ts';
 import { fromOwner, isOwner, refreshTailnet, selfId, setServing, tailnet, whois, type Who } from './tailnet.ts';
 import { notify } from './notify.ts';
 import { addDevice, publicKey, pushTest, removeDevice, startPush } from './push.ts';
+import { agentForToken, decide, gateRpc, hookDecision, setBase } from './approvals.ts';
 
 const PORT = Number(process.env.PORT) || 4477;
 const HOST = '127.0.0.1';
@@ -24,9 +25,10 @@ const prod = process.env.NODE_ENV === 'production';
 // only the PM process is told about.
 const mcpToken = randomBytes(18).toString('hex');
 const webToken = randomBytes(18).toString('hex');
-connectTools(`http://${HOST}:${PORT}/mcp/${mcpToken}`, callTool, `http://${HOST}:${PORT}/mcp/${webToken}`);
+connectTools(`http://${HOST}:${PORT}/mcp/${mcpToken}`, callTool, `http://${HOST}:${PORT}/mcp/${webToken}`, toolsVersion);
 pm();
 startScheduler();
+setBase(`http://${HOST}:${PORT}`);
 startPush();
 state.remote = tailnet;
 
@@ -108,7 +110,7 @@ app.use(async (req, res, next) => {
     }
     remote = true;
   } else if (!LOCAL_HOST.test(host)) return void res.status(403).end();
-  if (remote && req.path.startsWith('/mcp/')) return void res.status(403).end();
+  if (remote && (req.path.startsWith('/mcp/') || req.path.startsWith('/hook/'))) return void res.status(403).end();
   const origin = req.headers.origin;
   if (origin) {
     let o = '';
@@ -125,6 +127,20 @@ app.use(async (req, res, next) => {
 
 app.all(`/mcp/${mcpToken}`, mcpHandler);
 app.all(`/mcp/${webToken}`, workerMcpHandler);
+
+// Approvals: the worker's PreToolUse hook, and its permission prompt tool. The token says which agent.
+app.post('/hook/:token', (req, res) => {
+  const agent = agentForToken(req.params.token);
+  if (!agent) return void res.status(404).json({});
+  res.json(hookDecision(agent, req.body));
+});
+app.all('/mcp/gate/:token', async (req, res) => {
+  const agent = agentForToken(req.params.token);
+  if (!agent) return void res.status(404).end();
+  if (req.method !== 'POST') return void res.status(405).set('Allow', 'POST').end();
+  const out = await gateRpc(agent, req.body ?? {});
+  return void (out ? res.json(out) : res.status(202).end());
+});
 
 const wrap = (fn: (req: express.Request) => unknown) => async (req: express.Request, res: express.Response) => {
   try {
@@ -246,6 +262,8 @@ app.post('/api/settings', wrap((req) => {
   if (['edits', 'auto', 'full'].includes(b.autonomy)) s.autonomy = b.autonomy;
   if (['all', 'scheduled', 'off'].includes(b.notifications)) s.notifications = b.notifications;
   if (['all', 'scheduled', 'off'].includes(b.phoneNotifications)) s.phoneNotifications = b.phoneNotifications;
+  if (b.approvals === 'risky' || b.approvals === 'off') s.approvals = b.approvals;
+  if (Number.isFinite(b.approvalTimeoutMin)) s.approvalTimeoutMin = Math.max(5, Math.min(240, Math.round(b.approvalTimeoutMin)));
   if (b.connectors && typeof b.connectors === 'object') {
     for (const k of ['email', 'calendar'] as const) if (typeof b.connectors[k] === 'boolean') s.connectors[k] = b.connectors[k];
     state.connectorsReady = available(s.connectors);
@@ -263,6 +281,12 @@ app.post('/api/remote', wrap(async (req) => {
   await setServing(!!req.body?.on, PORT);
   changed();
 }));
+app.post('/api/approvals/:id', wrap((req) => {
+  const d = req.body?.decision;
+  if (d !== 'approve' && d !== 'deny') throw new Error('decision must be approve or deny');
+  decide(req.params.id, d, !!req.body?.always, String(req.body?.note ?? '').slice(0, 300));
+}));
+
 app.post('/api/devices/:id', wrap((req) => {
   const id = req.params.id;
   const s = state.settings;

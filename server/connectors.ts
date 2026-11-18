@@ -11,8 +11,12 @@ interface AccessDef {
   /** Tool-name prefix Claude Code gives this connector: mcp__<server>__<tool>. */
   server: string;
   label: string;
-  /** The only tools allowed. Sending, deleting, labelling, accepting… are not here. */
+  /** Tools that run without asking. */
   tools: string[];
+  /** Tools that are available but each call waits for the user's yes (approval inbox). */
+  ask?: string[];
+  /** Which read access has to be ready for this one to be offered. */
+  needs?: 'email' | 'calendar';
 }
 
 export const ACCESS: Record<Access, AccessDef> = {
@@ -27,7 +31,24 @@ export const ACCESS: Record<Access, AccessDef> = {
     label: 'Google Calendar',
     tools: ['list_calendars', 'list_events', 'get_event', 'search_events', 'suggest_time'],
   },
+  send_email: {
+    server: 'claude_ai_Gmail',
+    label: 'Gmail (send, with your OK)',
+    tools: ['search_threads', 'get_thread', 'get_message', 'list_labels', 'list_drafts', 'get_draft', 'create_draft', 'update_draft'],
+    ask: ['send_message', 'reply', 'forward'],
+    needs: 'email',
+  },
+  edit_calendar: {
+    server: 'claude_ai_Google_Calendar',
+    label: 'Google Calendar (change, with your OK)',
+    tools: ['list_calendars', 'list_events', 'get_event', 'search_events', 'suggest_time'],
+    ask: ['create_event', 'update_event', 'delete_event', 'respond_to_event'],
+    needs: 'calendar',
+  },
 };
+
+/** Connector tools that wait for the user's yes. */
+export const ASK_TOOLS = new Set(Object.values(ACCESS).flatMap((d) => (d.ask ?? []).map((t) => `mcp__${d.server}__${t}`)));
 
 const norm = (name: string) => name.replace(/[^A-Za-z0-9_-]/g, '_');
 
@@ -80,8 +101,15 @@ export function probeClaude(env: NodeJS.ProcessEnv, cwd: string): Promise<void> 
 }
 
 /** Which grants can actually work: the connector is on in Settings and was found connected. */
-export function available(enabled: Record<Access, boolean>): Access[] {
-  return (Object.keys(ACCESS) as Access[]).filter((a) => enabled[a] && !!claude?.tools.some((t) => t.startsWith(`mcp__${ACCESS[a].server}__`)));
+export function available(enabled: Record<'email' | 'calendar', boolean>): Access[] {
+  return (['email', 'calendar'] as const).filter((a) => enabled[a] && !!claude?.tools.some((t) => t.startsWith(`mcp__${ACCESS[a].server}__`)));
+}
+
+/** Whether a grant can be given now: its read access is ready, and sending needs approvals on. */
+export function grantable(a: Access, ready: Access[], approvalsOn: boolean) {
+  const d = ACCESS[a];
+  if (d.needs) return ready.includes(d.needs) && approvalsOn;
+  return ready.includes(a);
 }
 
 /** Claude Code flags for a run that may use `grants`, on top of Chief's own servers in `own`.
@@ -94,13 +122,16 @@ export function claudeConnectorArgs(own: Record<string, unknown>, grants: Access
   if (!ok.length || !claude) return { args: ['--strict-mcp-config', '--mcp-config', config], allowed: [], granted: [] };
 
   const keepServers = new Set([...Object.keys(own), ...ok.map((g) => ACCESS[g].server)]);
-  const allowed = ok.flatMap((g) => ACCESS[g].tools.map((t) => `mcp__${ACCESS[g].server}__${t}`));
+  const allowed = [...new Set(ok.flatMap((g) => ACCESS[g].tools.map((t) => `mcp__${ACCESS[g].server}__${t}`)))];
+  // Send/change tools stay available but aren't pre-approved, so each call becomes a permission
+  // request that goes to the approval inbox.
+  const askable = new Set(ok.flatMap((g) => (ACCESS[g].ask ?? []).map((t) => `mcp__${ACCESS[g].server}__${t}`)));
   const deny = new Set<string>();
   for (const s of claude.servers) if (!keepServers.has(s)) deny.add(`mcp__${s}`);
   for (const t of claude.tools) {
     const server = t.split('__')[1];
     if (!keepServers.has(server)) deny.add(`mcp__${server}`);
-    else if (!Object.keys(own).includes(server) && !allowed.includes(t)) deny.add(t);
+    else if (!Object.keys(own).includes(server) && !allowed.includes(t) && !askable.has(t)) deny.add(t);
   }
   return { args: ['--mcp-config', config, '--disallowedTools', [...deny].join(',')], allowed, granted: ok };
 }

@@ -10,6 +10,8 @@ import { notify } from './notify.ts';
 import { changes, restore, snapshot } from './checkpoints.ts';
 import { ensureLocal, isLocalLmStudio } from './lmstudio.ts';
 import { localHealth } from './providers.ts';
+import { cancelFor, gateFor, onPMNote } from './approvals.ts';
+import { grantable } from './connectors.ts';
 
 const handles = new Map<string, TurnHandle>();
 /** Follow-ups that arrived while a worker was mid-turn. */
@@ -22,11 +24,13 @@ let pmTimer: NodeJS.Timeout | null = null;
 let mcpUrl = '';
 let webMcpUrl = '';
 let callTool: (name: string, args: any) => Promise<string> = async () => '{}';
+let toolsVersion = '';
 /** Wired up by the server once the tool layer exists (it depends on this module). */
-export function connectTools(url: string, fn: typeof callTool, webUrl = '') {
+export function connectTools(url: string, fn: typeof callTool, webUrl = '', version = '') {
   mcpUrl = url;
   webMcpUrl = webUrl;
   callTool = fn;
+  toolsVersion = version;
 }
 
 function blankAgent(partial: Pick<Agent, 'id' | 'role' | 'name' | 'provider' | 'cwd' | 'prompt'> & Partial<Agent>): Agent {
@@ -153,6 +157,7 @@ export function stopAgent(id: string) {
   const agent = getAgent(id);
   if (!agent) throw new Error(`No agent with id ${id}`);
   inbox.delete(id);
+  cancelFor(id);
   const h = handles.get(id);
   if (h) {
     stopping.add(id);
@@ -226,12 +231,20 @@ function pmPump() {
     p.sessionLive = false;
   }
   p.model = (p.provider === 'local' ? localModel() : state.settings.pmModel) || undefined;
+  // A long conversation remembers tool descriptions from earlier; after an update, say so.
+  const toolNote =
+    p.sessionLive && toolsVersion && p.toolsVersion !== toolsVersion
+      ? [
+          'Chief was updated and your tools changed since earlier in this conversation. Descriptions and options you saw before may be out of date: load the current definitions again (ToolSearch, if they are deferred) and go by those. For example, spawn_agent’s access option now also accepts "send_email" and "edit_calendar".',
+        ]
+      : [];
+  if (toolsVersion) p.toolsVersion = toolsVersion;
   startTurn(
     p,
     pmPrompt(
       state,
       items.filter((i) => i.kind === 'user').map((i) => i.text),
-      items.filter((i) => i.kind === 'update').map((i) => i.text),
+      [...toolNote, ...items.filter((i) => i.kind === 'update').map((i) => i.text)],
       items.filter((i) => i.kind === 'scheduled').map((i) => i.text),
     ),
   );
@@ -365,7 +378,15 @@ function startTurn(agent: Agent, message: string, retried = false) {
     model: (agent.role === 'worker' ? agent.model || workerDefaultModel(agent.provider) : agent.model) || undefined,
     localBaseUrl: state.settings.localBaseUrl,
     // Chief reads email and calendar itself; a worker only gets what it was granted, and only on Claude.
-    access: agent.role === 'pm' ? state.connectorsReady : agent.provider === 'claude' ? (agent.access ?? []).filter((a) => state.connectorsReady.includes(a)) : [],
+    gate: agent.provider === 'codex' ? null : gateFor(agent),
+    // Claude Code gives up on a tool call after a minute unless told otherwise; approvals wait longer.
+    approvalWaitMs: (Math.max(1, state.settings.approvalTimeoutMin) + 5) * 60_000,
+    access:
+      agent.role === 'pm'
+        ? state.connectorsReady
+        : agent.provider === 'claude'
+          ? (agent.access ?? []).filter((a) => grantable(a, state.connectorsReady, state.settings.approvals !== 'off'))
+          : [],
     autonomy: state.settings.autonomy,
     mcpUrl,
     webMcpUrl,
@@ -518,6 +539,7 @@ export async function redoAgent(id: string) {
 function notePM(text: string) {
   pmInbox.push({ kind: 'update', text });
 }
+onPMNote(notePM);
 
 /** Compact view of an agent for the PM. */
 export function agentBrief(a: Agent, tail = 12) {

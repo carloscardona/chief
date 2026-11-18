@@ -1,0 +1,197 @@
+// The approval inbox. Before a worker's tool call, Claude Code asks Chief (a PreToolUse hook);
+// Chief's rules flag the risky ones, Claude Code then hands those to Chief's approval tool (its
+// permission prompt tool), and Chief holds that call until Carlos answers or the wait times out.
+import { randomBytes } from 'node:crypto';
+import type { Agent, Approval } from '../shared/types.ts';
+import { addEvent, changed, getAgent, state, uid } from './store.ts';
+import { check, ruleKey } from './policy.ts';
+import { notify } from './notify.ts';
+
+const KEEP_DECIDED = 60;
+
+let base = '';
+/** Chief's own address, set once the server knows its port. */
+export const setBase = (url: string) => (base = url);
+
+/** One secret per agent, in the hook and approval-tool URLs, so they can't be called for another agent. */
+const tokens = new Map<string, string>();
+const byToken = new Map<string, string>();
+function tokenFor(agentId: string) {
+  let t = tokens.get(agentId);
+  if (!t) {
+    t = randomBytes(18).toString('hex');
+    tokens.set(agentId, t);
+    byToken.set(t, agentId);
+  }
+  return t;
+}
+export const agentForToken = (t: string) => getAgent(byToken.get(t) ?? '');
+
+/** What a worker needs to route permission requests to Chief. Empty when approvals are off. */
+export function gateFor(agent: Agent): { gateUrl: string; hookCommand: string } | null {
+  if (state.settings.approvals === 'off' || !base || agent.role !== 'worker') return null;
+  const t = tokenFor(agent.id);
+  return {
+    gateUrl: `${base}/mcp/gate/${t}`,
+    // Fast and dependency-free: Claude Code pipes the tool call in, Chief answers with a hook decision.
+    hookCommand: `curl -s --max-time 10 -X POST -H 'Content-Type: application/json' --data-binary @- ${base}/hook/${t}`,
+  };
+}
+
+const allowedInProject = (agent: Agent, tool: string, input: unknown) => {
+  const p = state.projects.find((p) => p.id === agent.projectId);
+  return !!p?.allowRules?.includes(ruleKey(tool, input));
+};
+
+const careful = () => state.settings.autonomy === 'edits';
+
+/** PreToolUse hook: tell Claude Code to ask (which reaches our approval tool) for risky steps.
+ *  Anything else gets no opinion, so Claude Code's own judgement decides as before. */
+export function hookDecision(agent: Agent, body: any): object {
+  const tool = String(body?.tool_name ?? '');
+  const input = body?.tool_input ?? {};
+  if (!tool || allowedInProject(agent, tool, input)) return {};
+  const v = check(tool, input, agent.cwd, careful());
+  if (!v.ask) return {};
+  return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: `Needs Carlos's OK: ${v.reason}` } };
+}
+
+interface Waiter {
+  resolve: (r: { allow: boolean; message?: string }) => void;
+  timer: NodeJS.Timeout;
+  promise: Promise<{ allow: boolean; message?: string }>;
+}
+const waiters = new Map<string, Waiter>();
+/** Claude Code may ask twice for one tool call; both get the same answer. */
+const byToolUse = new Map<string, string>();
+
+function trim() {
+  const decided = state.approvals.filter((a) => a.status !== 'pending');
+  if (decided.length > KEEP_DECIDED) {
+    const drop = new Set(decided.slice(0, decided.length - KEEP_DECIDED).map((a) => a.id));
+    state.approvals = state.approvals.filter((a) => !drop.has(a.id));
+  }
+}
+
+/** The approval tool: Claude Code calls it for every action that needs permission. */
+export async function gate(agent: Agent, args: any): Promise<{ allow: boolean; message?: string }> {
+  const tool = String(args?.tool_name ?? '');
+  const input = args?.input ?? {};
+  const v = check(tool, input, agent.cwd, careful());
+  // Local models and Careful mode send everything that needs permission here, not just risky
+  // steps; the rules decide those. On Balanced, a call here means the hook or Claude Code's own
+  // check wants a human, so it always goes to Carlos.
+  const ruleDecides = agent.provider === 'local' || careful();
+  if ((ruleDecides && !v.ask) || allowedInProject(agent, tool, input)) return { allow: true };
+
+  const toolUseId = String(args?.tool_use_id ?? '');
+  const dup = toolUseId && byToolUse.get(toolUseId);
+  if (dup && waiters.has(dup)) return waiters.get(dup)!.promise;
+
+  const now = Date.now();
+  const timeoutMs = Math.max(1, state.settings.approvalTimeoutMin) * 60_000;
+  const a: Approval = {
+    id: uid('ap'),
+    agentId: agent.id,
+    projectId: agent.projectId,
+    tool,
+    summary: v.summary,
+    reason: v.reason || 'Claude Code’s own safety check wants your OK',
+    input,
+    status: 'pending',
+    createdAt: now,
+    expiresAt: now + timeoutMs,
+  };
+  state.approvals.push(a);
+  if (toolUseId) byToolUse.set(toolUseId, a.id);
+  const before = agent.activity;
+  agent.activity = `Waiting for your OK: ${a.summary}`;
+  addEvent(agent.id, { kind: 'notice', text: `Asked you: ${a.summary}` });
+  changed();
+  const project = state.projects.find((p) => p.id === agent.projectId);
+  notify({ title: 'Chief needs your OK', body: `${a.summary} (${agent.name}${project ? `, ${project.name}` : ''}). ${a.reason}.`, reason: 'approval', url: '/?approvals' });
+
+  let resolve!: Waiter['resolve'];
+  const promise = new Promise<{ allow: boolean; message?: string }>((r) => (resolve = r));
+  const timer = setTimeout(() => finish(a.id, 'expired', 'timeout'), timeoutMs);
+  waiters.set(a.id, { resolve, timer, promise });
+  const result = await promise;
+  if (agent.activity.startsWith('Waiting for your OK')) agent.activity = before || 'Working…';
+  changed();
+  return result;
+}
+
+function finish(id: string, status: 'approved' | 'denied' | 'expired', by: Approval['decidedBy'], note = '') {
+  const a = state.approvals.find((x) => x.id === id);
+  const w = waiters.get(id);
+  if (!a || a.status !== 'pending') return;
+  a.status = status;
+  a.decidedBy = by;
+  a.decidedAt = Date.now();
+  waiters.delete(id);
+  if (w) clearTimeout(w.timer);
+  const agent = getAgent(a.agentId);
+  const label = status === 'approved' ? 'You approved' : status === 'denied' ? 'You declined' : by === 'timeout' ? 'No answer in time for' : 'Cancelled';
+  if (agent) addEvent(agent.id, { kind: 'notice', text: `${label}: ${a.summary}` });
+  const skip =
+    status === 'denied'
+      ? `Carlos declined this step${note ? ` (“${note}”)` : ''}. Don't try it another way. Skip it, carry on with the rest, and say in your report that it was skipped.`
+      : `No answer from Carlos in time, so this step was not done. Don't try it another way. Skip it, carry on with the rest, and say in your report that it was skipped and still needs his OK.`;
+  w?.resolve(status === 'approved' ? { allow: true } : { allow: false, message: skip });
+  if (status !== 'approved' && agent && by !== 'stopped')
+    notePMHook?.(`${status === 'denied' ? 'The user declined' : 'Nobody approved in time'}: agent ${agent.id} "${agent.name}" wanted to ${a.summary.replace(/^Run: /, 'run ')}. It was told to skip that step. Don't mark the work done if that step mattered; ask the user if it's still needed.`);
+  trim();
+  changed();
+}
+
+/** The user's answer, from the app or phone. */
+export function decide(id: string, decision: 'approve' | 'deny', always = false, note = '') {
+  const a = state.approvals.find((x) => x.id === id);
+  if (!a) throw new Error('No such approval');
+  if (a.status !== 'pending') throw new Error(`Already ${a.status}`);
+  if (decision === 'approve' && always && a.tool.startsWith('mcp__claude_ai_')) throw new Error('Each email and calendar change needs its own OK; “always allow” isn’t available for them.');
+  if (decision === 'approve' && always) {
+    const p = state.projects.find((p) => p.id === a.projectId);
+    if (!p) throw new Error('“Always allow” needs a project; this agent has none. Approve it once instead.');
+    p.allowRules = [...new Set([...(p.allowRules ?? []), ruleKey(a.tool, a.input)])];
+    a.always = true;
+  }
+  finish(id, decision === 'approve' ? 'approved' : 'denied', 'user', note);
+}
+
+/** An agent stopped or was removed: nothing it was waiting for can still happen. */
+export function cancelFor(agentId: string) {
+  for (const a of state.approvals) if (a.agentId === agentId && a.status === 'pending') finish(a.id, 'expired', 'stopped');
+}
+
+let notePMHook: ((text: string) => void) | null = null;
+export const onPMNote = (fn: (text: string) => void) => (notePMHook = fn);
+
+/** The approval tool as an MCP server (one tool, `approve`), at /mcp/gate/<token>. */
+export async function gateRpc(agent: Agent, msg: any): Promise<object | null> {
+  const reply = (result: unknown) => ({ jsonrpc: '2.0', id: msg.id, result });
+  if (msg.id === undefined) return null;
+  switch (msg.method) {
+    case 'initialize':
+      return reply({ protocolVersion: msg.params?.protocolVersion ?? '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'gate', version: '0.1.0' } });
+    case 'ping':
+      return reply({});
+    case 'tools/list':
+      return reply({
+        tools: [
+          {
+            name: 'approve',
+            description: 'Asks Carlos (through Chief) whether a tool call may run.',
+            inputSchema: { type: 'object', properties: { tool_name: { type: 'string' }, input: { type: 'object' }, tool_use_id: { type: 'string' } }, required: ['tool_name'] },
+          },
+        ],
+      });
+    case 'tools/call': {
+      const r = await gate(agent, msg.params?.arguments ?? {});
+      const out = r.allow ? { behavior: 'allow', updatedInput: msg.params?.arguments?.input ?? {} } : { behavior: 'deny', message: r.message ?? 'Not allowed.' };
+      return reply({ content: [{ type: 'text', text: JSON.stringify(out) }] });
+    }
+    default:
+      return { jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: `Method not found: ${msg.method}` } };
+  }
+}

@@ -4,6 +4,7 @@ import { fmtDuration, fmtTokens, modelLabel } from '../shared/describe';
 import { api, useNow } from './store';
 import { ProviderMark, StatusPill, TaskIcon } from './bits';
 import { Upcoming, dueLabel } from './Upcoming';
+import { Approvals } from './Approvals';
 
 const order: Record<Agent['status'], number> = { running: 0, queued: 1, failed: 2, stopped: 3, done: 4 };
 
@@ -62,6 +63,7 @@ export function Mission({
       </header>
 
       <div className="mission-scroll">
+        <Approvals app={app} projectId={projectId} onOpenAgent={onOpenAgent} />
         <Upcoming app={app} projectId={projectId} onProject={onProject} />
 
         <section>
@@ -212,8 +214,14 @@ function AgentCard({
           <Cpu size={11} /> {modelLabel(a)}
         </span>
         {a.access?.map((x) => (
-          <span key={x} className="agent-access" title={x === 'email' ? 'Can read your Gmail and save drafts' : 'Can read your Google Calendar'}>
-            {x === 'email' ? <Mail size={11} /> : <CalendarDays size={11} />} {x === 'email' ? 'Gmail' : 'Calendar'}
+          <span
+            key={x}
+            className="agent-access"
+            title={
+              { email: 'Can read your Gmail and save drafts', calendar: 'Can read your Google Calendar', send_email: 'Can send email from your Gmail, each one after your OK', edit_calendar: 'Can change your calendar, each change after your OK' }[x]
+            }
+          >
+            {x.includes('email') ? <Mail size={11} /> : <CalendarDays size={11} />} {{ email: 'Gmail', calendar: 'Calendar', send_email: 'Gmail · send', edit_calendar: 'Calendar · edit' }[x]}
           </span>
         ))}
         {a.startedAt && (

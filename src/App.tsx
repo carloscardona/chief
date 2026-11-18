@@ -18,6 +18,21 @@ export function App() {
   const [tab, setTab] = useState<'chat' | 'mission' | 'projects'>('chat');
 
   useEffect(connect, []);
+  // Opened from an approval notification: go straight to what's waiting.
+  useEffect(() => {
+    const go = (url: string) => {
+      if (new URL(url, location.href).searchParams.has('approvals')) {
+        setTab('mission');
+        setProjectId(null);
+        setAgentId(null);
+      }
+    };
+    go(location.href);
+    if (location.search) history.replaceState(null, '', location.pathname);
+    const onMsg = (e: MessageEvent) => e.data?.type === 'open' && go(e.data.url);
+    navigator.serviceWorker?.addEventListener('message', onMsg);
+    return () => navigator.serviceWorker?.removeEventListener('message', onMsg);
+  }, []);
   useEffect(() => {
     if (app && projectId && !app.projects.some((p) => p.id === projectId)) setProjectId(null);
     if (app && agentId && !app.agents.some((a) => a.id === agentId)) setAgentId(null);
@@ -26,6 +41,7 @@ export function App() {
   if (!app) return <div className="boot">Connecting to Chief…</div>;
 
   const running = app.agents.filter((a) => a.role === 'worker' && a.status === 'running').length;
+  const waiting = app.approvals.filter((a) => a.status === 'pending').length;
   const pickProject = (id: string | null) => {
     setProjectId(id);
     setTab('mission');
@@ -46,7 +62,7 @@ export function App() {
         <button className={tab === 'mission' ? 'on' : ''} onClick={() => setTab('mission')}>
           <Bot size={20} />
           <span>Agents</span>
-          {running > 0 && <i className="tab-badge">{running}</i>}
+          {waiting > 0 ? <i className="tab-badge alert">{waiting}</i> : running > 0 && <i className="tab-badge">{running}</i>}
         </button>
         <button className={tab === 'projects' ? 'on' : ''} onClick={() => setTab('projects')}>
           <FolderKanban size={20} />

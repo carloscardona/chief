@@ -39,6 +39,10 @@ export interface TurnOpts {
   localBaseUrl?: string;
   /** Connectors this run may read. Anything not listed is switched off. */
   access?: Access[];
+  /** Workers: route permission requests to Chief's approval inbox. */
+  gate?: { gateUrl: string; hookCommand: string } | null;
+  /** How long Claude Code waits on Chief's approval tool before giving up. */
+  approvalWaitMs?: number;
   onEvent: (n: Norm) => void;
   /** Used by the mock provider to act as the PM without a model. */
   callTool?: (name: string, args: any) => Promise<string>;
@@ -58,7 +62,21 @@ const LOCAL_WORKER_TOOLS = 'Bash,Read,Write,Edit,Glob,Grep';
 /** Local models run through the same Claude Code CLI, pointed at LM Studio instead of Anthropic. */
 function claudeArgs(o: TurnOpts): string[] {
   const local = o.provider === 'local';
-  const args = ['-p', '--output-format', 'stream-json', '--verbose', '--permission-prompts', 'none'];
+  const gate = o.role === 'worker' ? o.gate : null;
+  // With approvals on, anything that needs permission goes to Chief's approval tool instead of
+  // being refused; Chief answers itself or waits for Carlos.
+  const args = ['-p', '--output-format', 'stream-json', '--verbose', '--permission-prompts', gate ? 'host' : 'none'];
+  if (gate) {
+    args.push('--permission-prompt-tool', 'mcp__gate__approve');
+    // Local models run with --bare, which skips hooks; their every permission request reaches the
+    // approval tool anyway (they run in edit mode), and Chief's rules decide.
+    if (!local)
+      args.push(
+        '--settings',
+        JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Bash|Write|Edit|MultiEdit|NotebookEdit|mcp__claude_ai_.*', hooks: [{ type: 'command', command: gate.hookCommand, timeout: 15 }] }] } }),
+      );
+  }
+  const gateServer = gate ? { gate: { type: 'http', url: gate.gateUrl } } : {};
   args.push(o.resume ? '--resume' : '--session-id', o.sessionId!);
   if (o.model) args.push('--model', o.model);
   if (local) {
@@ -74,7 +92,7 @@ function claudeArgs(o: TurnOpts): string[] {
   // get them: they don't use the Claude login.
   if (local && o.role === 'worker') {
     args.push('--tools', LOCAL_WORKER_TOOLS);
-    const own = o.webMcpUrl ? { web: { type: 'http', url: o.webMcpUrl } } : {};
+    const own = { ...(o.webMcpUrl ? { web: { type: 'http', url: o.webMcpUrl } } : {}), ...gateServer };
     args.push('--strict-mcp-config', '--mcp-config', JSON.stringify({ mcpServers: own }));
     if (o.webMcpUrl) args.push('--allowedTools', 'mcp__web__fetch_url');
   }
@@ -92,7 +110,7 @@ function claudeArgs(o: TurnOpts): string[] {
       : ['--setting-sources', ''];
     args.push('--include-partial-messages', ...settings, ...c.args, '--tools', pmTools, '--allowedTools', ['mcp__chief', pmTools, ...c.allowed].join(','));
   } else if (!local) {
-    const c = claudeConnectorArgs({}, o.access ?? []);
+    const c = claudeConnectorArgs(gateServer, o.access ?? []);
     args.push(...c.args);
     if (c.allowed.length) args.push('--allowedTools', c.allowed.join(','));
   }
@@ -101,7 +119,8 @@ function claudeArgs(o: TurnOpts): string[] {
   } else if (o.autonomy === 'full') {
     args.push('--dangerously-skip-permissions');
   } else {
-    args.push('--permission-mode', o.autonomy === 'auto' ? 'auto' : 'acceptEdits');
+    // A local model can't run auto mode's safety judge well; with approvals on, Chief's rules judge instead.
+    args.push('--permission-mode', o.autonomy === 'auto' && !(local && gate) ? 'auto' : 'acceptEdits');
   }
   return args;
 }
@@ -295,7 +314,8 @@ export function runTurn(o: TurnOpts): TurnHandle {
   const viaClaude = o.provider === 'claude' || o.provider === 'local';
   const bin = viaClaude ? 'claude' : 'codex';
   const args = viaClaude ? claudeArgs(o) : codexArgs(o);
-  const env = o.provider === 'local' ? localEnv(o) : childEnv;
+  const baseEnv = o.provider === 'local' ? localEnv(o) : childEnv;
+  const env = o.gate && o.approvalWaitMs ? { ...baseEnv, MCP_TOOL_TIMEOUT: String(o.approvalWaitMs) } : baseEnv;
   const child = spawn(bin, args, { cwd: o.cwd, detached: true, stdio: ['pipe', 'pipe', 'pipe'], env });
   live.add(child);
   const debug = process.env.CHIEF_DEBUG === '1';

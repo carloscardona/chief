@@ -7,7 +7,9 @@ export interface Notice {
   title: string;
   body: string;
   /** reminder / scheduled: things the user asked to be told about. update: Chief reporting on agents. */
-  reason: 'reminder' | 'scheduled' | 'update';
+  reason: 'reminder' | 'scheduled' | 'update' | 'approval';
+  /** Where tapping the notification should open. */
+  url?: string;
 }
 
 const plain = (s: string) =>
@@ -20,13 +22,14 @@ const plain = (s: string) =>
 
 /** Whether a notification setting lets this kind of notice through. */
 export const wanted = (mode: 'all' | 'scheduled' | 'off', reason: Notice['reason']) => mode === 'all' || (mode === 'scheduled' && reason !== 'update');
+// Approvals always come through unless notifications are off: an agent is waiting.
 
 export function notify(n: Notice) {
   const body = plain(n.body);
   const clipped = body.length > 240 ? body.slice(0, 239) + '…' : body;
   // Every channel gets it; each applies its own setting.
   bus.emit('notify', { ...n, body: clipped });
-  if (!wanted(state.settings.notifications, n.reason) || process.platform !== 'darwin' || state.mock) return;
+  if (!(n.reason === 'approval' ? state.settings.notifications !== 'off' : wanted(state.settings.notifications, n.reason)) || process.platform !== 'darwin' || state.mock) return;
   // Pass the text as arguments, never inside the script, so nothing in it can be read as AppleScript.
   execFile(
     'osascript',
