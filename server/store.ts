@@ -51,6 +51,8 @@ function load(): AppState {
     approvals: saved.approvals ?? [],
     settings: { ...defaultSettings, ...(saved.settings ?? {}), connectors: { ...defaultSettings.connectors, ...(saved.settings?.connectors ?? {}) } },
     limits: saved.limits ?? {},
+    bot: { enabled: false },
+    botMessages: saved.botMessages ?? [],
     memory: saved.memory ?? [],
     health: { claude: { ...blankHealth }, codex: { ...blankHealth }, local: { ...blankHealth } },
     remote: { installed: false, running: false, host: '', https: false, serving: false, url: '', detail: 'checking…' },
@@ -60,6 +62,7 @@ function load(): AppState {
     thisDevice: '',
     mock: MOCK,
   };
+  for (const m of state.botMessages) if (m.status === 'pending') Object.assign(m, { status: 'failed', reply: 'Chief restarted before answering. Send it again.', answeredAt: Date.now() });
   // An approval can't outlive the agent that was waiting for it.
   for (const a of state.approvals)
     if (a.status === 'pending') Object.assign(a, { status: 'expired', decidedBy: 'restart', decidedAt: Date.now() });
@@ -82,7 +85,7 @@ bus.setMaxListeners(200);
 let saveTimer: NodeJS.Timeout | null = null;
 function writeState() {
   saveTimer = null;
-  const { health: _h, mock: _m, remote: _r, pushDevices: _p, connectorsReady: _c, deviceRequests: _d, thisDevice: _t, ...persisted } = state;
+  const { health: _h, mock: _m, remote: _r, pushDevices: _p, connectorsReady: _c, deviceRequests: _d, thisDevice: _t, bot: _b, ...persisted } = state;
   const tmp = STATE_FILE + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify(persisted, null, 2));
   fs.renameSync(tmp, STATE_FILE);

@@ -5,6 +5,7 @@ import { randomBytes } from 'node:crypto';
 import express from 'express';
 import type { AgentEvent } from '../shared/types.ts';
 import { bus, changed, flush, readEvents, state, HOME } from './store.ts';
+import { botRoutes, newKey, turnOff } from './bot.ts';
 import { connectTools, deleteAgent, messageAgent, pm, redoAgent, resetPM, retryLimited, stopAgent, undoAgent, userMessage } from './agents.ts';
 import { fileDiff } from './checkpoints.ts';
 import { callTool, mcpHandler, toolsVersion, workerMcpHandler } from './tools.ts';
@@ -97,6 +98,10 @@ async function deviceAllowed(req: express.Request): Promise<{ ok: boolean; who?:
 
 const BLOCKED_PAGE = (name: string) =>
   `<!doctype html><meta name="viewport" content="width=device-width"><title>Chief</title><body style="font:16px -apple-system,sans-serif;max-width:30em;margin:15vh auto;padding:0 20px;color:#333"><h2>This device isn't allowed yet</h2><p>Chief only opens on devices you've allowed. To allow <b>${name.replace(/[<>&"]/g, '')}</b>, open Chief on your Mac and go to <b>Settings › Phone › Devices</b>.</p></body>`;
+
+// Bots come in with their own key and reach only the bot inbox (bot.ts); the rules below don't
+// apply to them, and their key opens nothing else.
+app.use('/api/bot', botRoutes);
 
 app.use(async (req, res, next) => {
   const host = (req.headers.host ?? '').toLowerCase();
@@ -276,6 +281,9 @@ app.post('/api/settings', wrap((req) => {
   }
   changed();
 }));
+
+// Bot inbox key: shown once when made; only its hash is kept.
+app.post('/api/botkey', wrap((req) => (req.body?.action === 'off' ? (turnOff(), { ok: true }) : { key: newKey() })));
 
 // "Try again now": forget a provider's usage limit and start whatever was waiting for it.
 app.post('/api/limits/:provider/clear', wrap((req) => {

@@ -2283,3 +2283,98 @@ p {
 .agent-quick {
   color: var(--local);
 }
+
+/* Bot inbox */
+.msg-user.from-bot {
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+.msg-user.from-bot > div {
+  background: var(--blue-soft);
+  border-color: rgba(122, 167, 255, 0.25);
+}
+.msg-from {
+  font-size: 11.5px;
+  color: var(--blue);
+}
+.bot-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--raised);
+  font-size: 13px;
+}
+.bot-key {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  font-size: 12.5px;
+}
+.bot-key p {
+  margin: 0 0 6px;
+}
+.bot-key-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.bot-key-line code {
+  font: 12px var(--mono);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.bot-how {
+  margin-top: 8px;
+  font-size: 12.5px;
+}
+.bot-how summary {
+  cursor: pointer;
+  color: var(--text-2);
+}
+.bot-how pre {
+  font: 11.5px var(--mono);
+  background: var(--raised-2);
+  padding: 10px;
+  border-radius: 8px;
+  overflow-x: auto;
+  white-space: pre;
+}
+.bot-log {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: 12.5px;
+}
+.bot-log > div {
+  display: flex;
+  gap: 10px;
+  padding: 7px 12px;
+  border-top: 1px solid var(--line);
+  min-width: 0;
+}
+.bot-log > div:first-child {
+  border-top: 0;
+}
+.bot-log .grow {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.bot-st.answered {
+  color: var(--green);
+}
+.bot-st.failed {
+  color: var(--red);
+}
+.bot-st.pending {
+  color: var(--accent);
+}

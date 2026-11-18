@@ -104,6 +104,12 @@ For small text jobs (summarize these files, sort these emails, pull fields out a
 - Chief gets the answer back in the same turn. The job shows in Mission control with a **Quick** tag. It shares the one-local-model-at-a-time queue with local agents.
 - The local model is small. Chief is told to check quick answers before relying on them for anything important.
 
+## Bot inbox
+
+Settings › Bots gives another program (a bot of yours, a script) its own key. With it, the program can `POST /api/bot/message` (`{"from","text"}`), poll `GET /api/bot/messages/<id>` for Chief's reply, and read a trimmed `GET /api/bot/status`. The key opens nothing else: not the app, settings, stop/undo, approvals or MCP. Only a fingerprint of the key is stored (`~/.chief/bot.json`, mode 600). Requests from browsers are refused, and the limits are 20 messages and 120 reads a minute.
+
+Bot messages get turns of their own, shown in the chat as "From <bot>". In those turns Chief has no email or calendar, can't grant that access to agents, keeps private details out of replies, and asks you before anything outward-facing.
+
 ## When a subscription runs out
 
 Claude and Codex subscriptions have usage limits (Claude's 5-hour and weekly windows, Codex's plan limits). Chief notices when either says its limit is used up, remembers when it resets, and by default moves the work to the other one:

@@ -126,7 +126,8 @@ export function Chat({ app, onOpenAgent, onSettings }: { app: AppState; onOpenAg
               switch (b.type) {
                 case 'user':
                   return (
-                    <div key={b.ev.id} className="msg-user">
+                    <div key={b.ev.id} className={`msg-user ${b.ev.from ? 'from-bot' : ''}`}>
+                      {b.ev.from && <span className="msg-from">From {b.ev.from}</span>}
                       <div>{b.ev.text}</div>
                     </div>
                   );

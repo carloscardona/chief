@@ -3,6 +3,7 @@ import { RefreshCw, Trash2, X } from 'lucide-react';
 import type { AppState, Settings } from '../shared/types';
 import { api } from './store';
 import { PhoneSettings } from './PhoneSettings';
+import { BotSettings } from './BotSettings';
 
 const PROVIDERS: [string, string][] = [
   ['claude', 'Claude'],
@@ -208,6 +209,8 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
             </Field>
           )}
           <p className="hint">Codex agents can’t pause to ask, so Chief uses Claude agents for work that may need a risky step.</p>
+
+          {!app.mock && <BotSettings app={app} />}
 
           <h3>Email and calendar</h3>
           <p className="hint">

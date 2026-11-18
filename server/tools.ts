@@ -6,7 +6,7 @@ import path from 'node:path';
 import type { Request, Response } from 'express';
 import type { Access, Provider, TaskStatus } from '../shared/types.ts';
 import { WORKSPACES, changed, getAgent, slugify, state, uid } from './store.ts';
-import { agentBrief, awaitAgent, createWorker, messageAgent, stopAgent } from './agents.ts';
+import { agentBrief, awaitAgent, createWorker, inBotTurn, messageAgent, stopAgent } from './agents.ts';
 import { gatherInputs } from './quick.ts';
 import { fetchUrl } from './web.ts';
 import { grantable } from './connectors.ts';
@@ -210,6 +210,7 @@ export const tools: Record<string, Tool> = {
       const want: Access[] = Array.isArray(access)
         ? ([...new Set(access.filter((x: unknown) => ['email', 'calendar', 'send_email', 'edit_calendar'].includes(String(x))))] as Access[])
         : [];
+      if (want.length && inBotTurn()) throw new Error('A bot asked for this, so the agent can’t get email or calendar access. Ask the user if it should.');
       if (want.length && p !== 'claude' && p !== 'mock')
         throw new Error('Only Claude agents can be given email or calendar access. Use provider "claude", or read what is needed yourself and put it in the brief.');
       const missing = want.filter((x) => !grantable(x, state.connectorsReady, state.settings.approvals !== 'off'));

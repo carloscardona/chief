@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import type { Access, Agent, Provider, RealProvider } from '../shared/types.ts';
+import type { Access, Agent, BotMessage, Provider, RealProvider } from '../shared/types.ts';
 import { describeTool } from '../shared/describe.ts';
 import { HOME, WORKSPACES, addEvent, bus, changed, deleteEvents, getAgent, readEvents, state, uid } from './store.ts';
 import { runTurn, type Norm, type TurnHandle } from './providers.ts';
@@ -12,14 +12,18 @@ import { ensureLocal, isLocalLmStudio } from './lmstudio.ts';
 import { localHealth } from './providers.ts';
 import { cancelFor, gateFor, onPMNote } from './approvals.ts';
 import { grantable } from './connectors.ts';
+import { answerBot, onBotMessage } from './bot.ts';
 import { PROVIDER_NAME, clearLimit, fallbackFor, fmtTime, isLimitText, isLimited, limitFor, markLimited, usedUp, waitingFor, whenReset } from './limits.ts';
 
 const handles = new Map<string, TurnHandle>();
 /** Follow-ups that arrived while a worker was mid-turn. */
 const inbox = new Map<string, string[]>();
-const pmInbox: { kind: 'user' | 'update' | 'scheduled'; text: string }[] = [];
+const pmInbox: { kind: 'user' | 'update' | 'scheduled' | 'bot'; text: string; bot?: BotMessage }[] = [];
 /** Why the PM's current turn started: decides whether its reply is worth a notification. */
-let pmTrigger: 'user' | 'update' | 'scheduled' = 'user';
+let pmTrigger: 'user' | 'update' | 'scheduled' | 'bot' = 'user';
+/** Bot messages the current PM turn is answering. Such a turn runs without email and calendar. */
+let pmBotIds: string[] = [];
+export const inBotTurn = () => pmBotIds.length > 0;
 let pmTimer: NodeJS.Timeout | null = null;
 
 let mcpUrl = '';
@@ -304,9 +308,14 @@ function pmPump() {
     return;
   }
   pmHeldSince = 0;
-  const items = pmInbox.splice(0);
+  // Bot messages get turns of their own, so what a bot asked never mixes with what you asked, and
+  // those turns can run without your email and calendar.
+  const firstBot = pmInbox[0].kind === 'bot';
+  const n = pmInbox.findIndex((i) => (i.kind === 'bot') !== firstBot);
+  const items = pmInbox.splice(0, n < 0 ? pmInbox.length : n);
   pmItems = items;
-  pmTrigger = items.some((i) => i.kind === 'user') ? 'user' : items.some((i) => i.kind === 'scheduled') ? 'scheduled' : 'update';
+  pmBotIds = items.flatMap((i) => (i.bot ? [i.bot.id] : []));
+  pmTrigger = firstBot ? 'bot' : items.some((i) => i.kind === 'user') ? 'user' : items.some((i) => i.kind === 'scheduled') ? 'scheduled' : 'update';
   let moved = '';
   if (p.provider !== want) {
     const from = p.provider;
@@ -336,7 +345,7 @@ function pmPump() {
     const chat = readEvents('pm')
       .filter((e) => e.ts >= since && ((e.kind === 'user' && !users.has(e.text ?? '')) || (e.kind === 'text' && !e.parentToolId)))
       .slice(-12)
-      .map((e) => `${e.kind === 'user' ? 'User' : 'Chief'}: ${(e.text ?? '').length > 800 ? e.text!.slice(0, 800) + '…' : e.text}`);
+      .map((e) => `${e.kind === 'user' ? (e.from ? `Bot "${e.from}"` : 'User') : 'Chief'}: ${(e.text ?? '').length > 800 ? e.text!.slice(0, 800) + '…' : e.text}`);
     const why = isLimited(from) ? `${usedUp(from)}, so you are now running on ${PROVIDER_NAME[p.provider]}` : `You are back on ${PROVIDER_NAME[p.provider]}`;
     moved = `${why}. ${p.sessionLive ? 'This is your earlier conversation there; what was said since you left it is below.' : 'This is a fresh conversation, so here is the recent chat with the user for context.'}${partly}${chat.length ? `\n\n${chat.join('\n\n')}` : ''}`;
   }
@@ -356,8 +365,22 @@ function pmPump() {
       items.filter((i) => i.kind === 'user').map((i) => i.text),
       [...(moved ? [moved] : []), ...toolNote, ...items.filter((i) => i.kind === 'update').map((i) => i.text)],
       items.filter((i) => i.kind === 'scheduled').map((i) => i.text),
+      items.flatMap((i) => (i.bot ? [i.bot] : [])),
     ),
   );
+}
+
+/** A bot sent Chief a message: it shows in the chat, marked with the bot's name. */
+onBotMessage((m) => {
+  addEvent('pm', { kind: 'user', text: m.text, from: m.from });
+  pmInbox.push({ kind: 'bot', text: m.text, bot: m });
+  pmPump();
+});
+
+function finishBotTurn(ok: boolean, text: string) {
+  if (!pmBotIds.length) return;
+  answerBot(pmBotIds, text, ok);
+  pmBotIds = [];
 }
 
 const stopping = new Set<string>();
@@ -512,7 +535,9 @@ function startTurn(agent: Agent, message: string, retried = false) {
     approvalWaitMs: (Math.max(1, state.settings.approvalTimeoutMin) + 5) * 60_000,
     access:
       agent.role === 'pm'
-        ? state.connectorsReady
+        ? inBotTurn()
+          ? []
+          : state.connectorsReady
         : agent.provider === 'claude'
           ? (agent.access ?? []).filter((a) => grantable(a, state.connectorsReady, state.settings.approvals !== 'off'))
           : [],
@@ -604,9 +629,14 @@ function startTurn(agent: Agent, message: string, retried = false) {
     changed();
 
     if (agent.role === 'pm') {
+      finishBotTurn(ok, ok ? agent.result : wasStopped ? 'Stopped before answering.' : `Chief couldn't answer: ${agent.error}`);
       // Chief speaking up on its own (not answering you) is what you'd want to hear about.
       if (ok && pmTrigger !== 'user' && agent.result.trim())
-        notify({ title: 'Chief', body: agent.result, reason: pmTrigger === 'scheduled' ? 'scheduled' : 'update' });
+        notify({
+          title: pmTrigger === 'bot' ? `Chief answered ${[...new Set(pmItems.flatMap((i) => (i.bot ? [i.bot.from] : [])))].join(', ')}` : 'Chief',
+          body: agent.result,
+          reason: pmTrigger === 'scheduled' ? 'scheduled' : 'update',
+        });
       return pmPump();
     }
 
@@ -644,7 +674,10 @@ function failBeforeStart(agent: Agent, error: string) {
   addEvent(agent.id, { kind: 'error', text: error });
   addEvent(agent.id, { kind: 'result', text: 'Failed', isError: true });
   changed();
-  if (agent.role === 'pm') return pmPump();
+  if (agent.role === 'pm') {
+    finishBotTurn(false, `Chief couldn't start: ${error}`);
+    return pmPump();
+  }
   const waiter = quickWaiters.get(agent.id);
   if (waiter) {
     quickWaiters.delete(agent.id);

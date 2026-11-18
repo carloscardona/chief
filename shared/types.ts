@@ -157,6 +157,20 @@ export interface AgentEvent {
   isError?: boolean;
   /** Set when the event came from a subagent of this agent. */
   parentToolId?: string;
+  /** A message to Chief from a bot, not the user: the bot's name. */
+  from?: string;
+}
+
+/** A message a bot sent Chief through the bot inbox, and Chief's reply to it. */
+export interface BotMessage {
+  id: string;
+  from: string;
+  text: string;
+  projectId?: string;
+  at: number;
+  status: 'pending' | 'answered' | 'failed';
+  reply?: string;
+  answeredAt?: number;
 }
 
 export interface Settings {
@@ -272,6 +286,9 @@ export interface AppState {
   /** Pending approvals, and the most recent decided ones. */
   approvals: Approval[];
   settings: Settings;
+  /** Bot inbox: whether a key is set (the key itself is never sent), and recent messages. */
+  bot: { enabled: boolean; createdAt?: number; tail?: string };
+  botMessages: BotMessage[];
   /** Providers whose usage limit is used up right now. */
   limits: Partial<Record<RealProvider, ProviderLimit>>;
   memory: string[];
