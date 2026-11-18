@@ -1,4 +1,4 @@
-import { ArrowRightLeft, Bot, CalendarDays, Clock, Coins, Cpu, Folder, Gauge, Mail, Split, Wrench, X } from 'lucide-react';
+import { ArrowRightLeft, Bot, Zap, CalendarDays, Clock, Coins, Cpu, Folder, Gauge, Mail, Split, Wrench, X } from 'lucide-react';
 import type { Agent, AppState, Task } from '../shared/types';
 import { fmtDuration, fmtTokens, modelLabel } from '../shared/describe';
 import { api, useNow } from './store';
@@ -254,6 +254,11 @@ function AgentCard({
         <span className="agent-model" title={a.activeModel || a.model || 'The provider’s default model'}>
           <Cpu size={11} /> {modelLabel(a)}
         </span>
+        {a.quick && (
+          <span className="agent-quick" title={`A quick job: one request to the local model, no tools${a.quick.inputs.length ? `. Read: ${a.quick.inputs.join(', ')}` : ''}`}>
+            <Zap size={11} /> Quick{a.quick.json ? ' · JSON' : ''}
+          </span>
+        )}
         {a.fellBackFrom && (
           <span className="agent-moved" title={`Moved from ${NAME[a.fellBackFrom.provider]} when its usage limit ran out`}>
             <ArrowRightLeft size={11} /> from {NAME[a.fellBackFrom.provider]}

@@ -98,6 +98,8 @@ export interface Agent {
   model?: string;
   /** Model the provider reported it actually ran on, most recent turn. */
   activeModel?: string;
+  /** A quick job: one direct request to the local model, no tools. */
+  quick?: { json: boolean; inputs: string[] };
   /** Moved here from another provider when that one hit its usage limit. */
   fellBackFrom?: { provider: Provider; model?: string; at: number };
   /** The PM's conversations on other providers, so it can go back to one after a fallback. */

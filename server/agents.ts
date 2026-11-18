@@ -157,9 +157,11 @@ export function createWorker(opts: {
   provider?: Provider;
   model?: string;
   access?: Access[];
+  /** A quick job; `prompt` already holds its inputs, `shown` is what the transcript shows instead. */
+  quick?: { json: boolean; inputs: string[]; shown: string };
 }): Agent {
   const project = state.projects.find((p) => p.id === opts.projectId);
-  const provider = opts.provider ?? state.settings.defaultWorkerProvider;
+  const provider = opts.quick ? 'local' : opts.provider ?? state.settings.defaultWorkerProvider;
   const cwd = project?.path ?? path.join(WORKSPACES, '_scratch');
   fs.mkdirSync(cwd, { recursive: true });
   const model = opts.model;
@@ -170,6 +172,7 @@ export function createWorker(opts: {
     provider,
     model: model || undefined,
     access: opts.access?.length ? opts.access : undefined,
+    quick: opts.quick ? { json: opts.quick.json, inputs: opts.quick.inputs } : undefined,
     projectId: project?.id,
     taskId: opts.taskId,
     cwd,
@@ -178,7 +181,7 @@ export function createWorker(opts: {
     activity: 'Waiting for a free slot',
   });
   state.agents.push(agent);
-  addEvent(agent.id, { kind: 'manager', text: opts.prompt });
+  addEvent(agent.id, { kind: 'manager', text: opts.quick?.shown ?? opts.prompt });
   const task = state.tasks.find((t) => t.id === opts.taskId);
   if (task && task.status === 'todo') {
     task.status = 'in_progress';
@@ -342,7 +345,7 @@ function pmPump() {
   const toolNote =
     p.sessionLive && toolsVersion && p.toolsVersion !== toolsVersion
       ? [
-          'Chief was updated and your tools changed since earlier in this conversation. Descriptions and options you saw before may be out of date: load the current definitions again (ToolSearch, if they are deferred) and go by those. For example, spawn_agent’s access option now also accepts "send_email" and "edit_calendar".',
+          'Chief was updated and your tools changed since earlier in this conversation. Descriptions and options you saw before may be out of date: load the current definitions again (ToolSearch, if they are deferred) and go by those. Tools may also have been added, such as run_quick for fast text jobs on the local model.',
         ]
       : [];
   if (toolsVersion) p.toolsVersion = toolsVersion;
@@ -362,8 +365,8 @@ const stopping = new Set<string>();
 function startTurn(agent: Agent, message: string, retried = false) {
   const now = Date.now();
   const project = state.projects.find((p) => p.id === agent.projectId);
-  if (viaClaude(agent) && !agent.sessionId) agent.sessionId = randomUUID();
-  const resume = viaClaude(agent) ? !!agent.sessionLive : !!agent.sessionId;
+  if (viaClaude(agent) && !agent.sessionId && !agent.quick) agent.sessionId = randomUUID();
+  const resume = agent.quick ? false : viaClaude(agent) ? !!agent.sessionLive : !!agent.sessionId;
   // A worker that moved provider: say why, and that some of the work may be done already.
   const movedFrom = agent.role === 'worker' ? handoff.get(agent.id) : undefined;
   if (movedFrom) handoff.delete(agent.id);
@@ -371,7 +374,14 @@ function startTurn(agent: Agent, message: string, retried = false) {
     ? `(Note from Chief: this work started on ${PROVIDER_NAME[movedFrom]}, which stopped when its usage limit ran out. You're taking over in the same folder${resume ? '' : ' with a fresh conversation'}: check what's already done there before redoing anything, then carry on.)`
     : '';
   // A worker with no conversation to resume needs its original brief again.
-  const prompt = agent.role === 'worker' && !resume ? [agent.prompt, note, message].filter(Boolean).join('\n\n') : [note, message].filter(Boolean).join('\n\n');
+  const prompt = agent.quick
+    ? // No conversation to resume: a follow-up gets the job, the earlier answer and the new ask.
+      message
+      ? `${agent.prompt}\n\n<your_earlier_answer>\n${agent.result}\n</your_earlier_answer>\n\nFollow-up from Chief: ${message}`
+      : agent.prompt
+    : agent.role === 'worker' && !resume
+      ? [agent.prompt, note, message].filter(Boolean).join('\n\n')
+      : [note, message].filter(Boolean).join('\n\n');
   agent.status = 'running';
   agent.activity = 'Starting…';
   agent.error = '';
@@ -389,7 +399,7 @@ function startTurn(agent: Agent, message: string, retried = false) {
   const onEvent = (n: Norm) => {
     agent.updatedAt = Date.now();
     // Once the model has answered, the CLI has a transcript on disk that a later turn can resume.
-    if (viaClaude(agent) && (n.kind === 'text' || n.kind === 'tool')) agent.sessionLive = true;
+    if (viaClaude(agent) && !agent.quick && (n.kind === 'text' || n.kind === 'tool')) agent.sessionLive = true;
     switch (n.kind) {
       case 'model':
         agent.activeModel = n.model;
@@ -452,7 +462,8 @@ function startTurn(agent: Agent, message: string, retried = false) {
   // can't edit anything), and a local model needs LM Studio up with the model loaded.
   const prep: Promise<unknown>[] = [];
   let prepError = '';
-  if (agent.role === 'worker' && !retried) prep.push(beforeSnapshot(agent));
+  // A quick job can't change files: no snapshot.
+  if (agent.role === 'worker' && !retried && !agent.quick) prep.push(beforeSnapshot(agent));
   const base = state.settings.localBaseUrl;
   if (agent.provider === 'local' && isLocalLmStudio(base)) {
     const wanted = state.settings.localModel || (agent.role === 'worker' ? agent.model : '') || localModel();
@@ -495,7 +506,8 @@ function startTurn(agent: Agent, message: string, retried = false) {
     model: (agent.role === 'worker' ? agent.model || workerDefaultModel(agent.provider) : agent.model) || undefined,
     localBaseUrl: state.settings.localBaseUrl,
     // Chief reads email and calendar itself; a worker only gets what it was granted, and only on Claude.
-    gate: agent.provider === 'codex' ? null : gateFor(agent),
+    gate: agent.provider === 'codex' || agent.quick ? null : gateFor(agent),
+    quick: agent.quick ? { json: agent.quick.json } : undefined,
     // Claude Code gives up on a tool call after a minute unless told otherwise; approvals wait longer.
     approvalWaitMs: (Math.max(1, state.settings.approvalTimeoutMin) + 5) * 60_000,
     access:
@@ -514,7 +526,7 @@ function startTurn(agent: Agent, message: string, retried = false) {
 
   handle.done.then(({ code, stderr }) => {
     handles.delete(agent.id);
-    if (agent.role === 'worker') void afterSnapshot(agent);
+    if (agent.role === 'worker' && !agent.quick) void afterSnapshot(agent);
     const wasStopped = stopping.delete(agent.id);
     const res = result as Extract<Norm, { kind: 'result' }> | null;
     const ok = !wasStopped && !!res && !res.isError;
@@ -576,7 +588,7 @@ function startTurn(agent: Agent, message: string, retried = false) {
     agent.subagents.forEach((s) => (s.done = true));
     if (ok) {
       agent.status = 'done';
-      agent.sessionLive = true;
+      if (!agent.quick) agent.sessionLive = true;
       agent.turns++;
       agent.result = res!.text || lastText;
       addEvent(agent.id, { kind: 'result', text: 'Finished' });
@@ -603,6 +615,13 @@ function startTurn(agent: Agent, message: string, retried = false) {
       inbox.delete(agent.id);
       return startTurn(agent, pending.join('\n\n'));
     }
+    // Chief is waiting on this quick job in its run_quick call: the answer goes back there.
+    const waiter = quickWaiters.get(agent.id);
+    if (waiter) {
+      quickWaiters.delete(agent.id);
+      waiter(agent);
+      return schedule();
+    }
     if (!wasStopped) {
       const project = state.projects.find((p) => p.id === agent.projectId);
       const body = ok ? agent.result : agent.error;
@@ -626,6 +645,12 @@ function failBeforeStart(agent: Agent, error: string) {
   addEvent(agent.id, { kind: 'result', text: 'Failed', isError: true });
   changed();
   if (agent.role === 'pm') return pmPump();
+  const waiter = quickWaiters.get(agent.id);
+  if (waiter) {
+    quickWaiters.delete(agent.id);
+    waiter(agent);
+    return schedule();
+  }
   notifyPM(`Agent ${agent.id} "${agent.name}" FAILED before starting.\nError:\n${error}`, `${agent.name} failed`);
   schedule();
 }
@@ -730,6 +755,24 @@ export function agentBrief(a: Agent, tail = 12) {
 }
 
 export const isBusy = (id: string) => handles.has(id);
+
+const quickWaiters = new Map<string, (a: Agent) => void>();
+/** Wait for a quick job to finish, up to `ms`. Null if it's still going (Chief then gets the usual
+ *  update when it finishes). */
+export function awaitAgent(id: string, ms: number): Promise<Agent | null> {
+  const a = getAgent(id);
+  if (a && a.status !== 'running' && a.status !== 'queued') return Promise.resolve(a);
+  return new Promise((resolve) => {
+    const t = setTimeout(() => {
+      quickWaiters.delete(id);
+      resolve(null);
+    }, ms);
+    quickWaiters.set(id, (done) => {
+      clearTimeout(t);
+      resolve(done);
+    });
+  });
+}
 
 // A limit ran out: held work can go again.
 whenReset(() => {

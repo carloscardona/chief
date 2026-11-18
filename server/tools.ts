@@ -6,7 +6,8 @@ import path from 'node:path';
 import type { Request, Response } from 'express';
 import type { Access, Provider, TaskStatus } from '../shared/types.ts';
 import { WORKSPACES, changed, getAgent, slugify, state, uid } from './store.ts';
-import { agentBrief, createWorker, messageAgent, stopAgent } from './agents.ts';
+import { agentBrief, awaitAgent, createWorker, messageAgent, stopAgent } from './agents.ts';
+import { gatherInputs } from './quick.ts';
 import { fetchUrl } from './web.ts';
 import { grantable } from './connectors.ts';
 import { createSchedule, describeSchedule, parseRepeat, parseWhen, updateSchedule } from './schedules.ts';
@@ -218,6 +219,48 @@ export const tools: Record<string, Tool> = {
         );
       const a = createWorker({ projectId: project_id, taskId: task_id, name, prompt, provider: p, model, access: want });
       return { agent_id: a.id, status: a.status, provider: a.provider, access: want.length ? want : undefined, note: 'Running in the background. You will get an update when it finishes.' };
+    },
+  },
+  run_quick: {
+    description:
+      'Run a small text job on the local model, fast: summarize, classify, extract, rewrite or draft. Text in, text out: the model has no tools and can’t open anything, so give it what it needs as inputs. Chief reads the files (inside the project folder) and web pages for it. Free, and usually done in seconds; you get the answer back from this call. Use spawn_agent instead when the job needs to look things up, run commands, change files, or think hard.',
+    schema: {
+      name: str('Short name shown to the user, e.g. "Inbox triage"'),
+      instructions: str('What to do with the inputs, and what to give back. Standalone, like a worker brief, but short.'),
+      inputs: {
+        type: 'object',
+        description: 'What the job works on. Up to about 12k tokens in all.',
+        properties: {
+          files: { type: 'array', items: { type: 'string' }, description: 'Text files, absolute or relative to the project folder; must be inside it. Up to 200 KB each.' },
+          urls: { type: 'array', items: { type: 'string' }, description: 'Public web pages to read (first 20k characters of each).' },
+          text: str('Text you already have, e.g. email bodies you read.'),
+        },
+      },
+      json: { type: 'boolean', description: 'The answer must be valid JSON (say the shape you want in the instructions).' },
+      project_id: str('Project it belongs to; files are read from its folder.'),
+      task_id: str('Task it is for, if any'),
+    },
+    required: ['name', 'instructions'],
+    run: async ({ name, instructions, inputs, json, project_id, task_id }) => {
+      if (state.mock) throw new Error('Quick jobs need a local model, which demo mode doesn’t have.');
+      const project = project_id ? needProject(project_id) : undefined;
+      if (task_id && !state.tasks.some((t) => t.id === task_id)) throw new Error(`No task with id ${task_id}`);
+      availableProvider('local');
+      const root = project?.path ?? path.join(WORKSPACES, '_scratch');
+      fs.mkdirSync(root, { recursive: true });
+      const got = await gatherInputs(inputs ?? {}, root);
+      const prompt = got.text ? `${instructions}\n\n<inputs>\n${got.text}\n</inputs>` : String(instructions);
+      const a = createWorker({
+        projectId: project?.id,
+        taskId: task_id,
+        name,
+        prompt,
+        quick: { json: !!json, inputs: got.listed, shown: `${instructions}${got.listed.length ? `\n\nInputs: ${got.listed.join(', ')}` : ''}` },
+      });
+      const done = await awaitAgent(a.id, 200_000);
+      if (!done) return { agent_id: a.id, status: getAgent(a.id)?.status, note: 'Still running (the local model may be busy with another job). You will get an update when it finishes.' };
+      if (done.status !== 'done') return { agent_id: a.id, status: done.status, error: done.error || 'Stopped before finishing' };
+      return { agent_id: a.id, status: 'done', answer: done.result };
     },
   },
   message_agent: {

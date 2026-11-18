@@ -7,6 +7,7 @@ import type { Access, Provider, ProviderHealth, RealProvider, Settings, Todo } f
 import { claudeConnectorArgs, codexLockdownArgs } from './connectors.ts';
 import { runMockTurn } from './mock.ts';
 import { MIN_CONTEXT, downloadedModels, isLocalLmStudio, serverModels } from './lmstudio.ts';
+import { runQuickTurn } from './quick.ts';
 
 /** Provider-neutral stream of what an agent is doing. */
 export type Norm =
@@ -45,6 +46,8 @@ export interface TurnOpts {
   gate?: { gateUrl: string; hookCommand: string } | null;
   /** How long Claude Code waits on Chief's approval tool before giving up. */
   approvalWaitMs?: number;
+  /** A quick job: straight to the local model's chat API, no agent. */
+  quick?: { json: boolean };
   onEvent: (n: Norm) => void;
   /** Used by the mock provider to act as the PM without a model. */
   callTool?: (name: string, args: any) => Promise<string>;
@@ -134,7 +137,7 @@ function codexArgs(o: TurnOpts): string[] {
   args.push(...codexLockdownArgs());
   if (o.role === 'pm') {
     // Chief's own tools need no approval: in `codex exec` nobody could give it, and every call would be refused.
-    args.push('--sandbox', 'read-only', '-c', `mcp_servers.chief.url="${o.mcpUrl}"`, '-c', 'mcp_servers.chief.default_tools_approval_mode="approve"');
+    args.push('--sandbox', 'read-only', '-c', `mcp_servers.chief.url="${o.mcpUrl}"`, '-c', 'mcp_servers.chief.default_tools_approval_mode="approve"', '-c', 'mcp_servers.chief.tool_timeout_sec=240');
   } else if (o.autonomy === 'full') {
     args.push('--dangerously-bypass-approvals-and-sandbox');
   } else {
@@ -325,12 +328,16 @@ function codexDefaultModel(): string {
 
 export function runTurn(o: TurnOpts): TurnHandle {
   if (o.provider === 'mock') return runMockTurn(o);
+  if (o.quick) return runQuickTurn({ ...o, json: o.quick.json });
 
   const viaClaude = o.provider === 'claude' || o.provider === 'local';
   const bin = viaClaude ? 'claude' : 'codex';
   const args = viaClaude ? claudeArgs(o) : codexArgs(o);
   const baseEnv = o.provider === 'local' ? localEnv(o) : childEnv;
-  const env = o.gate && o.approvalWaitMs ? { ...baseEnv, MCP_TOOL_TIMEOUT: String(o.approvalWaitMs) } : baseEnv;
+  // Claude Code gives up on a tool call after about a minute. Approvals wait longer, and so does
+  // the PM's run_quick, which returns the quick job's answer when it's done.
+  const toolWait = o.gate && o.approvalWaitMs ? o.approvalWaitMs : o.role === 'pm' ? 240_000 : 0;
+  const env = toolWait ? { ...baseEnv, MCP_TOOL_TIMEOUT: String(toolWait) } : baseEnv;
   const child = spawn(bin, args, { cwd: o.cwd, detached: true, stdio: ['pipe', 'pipe', 'pipe'], env });
   live.add(child);
   const debug = process.env.CHIEF_DEBUG === '1';

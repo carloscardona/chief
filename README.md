@@ -95,6 +95,15 @@ Codex agents can't pause to ask, so Chief prefers Claude agents for risky work.
 `send_email` or `edit_calendar` access, and each send, reply, forward or calendar change waits
 for your yes, showing the recipients, subject and text. These can't be "always allowed".
 
+## Quick jobs on the local model
+
+For small text jobs (summarize these files, sort these emails, pull fields out as JSON, rewrite a paragraph), Chief uses `run_quick` instead of a full agent. It sends one request straight to LM Studio's chat API: no tools, no Claude Code, so it finishes in seconds (about 5 s on Qwen 3.5 9B with the model loaded) instead of minutes, and costs nothing.
+
+- Chief's server reads the inputs itself: text files inside the project folder (up to 200 KB each), public web pages (private and local addresses are refused), or text Chief already has. About 12k tokens in all.
+- `json: true` asks for valid JSON and retries once if the model gets it wrong.
+- Chief gets the answer back in the same turn. The job shows in Mission control with a **Quick** tag. It shares the one-local-model-at-a-time queue with local agents.
+- The local model is small. Chief is told to check quick answers before relying on them for anything important.
+
 ## When a subscription runs out
 
 Claude and Codex subscriptions have usage limits (Claude's 5-hour and weekly windows, Codex's plan limits). Chief notices when either says its limit is used up, remembers when it resets, and by default moves the work to the other one:

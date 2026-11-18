@@ -2280,3 +2280,6 @@ p {
   color: var(--accent);
   font-size: 12px;
 }
+.agent-quick {
+  color: var(--local);
+}
