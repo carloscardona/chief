@@ -1,4 +1,4 @@
-import { Bot, CalendarDays, Clock, Coins, Cpu, Folder, Mail, Split, Wrench, X } from 'lucide-react';
+import { ArrowRightLeft, Bot, CalendarDays, Clock, Coins, Cpu, Folder, Gauge, Mail, Split, Wrench, X } from 'lucide-react';
 import type { Agent, AppState, Task } from '../shared/types';
 import { fmtDuration, fmtTokens, modelLabel } from '../shared/describe';
 import { api, useNow } from './store';
@@ -7,6 +7,46 @@ import { Upcoming, dueLabel } from './Upcoming';
 import { Approvals } from './Approvals';
 
 const order: Record<Agent['status'], number> = { running: 0, queued: 1, failed: 2, stopped: 3, done: 4 };
+
+const NAME: Record<string, string> = { claude: 'Claude', codex: 'Codex', local: 'Local', mock: 'Mock' };
+
+const fmtTime = (t: number) => {
+  const d = new Date(t);
+  const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(':00', '').replace(' ', '').toLowerCase();
+  return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString([], { weekday: 'short' })} ${time}`;
+};
+
+/** A subscription that's out of usage, and where its work is going meanwhile. */
+function Limits({ app }: { app: AppState }) {
+  useNow(true, 30_000);
+  const out = (['claude', 'codex', 'local'] as const).filter((p) => (app.limits?.[p]?.until ?? 0) > Date.now());
+  if (!out.length) return null;
+  const f = app.settings.fallback;
+  return (
+    <section className="limits">
+      {out.map((p) => {
+        const l = app.limits[p]!;
+        const other = p === 'claude' ? 'codex' : 'claude';
+        const otherOk = f !== 'off' && app.health[other].installed && app.health[other].loggedIn && !((app.limits[other]?.until ?? 0) > Date.now());
+        const where = f === 'off' ? 'Its work waits until then (fallback is off in Settings).' : otherOk ? `New and interrupted work goes to ${NAME[other]} meanwhile.` : f === 'any' ? 'Work goes to the local model meanwhile.' : 'Its work waits until then.';
+        return (
+          <div key={p} className="limit-row">
+            <Gauge size={14} />
+            <div className="grow">
+              <b>
+                {NAME[p]} usage limit reached · {l.known ? 'resets' : 'tries again'} {fmtTime(l.until)}
+              </b>
+              <span>{where}</span>
+            </div>
+            <button className="btn ghost small" title="Forget the limit and start what was waiting" onClick={() => api('POST', `/limits/${p}/clear`)}>
+              Try now
+            </button>
+          </div>
+        );
+      })}
+    </section>
+  );
+}
 
 export function Mission({
   app,
@@ -63,6 +103,7 @@ export function Mission({
       </header>
 
       <div className="mission-scroll">
+        <Limits app={app} />
         <Approvals app={app} projectId={projectId} onOpenAgent={onOpenAgent} />
         <Upcoming app={app} projectId={projectId} onProject={onProject} />
 
@@ -213,6 +254,11 @@ function AgentCard({
         <span className="agent-model" title={a.activeModel || a.model || 'The provider’s default model'}>
           <Cpu size={11} /> {modelLabel(a)}
         </span>
+        {a.fellBackFrom && (
+          <span className="agent-moved" title={`Moved from ${NAME[a.fellBackFrom.provider]} when its usage limit ran out`}>
+            <ArrowRightLeft size={11} /> from {NAME[a.fellBackFrom.provider]}
+          </span>
+        )}
         {a.access?.map((x) => (
           <span
             key={x}

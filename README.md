@@ -95,6 +95,20 @@ Codex agents can't pause to ask, so Chief prefers Claude agents for risky work.
 `send_email` or `edit_calendar` access, and each send, reply, forward or calendar change waits
 for your yes, showing the recipients, subject and text. These can't be "always allowed".
 
+## When a subscription runs out
+
+Claude and Codex subscriptions have usage limits (Claude's 5-hour and weekly windows, Codex's plan limits). Chief notices when either says its limit is used up, remembers when it resets, and by default moves the work to the other one:
+
+- **An agent that hits the limit partway** starts again on the other provider, in the same folder, with a note to check what's already done before redoing anything. Its card shows "from Claude".
+- **New agents** for a provider that's out go straight to the other one.
+- **Chief itself** moves too, taking the recent chat with it, and goes back to the provider chosen in Settings once the limit resets.
+- **Agents with email or calendar access** only work on Claude, so they wait for it.
+- With nowhere to go (or fallback set to **Wait for the reset**), work waits and carries on by itself when the limit resets. Messages to Chief are answered then.
+
+Mission control shows a banner while a limit is in effect; **Try now** forgets it and starts whatever was waiting. Settings › *When a subscription hits its usage limit* also offers falling back to the local model. You get one notification when a limit is reached.
+
+Parsing tests: `npx tsx server/limits.test.ts`.
+
 ## Email and calendar
 
 Chief uses the Gmail and Google Calendar connectors from your Claude account (claude.ai ›

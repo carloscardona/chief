@@ -98,6 +98,10 @@ export interface Agent {
   model?: string;
   /** Model the provider reported it actually ran on, most recent turn. */
   activeModel?: string;
+  /** Moved here from another provider when that one hit its usage limit. */
+  fellBackFrom?: { provider: Provider; model?: string; at: number };
+  /** The PM's conversations on other providers, so it can go back to one after a fallback. */
+  savedSessions?: Partial<Record<Provider, { id: string; live: boolean; at: number }>>;
   status: AgentStatus;
   sessionId?: string;
   /** True once the provider has a conversation we can resume. */
@@ -185,6 +189,22 @@ export interface Settings {
   approvals: 'risky' | 'off';
   /** How long an approval waits before the step is skipped. */
   approvalTimeoutMin: number;
+  /** When Claude or Codex hits its usage limit. cloud: move the work to the other one.
+   *  any: also to the local model. off: wait for the limit to reset. */
+  fallback: 'cloud' | 'any' | 'off';
+}
+
+/** A subscription that said its usage limit is used up. */
+export interface ProviderLimit {
+  /** When it should work again. */
+  until: number;
+  since: number;
+  /** What the provider said. */
+  message: string;
+  /** Claude's limit window: five_hour, seven_day… */
+  kind?: string;
+  /** False when the message gave no reset time and `until` is a guess. */
+  known: boolean;
 }
 
 export interface ProviderHealth {
@@ -250,6 +270,8 @@ export interface AppState {
   /** Pending approvals, and the most recent decided ones. */
   approvals: Approval[];
   settings: Settings;
+  /** Providers whose usage limit is used up right now. */
+  limits: Partial<Record<RealProvider, ProviderLimit>>;
   memory: string[];
   health: Record<RealProvider, ProviderHealth>;
   remote: RemoteInfo;

@@ -31,6 +31,7 @@ const defaultSettings: Settings = {
   trustedDevices: [],
   approvals: 'risky',
   approvalTimeoutMin: 30,
+  fallback: 'cloud',
 };
 
 const blankHealth = { installed: false, loggedIn: false, version: '', detail: 'checking…' };
@@ -49,6 +50,7 @@ function load(): AppState {
     schedules: saved.schedules ?? [],
     approvals: saved.approvals ?? [],
     settings: { ...defaultSettings, ...(saved.settings ?? {}), connectors: { ...defaultSettings.connectors, ...(saved.settings?.connectors ?? {}) } },
+    limits: saved.limits ?? {},
     memory: saved.memory ?? [],
     health: { claude: { ...blankHealth }, codex: { ...blankHealth }, local: { ...blankHealth } },
     remote: { installed: false, running: false, host: '', https: false, serving: false, url: '', detail: 'checking…' },

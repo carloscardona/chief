@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import type { Access, Agent, Provider } from '../shared/types.ts';
+import type { Access, Agent, Provider, RealProvider } from '../shared/types.ts';
 import { describeTool } from '../shared/describe.ts';
 import { HOME, WORKSPACES, addEvent, bus, changed, deleteEvents, getAgent, readEvents, state, uid } from './store.ts';
 import { runTurn, type Norm, type TurnHandle } from './providers.ts';
@@ -12,6 +12,7 @@ import { ensureLocal, isLocalLmStudio } from './lmstudio.ts';
 import { localHealth } from './providers.ts';
 import { cancelFor, gateFor, onPMNote } from './approvals.ts';
 import { grantable } from './connectors.ts';
+import { PROVIDER_NAME, clearLimit, fallbackFor, fmtTime, isLimitText, isLimited, limitFor, markLimited, usedUp, waitingFor, whenReset } from './limits.ts';
 
 const handles = new Map<string, TurnHandle>();
 /** Follow-ups that arrived while a worker was mid-turn. */
@@ -84,10 +85,65 @@ function workerDefaultModel(provider: Provider) {
   return provider === 'claude' ? s.claudeWorkerModel : provider === 'codex' ? s.codexWorkerModel : provider === 'local' ? localModel() : '';
 }
 
+/** Before a worker starts: if its provider is out of usage, move it to another one, or hold it
+ *  until the limit resets. True if it may start now. */
+function routeAround(a: Agent): boolean {
+  if (!isLimited(a.provider)) return true;
+  const to = fallbackFor(a);
+  if (to) {
+    switchProvider(a, to);
+    return true;
+  }
+  a.status = 'queued';
+  a.activity = waitingFor(a.provider);
+  changed();
+  return false;
+}
+
+/** Agents (and Chief) that moved provider, and the provider they left: their next prompt says so. */
+const handoff = new Map<string, Provider>();
+
+function switchProvider(a: Agent, to: RealProvider) {
+  const from = a.provider;
+  const label = usedUp(from);
+  const now = Date.now();
+  // Keep the conversation on the old provider, so going back to it (the PM does) picks it up again.
+  if (a.sessionId) a.savedSessions = { ...a.savedSessions, [from]: { id: a.sessionId, live: !!a.sessionLive, at: now } };
+  const back = a.savedSessions?.[to];
+  const fresh = !back || now - back.at > 86_400_000;
+  a.sessionId = fresh ? undefined : back.id;
+  a.sessionLive = fresh ? false : back.live;
+  if (a.role === 'worker') {
+    a.fellBackFrom ??= { provider: from, model: a.model, at: now };
+    a.model = undefined;
+  }
+  a.provider = to;
+  handoff.set(a.id, from);
+  addEvent(a.id, { kind: 'notice', text: `${label}, so ${a.role === 'pm' ? 'Chief' : 'this agent'} continues on ${PROVIDER_NAME[to]}.` });
+  changed();
+}
+
+/** A turn stopped because the provider's limit is used up. */
+function limitHit(agent: Agent, info: { resetsAt?: number; kind?: string; text: string }) {
+  const p = agent.provider;
+  const fresh = !isLimited(p);
+  markLimited(p, info);
+  const l = limitFor(p)!;
+  if (!fresh) return;
+  const to = fallbackFor(agent, p);
+  notify({
+    title: `${PROVIDER_NAME[p]} usage limit reached`,
+    body: to
+      ? `Chief is moving work to ${PROVIDER_NAME[to]} until it ${l.known ? 'resets' : 'can try again'} at ${fmtTime(l.until)}.`
+      : `Work on ${PROVIDER_NAME[p]} waits until ${fmtTime(l.until)}${state.settings.fallback === 'off' ? ' (fallback is off in Settings)' : ''}, then carries on.`,
+    reason: 'limit',
+  });
+}
+
 function schedule() {
   for (const a of state.agents) {
     if (runningWorkers() >= state.settings.maxConcurrentAgents) break;
-    if (a.role === 'worker' && a.status === 'queued' && canStart(a)) {
+    if (a.role === 'worker' && a.status === 'queued' && routeAround(a) && canStart(a)) {
       startTurn(a, (inbox.get(a.id)?.splice(0) ?? []).join('\n\n'));
     }
   }
@@ -141,6 +197,10 @@ export function messageAgent(id: string, text: string, from: 'user' | 'manager')
   if (agent.status === 'running' || agent.status === 'queued') {
     inbox.set(id, [...(inbox.get(id) ?? []), text]);
     return agent.status === 'running' ? 'queued: the agent is mid-turn and will get this when it finishes' : 'queued';
+  }
+  if (!routeAround(agent)) {
+    inbox.set(id, [...(inbox.get(id) ?? []), text]);
+    return `queued: ${usedUp(agent.provider)} and no other provider can take over; the agent starts again when it resets`;
   }
   if (!canStart(agent)) {
     inbox.set(id, [...(inbox.get(id) ?? []), text]);
@@ -220,17 +280,64 @@ export function wakePM(text: string, label: string) {
   pmPump();
 }
 
+/** What Chief was working on in its current turn, to hand to another provider if this one runs out. */
+let pmItems: typeof pmInbox = [];
+let pmHeldSince = 0;
+/** Chief's last turn was cut off by a usage limit and its request is being tried again. */
+let pmRetry = false;
+
 function pmPump() {
   if (handles.has('pm') || !pmInbox.length) return;
-  const items = pmInbox.splice(0);
-  pmTrigger = items.some((i) => i.kind === 'user') ? 'user' : items.some((i) => i.kind === 'scheduled') ? 'scheduled' : 'update';
   const p = pm();
-  if (p.provider !== state.settings.pmProvider) {
-    p.provider = state.settings.pmProvider;
-    p.sessionId = undefined;
-    p.sessionLive = false;
+  const chosen = state.settings.pmProvider;
+  // Chief's own provider is out of usage: run on another one for now, or wait for the reset.
+  const want = isLimited(chosen) ? fallbackFor(p, chosen) ?? chosen : chosen;
+  if (isLimited(want)) {
+    if (!pmHeldSince) {
+      pmHeldSince = Date.now();
+      addEvent('pm', { kind: 'notice', text: `${usedUp(want)}${state.settings.fallback === 'off' ? '' : ' and no other provider can take over'}. Chief will answer when it resets.` });
+      changed();
+    }
+    return;
   }
-  p.model = (p.provider === 'local' ? localModel() : state.settings.pmModel) || undefined;
+  pmHeldSince = 0;
+  const items = pmInbox.splice(0);
+  pmItems = items;
+  pmTrigger = items.some((i) => i.kind === 'user') ? 'user' : items.some((i) => i.kind === 'scheduled') ? 'scheduled' : 'update';
+  let moved = '';
+  if (p.provider !== want) {
+    const from = p.provider;
+    if (want !== chosen || isLimited(from)) switchProvider(p, want as RealProvider);
+    else {
+      // Back on the chosen provider (limit reset, or the setting changed).
+      if (p.sessionId) p.savedSessions = { ...p.savedSessions, [from]: { id: p.sessionId, live: !!p.sessionLive, at: Date.now() } };
+      const back = p.savedSessions?.[want];
+      const fresh = !back || Date.now() - back.at > 86_400_000;
+      p.provider = want;
+      p.sessionId = fresh ? undefined : back.id;
+      p.sessionLive = fresh ? false : back.live;
+      if (from !== 'mock') handoff.set(p.id, from);
+    }
+  }
+  const from = handoff.get(p.id);
+  const retry = pmRetry;
+  pmRetry = false;
+  const partly = retry
+    ? ' Your previous attempt at the request below was cut off by the limit and may have partly run: check the state (agents, tasks) before starting anything again, so nothing is done twice.'
+    : '';
+  if (!from && retry) moved = `Your last turn was cut off when the usage limit ran out; it has reset now.${partly}`;
+  if (from) {
+    handoff.delete(p.id);
+    const since = p.sessionLive ? p.savedSessions?.[from]?.at ?? 0 : 0;
+    const users = new Set(items.filter((i) => i.kind === 'user').map((i) => i.text));
+    const chat = readEvents('pm')
+      .filter((e) => e.ts >= since && ((e.kind === 'user' && !users.has(e.text ?? '')) || (e.kind === 'text' && !e.parentToolId)))
+      .slice(-12)
+      .map((e) => `${e.kind === 'user' ? 'User' : 'Chief'}: ${(e.text ?? '').length > 800 ? e.text!.slice(0, 800) + '…' : e.text}`);
+    const why = isLimited(from) ? `${usedUp(from)}, so you are now running on ${PROVIDER_NAME[p.provider]}` : `You are back on ${PROVIDER_NAME[p.provider]}`;
+    moved = `${why}. ${p.sessionLive ? 'This is your earlier conversation there; what was said since you left it is below.' : 'This is a fresh conversation, so here is the recent chat with the user for context.'}${partly}${chat.length ? `\n\n${chat.join('\n\n')}` : ''}`;
+  }
+  p.model = (p.provider === chosen ? (p.provider === 'local' ? localModel() : state.settings.pmModel) : p.provider === 'local' ? localModel() : '') || undefined;
   // A long conversation remembers tool descriptions from earlier; after an update, say so.
   const toolNote =
     p.sessionLive && toolsVersion && p.toolsVersion !== toolsVersion
@@ -244,7 +351,7 @@ function pmPump() {
     pmPrompt(
       state,
       items.filter((i) => i.kind === 'user').map((i) => i.text),
-      [...toolNote, ...items.filter((i) => i.kind === 'update').map((i) => i.text)],
+      [...(moved ? [moved] : []), ...toolNote, ...items.filter((i) => i.kind === 'update').map((i) => i.text)],
       items.filter((i) => i.kind === 'scheduled').map((i) => i.text),
     ),
   );
@@ -257,8 +364,14 @@ function startTurn(agent: Agent, message: string, retried = false) {
   const project = state.projects.find((p) => p.id === agent.projectId);
   if (viaClaude(agent) && !agent.sessionId) agent.sessionId = randomUUID();
   const resume = viaClaude(agent) ? !!agent.sessionLive : !!agent.sessionId;
+  // A worker that moved provider: say why, and that some of the work may be done already.
+  const movedFrom = agent.role === 'worker' ? handoff.get(agent.id) : undefined;
+  if (movedFrom) handoff.delete(agent.id);
+  const note = movedFrom
+    ? `(Note from Chief: this work started on ${PROVIDER_NAME[movedFrom]}, which stopped when its usage limit ran out. You're taking over in the same folder${resume ? '' : ' with a fresh conversation'}: check what's already done there before redoing anything, then carry on.)`
+    : '';
   // A worker with no conversation to resume needs its original brief again.
-  const prompt = agent.role === 'worker' && !resume ? [agent.prompt, message].filter(Boolean).join('\n\n') : message;
+  const prompt = agent.role === 'worker' && !resume ? [agent.prompt, note, message].filter(Boolean).join('\n\n') : [note, message].filter(Boolean).join('\n\n');
   agent.status = 'running';
   agent.activity = 'Starting…';
   agent.error = '';
@@ -271,6 +384,7 @@ function startTurn(agent: Agent, message: string, retried = false) {
   let result: Extract<Norm, { kind: 'result' }> | null = null;
   let lastText = '';
   let lastError = '';
+  let limit: Extract<Norm, { kind: 'limit' }> | null = null;
 
   const onEvent = (n: Norm) => {
     agent.updatedAt = Date.now();
@@ -327,6 +441,9 @@ function startTurn(agent: Agent, message: string, retried = false) {
       case 'error':
         lastError = n.text;
         break;
+      case 'limit':
+        limit = n;
+        return;
     }
     changed();
   };
@@ -402,6 +519,44 @@ function startTurn(agent: Agent, message: string, retried = false) {
     const res = result as Extract<Norm, { kind: 'result' }> | null;
     const ok = !wasStopped && !!res && !res.isError;
     const failure = ok || wasStopped ? '' : res?.text || lastError || stderr || `The agent process exited with code ${code} before finishing.`;
+
+    // It worked, so whatever limit Chief thought this provider had is over.
+    if (ok && isLimited(agent.provider)) clearLimit(agent.provider);
+    // The subscription's usage limit is used up: move the work to another provider, or hold it.
+    const lim = limit as Extract<Norm, { kind: 'limit' }> | null;
+    if (!ok && !wasStopped && agent.provider !== 'mock' && (lim || isLimitText(failure) || isLimitText(lastError))) {
+      limitHit(agent, { resetsAt: lim?.resetsAt, kind: lim?.type, text: [failure, lastError].find(isLimitText) || failure });
+      agent.activity = '';
+      agent.subagents.forEach((s) => (s.done = true));
+      if (agent.role === 'pm') {
+        agent.status = 'done';
+        changed();
+        // Try the same request again, on another provider if there is one; pmPump decides.
+        pmInbox.unshift(...pmItems);
+        pmRetry = true;
+        return pmPump();
+      }
+      const to = fallbackFor(agent);
+      if (to) {
+        switchProvider(agent, to);
+        if (!canStart(agent)) {
+          inbox.set(agent.id, [message, ...(inbox.get(agent.id) ?? [])].filter(Boolean));
+          agent.status = 'queued';
+          agent.activity = 'Waiting for a free slot';
+          changed();
+          return schedule();
+        }
+        return startTurn(agent, message, true);
+      }
+      // Nowhere to go: wait, and carry on (same conversation) once the limit resets.
+      inbox.set(agent.id, ['Your usage limit stopped you partway through. It has reset now: check what you already did and carry on.', ...(message ? [message] : []), ...(inbox.get(agent.id) ?? [])]);
+      agent.status = 'queued';
+      agent.activity = waitingFor(agent.provider);
+      addEvent(agent.id, { kind: 'notice', text: `${usedUp(agent.provider)}. This agent carries on when it resets.` });
+      notePM(`Agent ${agent.id} "${agent.name}" stopped partway: ${usedUp(agent.provider)} and no other provider can take over${agent.access?.length ? ' (it has email/calendar access, which only works on Claude)' : ''}. It carries on by itself when the limit resets; nothing for you to do unless the user wants it sooner.`);
+      changed();
+      return schedule();
+    }
 
     // The CLI and Chief can disagree about whether a session exists (e.g. a first turn that died
     // before the session was saved). Flip our belief and try once more.
@@ -575,3 +730,15 @@ export function agentBrief(a: Agent, tail = 12) {
 }
 
 export const isBusy = (id: string) => handles.has(id);
+
+// A limit ran out: held work can go again.
+whenReset(() => {
+  schedule();
+  pmPump();
+});
+/** The user says try again now (or changed the fallback setting). */
+export function retryLimited(provider?: Provider) {
+  if (provider) clearLimit(provider);
+  schedule();
+  pmPump();
+}

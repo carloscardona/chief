@@ -19,7 +19,9 @@ export type Norm =
   | { kind: 'tool_result'; toolId: string; output: string; isError: boolean; parent?: string }
   | { kind: 'todos'; todos: Todo[] }
   | { kind: 'result'; text: string; isError: boolean; costUsd?: number; tokensIn?: number; tokensOut?: number }
-  | { kind: 'error'; text: string };
+  | { kind: 'error'; text: string }
+  /** The subscription refused a request: its usage limit is used up. */
+  | { kind: 'limit'; resetsAt?: number; type?: string };
 
 export interface TurnOpts {
   provider: Provider;
@@ -131,7 +133,8 @@ function codexArgs(o: TurnOpts): string[] {
   // The user's Codex MCP servers, ChatGPT apps, browser and computer control are off for Chief's runs.
   args.push(...codexLockdownArgs());
   if (o.role === 'pm') {
-    args.push('--sandbox', 'read-only', '-c', `mcp_servers.chief.url="${o.mcpUrl}"`);
+    // Chief's own tools need no approval: in `codex exec` nobody could give it, and every call would be refused.
+    args.push('--sandbox', 'read-only', '-c', `mcp_servers.chief.url="${o.mcpUrl}"`, '-c', 'mcp_servers.chief.default_tools_approval_mode="approve"');
   } else if (o.autonomy === 'full') {
     args.push('--dangerously-bypass-approvals-and-sandbox');
   } else {
@@ -159,12 +162,24 @@ function parseClaude(j: any, emit: (n: Norm) => void, st: { todos: Todo[] }) {
     case 'system':
       if (j.subtype === 'init' && typeof j.model === 'string' && j.model) emit({ kind: 'model', model: j.model });
       break;
+    case 'rate_limit_event': {
+      const i = j.rate_limit_info ?? {};
+      if (i.status === 'rejected') emit({ kind: 'limit', resetsAt: typeof i.resetsAt === 'number' ? i.resetsAt * 1000 : undefined, type: i.rateLimitType });
+      break;
+    }
     case 'stream_event': {
       const d = j.event?.delta;
       if (!parent && j.event?.type === 'content_block_delta' && d?.type === 'text_delta') emit({ kind: 'delta', text: d.text });
       break;
     }
     case 'assistant':
+      // Claude Code's own error lines ("You've hit your limit…") come as assistant messages from a
+      // "<synthetic>" model. They aren't the agent talking.
+      if (j.message?.model === '<synthetic>') {
+        const t = (j.message?.content ?? []).map((b: any) => b?.text ?? '').join(' ').trim();
+        if (t) emit({ kind: 'error', text: t });
+        break;
+      }
       for (const b of j.message?.content ?? []) {
         if (b.type === 'text' && b.text?.trim()) emit({ kind: 'text', text: b.text, parent });
         else if (b.type === 'thinking' && b.thinking?.trim()) emit({ kind: 'thinking', text: b.thinking, parent });

@@ -2227,3 +2227,56 @@ p {
   margin-top: 4px;
   color: var(--text-2);
 }
+
+/* Usage limits */
+.dot-warn {
+  background: var(--accent);
+}
+.provider-limit {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--accent);
+  text-align: right;
+}
+.limits {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.limit-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  border: 1px solid rgba(232, 161, 77, 0.25);
+  color: var(--accent);
+}
+.limit-row .grow {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.limit-row b {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.limit-row span {
+  font-size: 12px;
+  color: var(--text-2);
+}
+.limit-row svg {
+  margin-top: 2px;
+  flex: none;
+}
+.agent-moved {
+  color: var(--accent);
+}
+.limit-tag {
+  color: var(--accent);
+  font-size: 12px;
+}

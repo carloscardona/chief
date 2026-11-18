@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto';
 import express from 'express';
 import type { AgentEvent } from '../shared/types.ts';
 import { bus, changed, flush, readEvents, state, HOME } from './store.ts';
-import { connectTools, deleteAgent, messageAgent, pm, redoAgent, resetPM, stopAgent, undoAgent, userMessage } from './agents.ts';
+import { connectTools, deleteAgent, messageAgent, pm, redoAgent, resetPM, retryLimited, stopAgent, undoAgent, userMessage } from './agents.ts';
 import { fileDiff } from './checkpoints.ts';
 import { callTool, mcpHandler, toolsVersion, workerMcpHandler } from './tools.ts';
 import { checkHealth, childEnv, killAll } from './providers.ts';
@@ -269,7 +269,19 @@ app.post('/api/settings', wrap((req) => {
     state.connectorsReady = available(s.connectors);
   }
   if (Number.isFinite(b.maxConcurrentAgents)) s.maxConcurrentAgents = Math.max(1, Math.min(12, Math.round(b.maxConcurrentAgents)));
+  if (['cloud', 'any', 'off'].includes(b.fallback) && b.fallback !== s.fallback) {
+    s.fallback = b.fallback;
+    // Held work may be able to move now.
+    setImmediate(() => retryLimited());
+  }
   changed();
+}));
+
+// "Try again now": forget a provider's usage limit and start whatever was waiting for it.
+app.post('/api/limits/:provider/clear', wrap((req) => {
+  const p = req.params.provider;
+  if (p !== 'claude' && p !== 'codex' && p !== 'local') throw new Error('Unknown provider');
+  retryLimited(p);
 }));
 
 app.get('/api/push/key', (_req, res) => void res.json({ publicKey: publicKey() }));

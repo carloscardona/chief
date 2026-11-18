@@ -141,12 +141,14 @@ function Sidebar({
         {(['claude', 'codex', 'local'] as const).map((k) => {
           const h = app.health[k];
           const ok = h.installed && h.loggedIn;
+          const lim = app.limits?.[k];
+          const limited = ok && !!lim && lim.until > Date.now();
           return (
-            <button key={k} className="health" onClick={onSettings} title={h.detail.replace(/`/g, '')}>
-              <i className={`dot ${ok ? 'dot-ok' : 'dot-off'}`} />
+            <button key={k} className="health" onClick={onSettings} title={limited ? lim.message : h.detail.replace(/`/g, '')}>
+              <i className={`dot ${limited ? 'dot-warn' : ok ? 'dot-ok' : 'dot-off'}`} />
               <span className="grow">{k === 'local' ? 'Local models' : providerName[k]}</span>
-              <span className="muted">
-                {ok ? 'Ready' : h.detail === 'checking…' ? '…' : k === 'local' ? (h.installed ? 'No models' : 'Off') : h.installed ? 'Sign in' : 'Not installed'}
+              <span className={limited ? 'limit-tag' : 'muted'}>
+                {limited ? 'Limit reached' : ok ? 'Ready' : h.detail === 'checking…' ? '…' : k === 'local' ? (h.installed ? 'No models' : 'Off') : h.installed ? 'Sign in' : 'Not installed'}
               </span>
             </button>
           );

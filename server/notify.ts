@@ -7,7 +7,7 @@ export interface Notice {
   title: string;
   body: string;
   /** reminder / scheduled: things the user asked to be told about. update: Chief reporting on agents. */
-  reason: 'reminder' | 'scheduled' | 'update' | 'approval';
+  reason: 'reminder' | 'scheduled' | 'update' | 'approval' | 'limit';
   /** Where tapping the notification should open. */
   url?: string;
 }

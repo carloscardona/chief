@@ -63,11 +63,19 @@ const clip = (s: string, n: number) => {
 export function snapshot(state: AppState): string {
   const lines: string[] = [`now: ${new Date().toString()}`];
   const h = state.health;
-  const ready = (p: 'claude' | 'codex' | 'local') => (h[p].installed && h[p].loggedIn ? 'ready' : 'UNAVAILABLE');
+  const ready = (p: 'claude' | 'codex' | 'local') => {
+    if (!h[p].installed || !h[p].loggedIn) return 'UNAVAILABLE';
+    const l = state.limits?.[p];
+    return l && l.until > Date.now() ? `USAGE LIMIT REACHED until ${new Date(l.until).toLocaleString()}` : 'ready';
+  };
   const localModel = state.settings.localModel || h.local.models?.[0];
   lines.push(
     `providers: claude ${ready('claude')}, codex ${ready('codex')}, local ${ready('local')}${localModel ? ` (model ${localModel})` : ''}; default worker provider: ${state.settings.defaultWorkerProvider}`,
   );
+  if (Object.values(state.limits ?? {}).some((l) => l && l.until > Date.now()))
+    lines.push(
+      `usage limits: ${state.settings.fallback === 'off' ? 'fallback is OFF: work for a provider that reached its limit waits for the reset' : `work for a provider that reached its limit moves automatically to ${state.settings.fallback === 'any' ? 'another provider (Claude ↔ Codex, else local)' : 'the other cloud provider (Claude ↔ Codex)'}; agents with email/calendar access wait for Claude`}. You can still spawn on any provider; Chief reroutes it.`,
+    );
   const ACCESS_LABEL: Record<string, string> = { email: 'email (Gmail: read, save drafts)', calendar: 'calendar (Google Calendar: read)' };
   const canSend = state.settings.approvals !== 'off';
   lines.push(

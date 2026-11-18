@@ -16,6 +16,18 @@ const NOTIFY: { id: Settings['notifications']; title: string; body: string }[] =
   { id: 'off', title: 'Off', body: 'Only in this window.' },
 ];
 
+const FALLBACK: { id: Settings['fallback']; title: string; body: string }[] = [
+  { id: 'cloud', title: 'Switch to the other one', body: 'Work moves between Claude and Codex until the limit resets. Agents with email or calendar access wait for Claude.' },
+  { id: 'any', title: 'Also use the local model', body: 'Same, and if both are out, work moves to the local model (slower, and weaker on hard tasks).' },
+  { id: 'off', title: 'Wait for the reset', body: 'Agents pause and carry on by themselves when the limit resets.' },
+];
+
+const fmtTime = (t: number) => {
+  const d = new Date(t);
+  const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(':00', '').replace(' ', '').toLowerCase();
+  return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString([], { weekday: 'short' })} ${time}`;
+};
+
 const AUTONOMY: { id: Settings['autonomy']; title: string; body: string }[] = [
   { id: 'edits', title: 'Careful', body: 'Agents can read and edit files in their workspace. Shell commands and anything else that needs approval is refused.' },
   { id: 'auto', title: 'Balanced', body: 'Claude agents use Claude Code’s auto mode, which judges each action; Codex agents are sandboxed to their workspace.' },
@@ -72,15 +84,26 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
           <div className="providers">
             {(['claude', 'codex', 'local'] as const).map((k) => {
               const h = app.health[k];
+              const lim = app.limits?.[k];
+              const limited = !!lim && lim.until > Date.now();
               const ok = h.installed && h.loggedIn;
               return (
                 <div key={k} className="provider-row">
-                  <i className={`dot ${ok ? 'dot-ok' : 'dot-off'}`} />
+                  <i className={`dot ${limited ? 'dot-warn' : ok ? 'dot-ok' : 'dot-off'}`} />
                   <div className="grow">
                     <b>{k === 'claude' ? 'Claude (Claude Code)' : k === 'codex' ? 'OpenAI (Codex)' : 'Local models (LM Studio)'}</b>
                     <span>{h.version || '—'}</span>
                   </div>
-                  <Detail text={h.detail} ok={ok} />
+                  {limited ? (
+                    <span className="provider-limit" title={lim.message}>
+                      Usage limit reached · {lim.known ? 'resets' : 'tries again'} {fmtTime(lim.until)}
+                      <button className="btn ghost small" onClick={() => api('POST', `/limits/${k}/clear`)}>
+                        Try now
+                      </button>
+                    </span>
+                  ) : (
+                    <Detail text={h.detail} ok={ok} />
+                  )}
                 </div>
               );
             })}
@@ -127,6 +150,23 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
             <p className="hint local-hint">
               When a local agent starts, Chief starts LM Studio’s server if it’s off and loads the model with a 32k context window if it isn’t already (Chief’s instructions and tools alone take about 4k). Only one local agent runs at a time; others wait in the queue. Local agents can read web pages they’re given but can’t search.
             </p>
+          )}
+
+          {!app.mock && (
+            <>
+              <h3>When a subscription hits its usage limit</h3>
+              <div className="choices">
+                {FALLBACK.map((f) => (
+                  <button key={f.id} className={`choice ${s.fallback === f.id ? 'on' : ''}`} onClick={() => save({ fallback: f.id })}>
+                    <b>{f.title}</b>
+                    <span>{f.body}</span>
+                  </button>
+                ))}
+              </div>
+              <p className="hint">
+                An agent that moves starts a fresh conversation on the other provider, in the same folder, and is told to check what’s already done. Chief itself moves too, with the recent chat, and goes back to {s.pmProvider === 'codex' ? 'Codex' : s.pmProvider === 'local' ? 'the local model' : 'Claude'} once the limit resets.
+              </p>
+            </>
           )}
 
           <h3>How much agents may do on their own</h3>
