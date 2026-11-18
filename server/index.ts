@@ -30,6 +30,9 @@ state.remote = tailnet;
 
 async function refreshHealth() {
   state.health = await checkHealth(state.settings.localBaseUrl);
+  // Remember what's loaded, so Chief reloads the same model if LM Studio is restarted.
+  const loaded = state.health.local.loaded?.[0];
+  if (loaded) state.settings.lastLocalModel = loaded;
   changed();
 }
 refreshHealth();

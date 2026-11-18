@@ -8,6 +8,8 @@ import { runTurn, type Norm, type TurnHandle } from './providers.ts';
 import { PM_SYSTEM, pmPrompt, workerSystem } from './prompts.ts';
 import { notify } from './notify.ts';
 import { changes, restore, snapshot } from './checkpoints.ts';
+import { ensureLocal, isLocalLmStudio } from './lmstudio.ts';
+import { localHealth } from './providers.ts';
 
 const handles = new Map<string, TurnHandle>();
 /** Follow-ups that arrived while a worker was mid-turn. */
@@ -65,7 +67,10 @@ const canStart = (a: Agent) => runningWorkers() < state.settings.maxConcurrentAg
 const viaClaude = (a: Agent) => a.provider === 'claude' || a.provider === 'local';
 
 export function localModel() {
-  return state.settings.localModel || state.health.local.models?.[0] || '';
+  const s = state.settings;
+  const h = state.health.local;
+  const last = s.lastLocalModel && h.models?.includes(s.lastLocalModel) ? s.lastLocalModel : '';
+  return s.localModel || h.loaded?.[0] || last || h.models?.[0] || '';
 }
 
 /** The model a worker with no model of its own uses: read from Settings each turn, so changing
@@ -259,6 +264,7 @@ function startTurn(agent: Agent, message: string, retried = false) {
     switch (n.kind) {
       case 'model':
         agent.activeModel = n.model;
+        if (agent.provider === 'local') state.settings.lastLocalModel = n.model;
         break;
       case 'session':
         agent.sessionId = n.sessionId;
@@ -310,18 +316,40 @@ function startTurn(agent: Agent, message: string, retried = false) {
     changed();
   };
 
-  // Workers can change files, so their folder is snapshotted first. The PM can't edit anything.
-  if (agent.role === 'worker' && !retried) {
-    beforeSnapshot(agent).finally(() => {
-      if (!stopping.delete(agent.id)) return launch();
-      agent.status = 'stopped';
-      agent.activity = '';
-      agent.endedAt = Date.now();
-      addEvent(agent.id, { kind: 'result', text: 'Stopped', isError: true });
-      changed();
-      schedule();
+  // Before the agent starts: workers can change files, so their folder is snapshotted (the PM
+  // can't edit anything), and a local model needs LM Studio up with the model loaded.
+  const prep: Promise<unknown>[] = [];
+  let prepError = '';
+  if (agent.role === 'worker' && !retried) prep.push(beforeSnapshot(agent));
+  const base = state.settings.localBaseUrl;
+  if (agent.provider === 'local' && isLocalLmStudio(base)) {
+    const wanted = state.settings.localModel || (agent.role === 'worker' ? agent.model : '') || localModel();
+    prep.push(
+      ensureLocal(base, wanted, (step) => {
+        agent.activity = step;
+        changed();
+      })
+        .then(async () => {
+          state.health.local = await localHealth(base);
+          if (agent.role === 'pm') agent.model = localModel() || undefined;
+        })
+        .catch((e) => (prepError = `Couldn't get LM Studio ready: ${e?.message ?? e}`)),
+    );
+  }
+  if (!prep.length) launch();
+  else
+    Promise.all(prep).finally(() => {
+      if (stopping.delete(agent.id)) {
+        agent.status = agent.role === 'pm' ? 'done' : 'stopped';
+        agent.activity = '';
+        agent.endedAt = Date.now();
+        if (agent.role === 'worker') addEvent(agent.id, { kind: 'result', text: 'Stopped', isError: true });
+        changed();
+        return agent.role === 'pm' ? pmPump() : schedule();
+      }
+      if (prepError) return failBeforeStart(agent, prepError);
+      launch();
     });
-  } else launch();
 
   function launch() {
   const handle = runTurn({
@@ -406,6 +434,20 @@ function startTurn(agent: Agent, message: string, retried = false) {
     schedule();
   });
   }
+}
+
+/** The agent couldn't even start (e.g. LM Studio wouldn't load). Report it like any failure. */
+function failBeforeStart(agent: Agent, error: string) {
+  agent.status = 'failed';
+  agent.error = error;
+  agent.activity = '';
+  agent.endedAt = Date.now();
+  addEvent(agent.id, { kind: 'error', text: error });
+  addEvent(agent.id, { kind: 'result', text: 'Failed', isError: true });
+  changed();
+  if (agent.role === 'pm') return pmPump();
+  notifyPM(`Agent ${agent.id} "${agent.name}" FAILED before starting.\nError:\n${error}`, `${agent.name} failed`);
+  schedule();
 }
 
 const othersIn = (a: Agent) => state.agents.some((o) => o.id !== a.id && o.role === 'worker' && o.status === 'running' && o.cwd === a.cwd);

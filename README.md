@@ -24,10 +24,15 @@ for trying the interface.
 Chief can also run agents on a model on your own computer, through LM Studio. They cost nothing
 and keep data on the machine, but are much weaker and slower than the subscription models.
 
-1. In LM Studio, load a chat model with a **context length of at least 32k**, then start the local
-   server (Developer tab → Start server, or `lms server start`). It listens on port 1234.
-2. In Chief's Settings, pick the model under **Local model** (or leave it on Auto).
+1. Download a chat model in LM Studio. That's all LM Studio needs: when a local agent starts, Chief
+   starts LM Studio's server (port 1234) if it's off, and loads the model with a 32k context window
+   if it isn't loaded or was loaded with less (`lms server start`, `lms load … --context-length`).
+2. In Chief's Settings, pick the model under **Local model**, or leave it on Auto: the loaded
+   model, else the one Chief used last.
 3. Ask Chief to "use the local model" for a task, or set **Agents run on, by default** to Local.
+
+This only applies to LM Studio on this Mac. Another local server, or LM Studio on another machine,
+has to be running with the model loaded already.
 
 Local agents run through the same Claude Code CLI, pointed at LM Studio's Anthropic-compatible API,
 so they get the same file and shell tools and live monitoring. They never use your Claude login
@@ -139,6 +144,7 @@ Push keys and the devices list live in `~/.chief/push.json`.
 | `scripts/autostart.sh` | Run Chief at login with launchd |
 | `server/tailnet.ts` | Tailscale address, owner check, `tailscale serve` on/off |
 | `server/push.ts` | Phone notifications (Web Push) |
+| `server/lmstudio.ts` | Starts LM Studio's server and loads the model before local agents run |
 | `server/checkpoints.ts` | Folder snapshots for listing and undoing agents' changes |
 | `public/sw.js` | Service worker that shows phone notifications |
 | `src/` | The React UI |

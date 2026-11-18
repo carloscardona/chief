@@ -28,6 +28,9 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
   const save = (patch: Partial<Settings>) => api('POST', '/settings', patch);
   // Opened on the phone (through the Tailscale address): what matters there comes first.
   const onPhone = !!app.remote.host && location.hostname === app.remote.host;
+  // Same rule as the server: the loaded model, else the one used last, else the first.
+  const lh = app.health.local;
+  const autoLocal = lh.loaded?.[0] || (s.lastLocalModel && lh.models?.includes(s.lastLocalModel) ? s.lastLocalModel : '') || lh.models?.[0] || '';
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
@@ -102,7 +105,7 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
               </Field>
               <Field label="Local model">
                 <select value={s.localModel} onChange={(e) => save({ localModel: e.target.value })}>
-                  <option value="">{app.health.local.models?.length ? `Auto (${app.health.local.models[0]})` : 'No models found'}</option>
+                  <option value="">{autoLocal ? `Auto (${autoLocal})` : 'No models found'}</option>
                   {(app.health.local.models ?? []).map((m) => (
                     <option key={m} value={m}>
                       {m}
@@ -122,7 +125,7 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
 
           {!app.mock && (
             <p className="hint local-hint">
-              Load the model in LM Studio with a context length of at least 32k (Chief’s instructions and tools alone take about 4k), and keep it loaded. Only one local agent runs at a time; others wait in the queue. Local agents have no web access.
+              When a local agent starts, Chief starts LM Studio’s server if it’s off and loads the model with a 32k context window if it isn’t already (Chief’s instructions and tools alone take about 4k). Only one local agent runs at a time; others wait in the queue. Local agents can read web pages they’re given but can’t search.
             </p>
           )}
 

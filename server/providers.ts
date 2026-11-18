@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Provider, ProviderHealth, RealProvider, Settings, Todo } from '../shared/types.ts';
 import { runMockTurn } from './mock.ts';
+import { MIN_CONTEXT, downloadedModels, isLocalLmStudio, serverModels } from './lmstudio.ts';
 
 /** Provider-neutral stream of what an agent is doing. */
 export type Norm =
@@ -348,33 +349,47 @@ async function getJson(url: string): Promise<any> {
 
 /** LM Studio's own API says which models are chat models and which are loaded; fall back to the
  *  OpenAI-style list for other servers. */
-async function localHealth(base: string): Promise<ProviderHealth> {
+export async function localHealth(base: string): Promise<ProviderHealth> {
   const root = base.replace(/\/+$/, '').replace(/\/v1$/, '');
-  let models: string[] = [];
-  try {
-    try {
-      const j = await getJson(`${root}/api/v0/models`);
-      const chat = (j.data ?? []).filter((m: any) => m.type === 'llm' || m.type === 'vlm');
-      models = [...chat.filter((m: any) => m.state === 'loaded'), ...chat.filter((m: any) => m.state !== 'loaded')].map((m: any) => m.id);
-    } catch {
-      const j = await getJson(`${root}/v1/models`);
-      models = (j.data ?? []).map((m: any) => m.id).filter((id: string) => !/embed/i.test(id));
-    }
-  } catch {
+  const where = `LM Studio at ${root.replace(/^https?:\/\//, '')}`;
+  const lm = await serverModels(base);
+  if (lm) {
+    const models = [...lm.filter((m) => m.loaded), ...lm.filter((m) => !m.loaded)].map((m) => m.id);
+    const loaded = lm.filter((m) => m.loaded).map((m) => m.id);
+    const small = lm.find((m) => m.loaded && m.context < Math.min(MIN_CONTEXT, m.max));
     return {
-      installed: false,
-      loggedIn: false,
-      version: '',
-      models: [],
-      detail: `No local server at ${root} — in LM Studio open Developer and start the server, or run \`lms server start\``,
+      installed: true,
+      loggedIn: models.length > 0,
+      version: where,
+      models,
+      loaded,
+      detail: !models.length
+        ? 'Server is running but has no chat models — download one in LM Studio'
+        : small && isLocalLmStudio(base)
+          ? `${small.id} is loaded with a ${Math.round(small.context / 1024)}k context; Chief reloads it at 32k when a local agent starts`
+          : `${models.length} model${models.length > 1 ? 's' : ''} available`,
     };
   }
+  // Not LM Studio's API: some other OpenAI-style local server.
+  try {
+    const j = await getJson(`${root}/v1/models`);
+    const models = (j.data ?? []).map((m: any) => m.id).filter((id: string) => !/embed/i.test(id));
+    return { installed: true, loggedIn: models.length > 0, version: where, models, detail: models.length ? `${models.length} models available` : 'No models on the server' };
+  } catch {
+    /* nothing answering */
+  }
+  // Server off, but LM Studio is on this Mac: Chief can start it when a local agent needs it.
+  if (isLocalLmStudio(base)) {
+    const models = await downloadedModels();
+    if (models.length)
+      return { installed: true, loggedIn: true, version: 'LM Studio (server off)', models, loaded: [], detail: 'Server is off; Chief starts it when a local agent needs it' };
+  }
   return {
-    installed: true,
-    loggedIn: models.length > 0,
-    version: `LM Studio at ${root.replace(/^https?:\/\//, '')}`,
-    models,
-    detail: models.length ? `${models.length} model${models.length > 1 ? 's' : ''} available` : 'Server is running but has no chat models — download one in LM Studio',
+    installed: false,
+    loggedIn: false,
+    version: '',
+    models: [],
+    detail: `No local server at ${root} — in LM Studio open Developer and start the server, or run \`lms server start\``,
   };
 }
 

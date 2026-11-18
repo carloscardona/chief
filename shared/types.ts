@@ -152,8 +152,10 @@ export interface Settings {
   maxConcurrentAgents: number;
   /** Where LM Studio (or another Anthropic-compatible local server) listens. */
   localBaseUrl: string;
-  /** Local model id; empty means the first loaded model. */
+  /** Local model id; empty means automatic: the loaded one, else the one used last. */
   localModel: string;
+  /** The local model Chief used most recently, for automatic choice while none is loaded. */
+  lastLocalModel?: string;
   /** How much workers may do without anyone approving it.
    *  edits: edit files in their workspace; anything else that needs approval is denied.
    *  auto:  Claude Code's auto mode decides per action (Codex: sandboxed to the workspace).
@@ -173,6 +175,8 @@ export interface ProviderHealth {
   detail: string;
   /** Local provider only: chat models the server offers, loaded ones first. */
   models?: string[];
+  /** Local provider only: models loaded right now. */
+  loaded?: string[];
 }
 
 /** Chief on this Mac's Tailscale address, for the phone. */
