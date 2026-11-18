@@ -122,7 +122,9 @@ Settings › Notifications › Script Editor.
 Chief can be opened from your phone at your Mac's Tailscale address, e.g.
 `https://my-mac.tail1234.ts.net`. It is never on the public internet: `tailscale serve` only
 accepts devices on your tailnet, and Chief also checks that each request comes from the same
-Tailscale account the Mac is signed in with. Its internal agent controls are refused over that address.
+Tailscale account the Mac is signed in with, and only from devices you've allowed: other machines on
+your account (a server, a bot) are refused and listed under **Settings › Phone › Devices**, where
+you can allow them. Its internal agent controls are refused over that address.
 
 1. Turn on HTTPS for your tailnet (Tailscale admin console › DNS › HTTPS Certificates).
 2. In Chief: **Settings › Phone › Turn on phone access** (runs `tailscale serve --bg`; it stays on

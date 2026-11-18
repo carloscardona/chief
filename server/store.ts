@@ -28,6 +28,7 @@ const defaultSettings: Settings = {
   notifications: 'scheduled',
   phoneNotifications: 'scheduled',
   connectors: { email: true, calendar: true },
+  trustedDevices: [],
 };
 
 const blankHealth = { installed: false, loggedIn: false, version: '', detail: 'checking…' };
@@ -50,6 +51,8 @@ function load(): AppState {
     remote: { installed: false, running: false, host: '', https: false, serving: false, url: '', detail: 'checking…' },
     pushDevices: [],
     connectorsReady: [],
+    deviceRequests: [],
+    thisDevice: '',
     mock: MOCK,
   };
   // Nothing survives a restart mid-turn: the child processes are gone.
@@ -71,7 +74,7 @@ bus.setMaxListeners(200);
 let saveTimer: NodeJS.Timeout | null = null;
 function writeState() {
   saveTimer = null;
-  const { health: _h, mock: _m, remote: _r, pushDevices: _p, connectorsReady: _c, ...persisted } = state;
+  const { health: _h, mock: _m, remote: _r, pushDevices: _p, connectorsReady: _c, deviceRequests: _d, thisDevice: _t, ...persisted } = state;
   const tmp = STATE_FILE + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify(persisted, null, 2));
   fs.renameSync(tmp, STATE_FILE);

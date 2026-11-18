@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
-import { BellRing, Copy, Smartphone, Trash2 } from 'lucide-react';
+import { BellRing, Copy, Monitor, ShieldQuestion, Smartphone, Trash2 } from 'lucide-react';
 import type { AppState, Settings } from '../shared/types';
 import { api } from './store';
 import { currentSubscription, disablePush, enablePush, pushState } from './phone';
@@ -96,6 +96,8 @@ export function PhoneSettings({ app }: { app: AppState }) {
         </div>
       )}
 
+      {r.serving && <Devices app={app} />}
+
       {here !== 'unsupported' && (
         <div className="phone-device">
           <BellRing size={15} />
@@ -160,5 +162,61 @@ export function PhoneSettings({ app }: { app: AppState }) {
       )}
       {(error || note) && <p className={`hint ${error ? 'err' : ''}`}>{error || note}</p>}
     </>
+  );
+}
+
+/** Which devices on your Tailscale account may open Chief. */
+function Devices({ app }: { app: AppState }) {
+  const s = app.settings;
+  const act = (id: string, action: 'allow' | 'remove' | 'dismiss') => api('POST', `/devices/${encodeURIComponent(id)}`, { action });
+  const ago = (t?: number) => (t ? new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'never');
+  return (
+    <div className="devices-box">
+      <b className="devices-title">Devices that can open Chief</b>
+      <ul className="memory devices">
+        <li>
+          <Monitor size={14} />
+          <span>
+            This Mac <small>always</small>
+          </span>
+        </li>
+        {s.trustedDevices.map((d) => (
+          <li key={d.id}>
+            {/ios|android/i.test(d.os) ? <Smartphone size={14} /> : <Monitor size={14} />}
+            <span>
+              {d.name} <small>{d.os} · last used {ago(d.lastSeen)}</small>
+            </span>
+            <button className="icon-btn ghost" title="Remove access" onClick={() => confirm(`Stop ${d.name} from opening Chief?`) && act(d.id, 'remove')}>
+              <Trash2 size={13} />
+            </button>
+          </li>
+        ))}
+      </ul>
+      {app.deviceRequests.length > 0 && (
+        <>
+          <b className="devices-title ask">Asking for access</b>
+          <ul className="memory devices">
+            {app.deviceRequests.map((d) => (
+              <li key={d.id}>
+                <ShieldQuestion size={14} />
+                <span>
+                  {d.name} <small>{d.os || 'unknown'} · tried {ago(d.lastSeen)}</small>
+                </span>
+                <button className="btn ghost small" onClick={() => act(d.id, 'dismiss')}>
+                  Ignore
+                </button>
+                <button
+                  className="btn primary small"
+                  onClick={() => confirm(`Allow ${d.name} to open and control Chief? Only do this for your own phone, tablet or computer.`) && act(d.id, 'allow')}
+                >
+                  Allow
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      <p className="hint">Other devices on your Tailscale account, such as servers or bots, are refused until you allow them here.</p>
+    </div>
   );
 }

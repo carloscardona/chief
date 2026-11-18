@@ -11,7 +11,8 @@ import { callTool, mcpHandler, workerMcpHandler } from './tools.ts';
 import { checkHealth, childEnv, killAll } from './providers.ts';
 import { available, probeClaude, probeCodex } from './connectors.ts';
 import { fire, startScheduler, updateSchedule } from './schedules.ts';
-import { fromOwner, refreshTailnet, setServing, tailnet } from './tailnet.ts';
+import { fromOwner, isOwner, refreshTailnet, selfId, setServing, tailnet, whois, type Who } from './tailnet.ts';
+import { notify } from './notify.ts';
 import { addDevice, publicKey, pushTest, removeDevice, startPush } from './push.ts';
 
 const PORT = Number(process.env.PORT) || 4477;
@@ -51,6 +52,7 @@ setInterval(refreshConnectors, 30 * 60_000).unref();
 
 async function refreshRemote() {
   await refreshTailnet(PORT);
+  state.thisDevice = selfId;
   changed();
 }
 refreshRemote();
@@ -66,11 +68,46 @@ app.use(express.json({ limit: '4mb' }));
 // Tailscale account are let in.
 const LOCAL_HOST = /^(127\.0\.0\.1|localhost)(:\d+)?$/;
 const PROXY_HEADERS = ['tailscale-user-login', 'x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto'];
-app.use((req, res, next) => {
+// Being on the owner's account isn't enough either: other machines can share that account (a
+// server, a bot). Only this Mac and devices the user allowed get in; others are listed in
+// Settings as asking for access.
+async function deviceAllowed(req: express.Request): Promise<{ ok: boolean; who?: Who }> {
+  const ip = String(req.headers['x-forwarded-for'] ?? '').split(',')[0].trim();
+  const who = ip ? await whois(ip) : null;
+  if (!who || !isOwner(who.login) || !fromOwner(req.headers)) return { ok: false };
+  const trusted = state.settings.trustedDevices.find((d) => d.id === who.id);
+  if (who.id === selfId || trusted) {
+    if (trusted && (!trusted.lastSeen || Date.now() - trusted.lastSeen > 60_000)) {
+      trusted.lastSeen = Date.now();
+      changed();
+    }
+    return { ok: true, who };
+  }
+  const known = state.deviceRequests.find((d) => d.id === who.id);
+  if (known) known.lastSeen = Date.now();
+  else {
+    state.deviceRequests.push({ id: who.id, name: who.name, os: who.os, at: Date.now(), lastSeen: Date.now() });
+    notify({ title: 'Chief: a device wants access', body: `${who.name} (${who.os || 'unknown'}) tried to open Chief. Allow it in Settings › Phone if it's yours.`, reason: 'reminder' });
+  }
+  changed();
+  return { ok: false, who };
+}
+
+const BLOCKED_PAGE = (name: string) =>
+  `<!doctype html><meta name="viewport" content="width=device-width"><title>Chief</title><body style="font:16px -apple-system,sans-serif;max-width:30em;margin:15vh auto;padding:0 20px;color:#333"><h2>This device isn't allowed yet</h2><p>Chief only opens on devices you've allowed. To allow <b>${name.replace(/[<>&"]/g, '')}</b>, open Chief on your Mac and go to <b>Settings › Phone › Devices</b>.</p></body>`;
+
+app.use(async (req, res, next) => {
   const host = (req.headers.host ?? '').toLowerCase();
   const proxied = PROXY_HEADERS.some((h) => req.headers[h] != null);
-  const remote = proxied && fromOwner(req.headers);
-  if (proxied ? !remote : !LOCAL_HOST.test(host)) return void res.status(403).end();
+  let remote = false;
+  if (proxied) {
+    const d = await deviceAllowed(req).catch(() => ({ ok: false as const, who: undefined }));
+    if (!d.ok) {
+      if (d.who && req.method === 'GET' && !req.path.startsWith('/api/') && req.accepts('html')) return void res.status(403).type('html').send(BLOCKED_PAGE(d.who.name));
+      return void res.status(403).end();
+    }
+    remote = true;
+  } else if (!LOCAL_HOST.test(host)) return void res.status(403).end();
   if (remote && req.path.startsWith('/mcp/')) return void res.status(403).end();
   const origin = req.headers.origin;
   if (origin) {
@@ -226,6 +263,23 @@ app.post('/api/remote', wrap(async (req) => {
   await setServing(!!req.body?.on, PORT);
   changed();
 }));
+app.post('/api/devices/:id', wrap((req) => {
+  const id = req.params.id;
+  const s = state.settings;
+  const action = req.body?.action;
+  if (action === 'allow') {
+    const r = state.deviceRequests.find((d) => d.id === id);
+    if (!r) throw new Error('No such device request');
+    if (!s.trustedDevices.some((d) => d.id === id)) s.trustedDevices.push({ id, name: r.name, os: r.os, at: Date.now() });
+    state.deviceRequests = state.deviceRequests.filter((d) => d.id !== id);
+  } else if (action === 'remove') {
+    s.trustedDevices = s.trustedDevices.filter((d) => d.id !== id);
+  } else if (action === 'dismiss') {
+    state.deviceRequests = state.deviceRequests.filter((d) => d.id !== id);
+  } else throw new Error('action must be allow, remove or dismiss');
+  changed();
+}));
+
 app.post('/api/remote/refresh', wrap(async () => {
   await refreshRemote();
 }));

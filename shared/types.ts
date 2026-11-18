@@ -173,6 +173,8 @@ export interface Settings {
   phoneNotifications: 'all' | 'scheduled' | 'off';
   /** Which of the user's connectors Chief may read and grant to agents. */
   connectors: Record<Access, boolean>;
+  /** Devices allowed to open Chief through Tailscale, besides this Mac. */
+  trustedDevices: Device[];
 }
 
 export interface ProviderHealth {
@@ -184,6 +186,16 @@ export interface ProviderHealth {
   models?: string[];
   /** Local provider only: models loaded right now. */
   loaded?: string[];
+}
+
+/** A device on the user's tailnet, identified by Tailscale's stable node ID. */
+export interface Device {
+  id: string;
+  name: string;
+  os: string;
+  /** Trusted: when it was allowed. Asking: when it first tried. */
+  at: number;
+  lastSeen?: number;
 }
 
 /** Chief on this Mac's Tailscale address, for the phone. */
@@ -209,6 +221,10 @@ export interface AppState {
   memory: string[];
   health: Record<RealProvider, ProviderHealth>;
   remote: RemoteInfo;
+  /** Devices on the user's tailnet that tried to open Chief but aren't allowed (yet). */
+  deviceRequests: Device[];
+  /** This Mac's own Tailscale device id; it is always allowed. */
+  thisDevice: string;
   /** Connectors that are switched on and were found connected in the user's Claude account. */
   connectorsReady: Access[];
   /** Devices signed up for phone notifications. */

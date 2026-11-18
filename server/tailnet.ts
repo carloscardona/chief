@@ -26,6 +26,8 @@ async function findBin() {
 }
 
 let owner = '';
+/** This Mac's own device id. */
+export let selfId = '';
 export const tailnet: RemoteInfo = { installed: false, running: false, host: '', https: false, serving: false, url: '', detail: 'checking…' };
 
 export async function refreshTailnet(port: number): Promise<RemoteInfo> {
@@ -50,6 +52,7 @@ export async function refreshTailnet(port: number): Promise<RemoteInfo> {
   next.running = true;
   next.host = String(s.Self.DNSName ?? '').replace(/\.$/, '');
   owner = s.Self.Tags?.length ? '' : (s.User?.[String(s.Self.UserID)]?.LoginName ?? '');
+  selfId = String(s.Self.ID ?? '');
   next.https = Array.isArray(s.CertDomains) && s.CertDomains.length > 0;
   next.url = `https://${next.host}`;
 
@@ -69,6 +72,42 @@ export async function refreshTailnet(port: number): Promise<RemoteInfo> {
         : 'Ready to turn on.';
   return Object.assign(tailnet, next);
 }
+
+export interface Who {
+  id: string;
+  name: string;
+  os: string;
+  login: string;
+}
+
+const whoCache = new Map<string, { who: Who | null; at: number }>();
+
+/** Which device is behind a tailnet address, asked of Tailscale itself (cached for a minute). */
+export async function whois(ip: string): Promise<Who | null> {
+  if (!/^[\d.]+$|^[0-9a-f:]+$/i.test(ip)) return null;
+  const hit = whoCache.get(ip);
+  if (hit && Date.now() - hit.at < 60_000) return hit.who;
+  const r = await run(['whois', '--json', ip], 5000);
+  let who: Who | null = null;
+  try {
+    const j = JSON.parse(r.out);
+    const n = j.Node ?? {};
+    const host = n.Hostinfo?.Hostname && n.Hostinfo.Hostname !== 'localhost' ? n.Hostinfo.Hostname : '';
+    who = {
+      id: String(n.StableID ?? ''),
+      name: String(n.ComputedName || host || String(n.Name ?? '').split('.')[0] || 'device'),
+      os: String(n.Hostinfo?.OS ?? ''),
+      login: String(j.UserProfile?.LoginName ?? ''),
+    };
+    if (!who.id || (n.Tags?.length ?? 0) > 0) who = null;
+  } catch {
+    who = null;
+  }
+  whoCache.set(ip, { who, at: Date.now() });
+  return who;
+}
+
+export const isOwner = (login: string) => !!owner && login.toLowerCase() === owner.toLowerCase();
 
 /** True when a request came through `tailscale serve` from the owner's own account. */
 export function fromOwner(headers: Record<string, string | string[] | undefined>) {
