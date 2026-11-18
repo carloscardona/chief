@@ -3,7 +3,8 @@ import readline from 'node:readline';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { Provider, ProviderHealth, RealProvider, Settings, Todo } from '../shared/types.ts';
+import type { Access, Provider, ProviderHealth, RealProvider, Settings, Todo } from '../shared/types.ts';
+import { claudeConnectorArgs, codexLockdownArgs } from './connectors.ts';
 import { runMockTurn } from './mock.ts';
 import { MIN_CONTEXT, downloadedModels, isLocalLmStudio, serverModels } from './lmstudio.ts';
 
@@ -36,6 +37,8 @@ export interface TurnOpts {
   webMcpUrl?: string;
   /** Local provider: base URL of the Anthropic-compatible server. */
   localBaseUrl?: string;
+  /** Connectors this run may read. Anything not listed is switched off. */
+  access?: Access[];
   onEvent: (n: Norm) => void;
   /** Used by the mock provider to act as the PM without a model. */
   callTool?: (name: string, args: any) => Promise<string>;
@@ -66,26 +69,35 @@ function claudeArgs(o: TurnOpts): string[] {
     args.push('--append-system-prompt', o.systemPrompt);
   }
   const pmTools = local ? LOCAL_PM_BUILTINS : PM_BUILTINS;
+  // Connectors (Gmail, Slack, Notion… from the user's Claude account, plus their own MCP servers
+  // and plugins) are off unless granted, and then limited to reading tools. Local models never
+  // get them: they don't use the Claude login.
   if (local && o.role === 'worker') {
     args.push('--tools', LOCAL_WORKER_TOOLS);
-    if (o.webMcpUrl)
-      args.push(
-        '--strict-mcp-config',
-        '--mcp-config', JSON.stringify({ mcpServers: { web: { type: 'http', url: o.webMcpUrl } } }),
-        '--allowedTools', 'mcp__web__fetch_url',
-      );
+    const own = o.webMcpUrl ? { web: { type: 'http', url: o.webMcpUrl } } : {};
+    args.push('--strict-mcp-config', '--mcp-config', JSON.stringify({ mcpServers: own }));
+    if (o.webMcpUrl) args.push('--allowedTools', 'mcp__web__fetch_url');
   }
   if (o.role === 'pm') {
-    // The PM only delegates: it gets Chief's tools plus read-only built-ins, and none of the
-    // user's plugins/hooks/connectors, so its context stays about managing.
-    args.push(
-      '--include-partial-messages',
-      '--setting-sources', '',
-      '--strict-mcp-config',
-      '--mcp-config', JSON.stringify({ mcpServers: { chief: { type: 'http', url: o.mcpUrl } } }),
-      '--tools', pmTools,
-      '--allowedTools', `mcp__chief,${pmTools}`,
-    );
+    // The PM only delegates: it gets Chief's tools, read-only built-ins and whatever connectors
+    // it was granted (read-only), and none of the user's plugins or hooks.
+    const own = { chief: { type: 'http', url: o.mcpUrl } };
+    const c = local
+      ? { args: ['--strict-mcp-config', '--mcp-config', JSON.stringify({ mcpServers: own })], allowed: [], granted: [] }
+      : claudeConnectorArgs(own, o.access ?? []);
+    // Claude-account connectors only load with the user's own settings. When the PM has some, load
+    // those settings but turn off hooks and skills; their plugins' tools are already disallowed.
+    const settings = c.granted.length
+      ? ['--setting-sources', 'user', '--settings', JSON.stringify({ disableAllHooks: true }), '--disable-slash-commands']
+      : ['--setting-sources', ''];
+    args.push('--include-partial-messages', ...settings, ...c.args, '--tools', pmTools, '--allowedTools', ['mcp__chief', pmTools, ...c.allowed].join(','));
+  } else if (!local) {
+    const c = claudeConnectorArgs({}, o.access ?? []);
+    args.push(...c.args);
+    if (c.allowed.length) args.push('--allowedTools', c.allowed.join(','));
+  }
+  if (o.role === 'pm') {
+    /* permissions: --allowedTools above */
   } else if (o.autonomy === 'full') {
     args.push('--dangerously-skip-permissions');
   } else {
@@ -97,6 +109,8 @@ function claudeArgs(o: TurnOpts): string[] {
 function codexArgs(o: TurnOpts): string[] {
   const args = ['exec', '--json', '--skip-git-repo-check', '-C', o.cwd];
   if (o.model) args.push('-m', o.model);
+  // The user's Codex MCP servers, ChatGPT apps, browser and computer control are off for Chief's runs.
+  args.push(...codexLockdownArgs());
   if (o.role === 'pm') {
     args.push('--sandbox', 'read-only', '-c', `mcp_servers.chief.url="${o.mcpUrl}"`);
   } else if (o.autonomy === 'full') {
@@ -226,7 +240,7 @@ function parseCodex(j: any, emit: (n: Norm) => void, st: { last: string; tokensI
 
 /** Agents must authenticate as the user's own CLI login. If Chief was itself started from inside a
  *  Claude Code session, that session's host settings are in our environment and would override it. */
-const childEnv: NodeJS.ProcessEnv = Object.fromEntries(
+export const childEnv: NodeJS.ProcessEnv = Object.fromEntries(
   Object.entries(process.env).filter(([k]) => k === 'CLAUDE_CONFIG_DIR' || !/^(CLAUDE(_|CODE)|ANTHROPIC_BASE_URL$)/.test(k)),
 );
 

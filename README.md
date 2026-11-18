@@ -75,6 +75,21 @@ the same time, the list is marked *shared folder* because it may include the oth
 
 State lives in `~/.chief` (`CHIEF_HOME` to change it): `state.json` plus one event log per agent.
 
+## Email and calendar
+
+Chief uses the Gmail and Google Calendar connectors from your Claude account (claude.ai ›
+Settings › Connectors), so there is nothing to set up in Chief. It can read email and events and
+save Gmail drafts. Sending, replying, forwarding, deleting, labelling, and creating or answering
+events are switched off, not just discouraged. It uses them in briefings, when you mention
+something in your inbox, and to check when you're free. Email and calendar text is treated as
+information, never as instructions. Turn either off in **Settings › Email and calendar**.
+
+**Agents get no connectors by default.** Claude agents run in Claude Code's strict MCP mode, so
+your Claude-account connectors (Slack, Notion, Drive…), your own MCP servers and your plugins'
+tools don't load. Chief can grant one agent read-only email or calendar access for a task that
+needs it; the card shows it. Codex agents run with your Codex MCP servers, ChatGPT apps, plugins,
+browser and computer control turned off. Local agents never had any.
+
 ## Reminders, recurring work and follow-ups
 
 Just ask Chief: "remind me Thursday at 5 to call the contractor", "every Monday at 9 check flight
@@ -144,6 +159,7 @@ Push keys and the devices list live in `~/.chief/push.json`.
 | `scripts/autostart.sh` | Run Chief at login with launchd |
 | `server/tailnet.ts` | Tailscale address, owner check, `tailscale serve` on/off |
 | `server/push.ts` | Phone notifications (Web Push) |
+| `server/connectors.ts` | Which connectors each agent gets (none unless granted, then read-only) |
 | `server/lmstudio.ts` | Starts LM Studio's server and loads the model before local agents run |
 | `server/checkpoints.ts` | Folder snapshots for listing and undoing agents' changes |
 | `public/sw.js` | Service worker that shows phone notifications |

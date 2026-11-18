@@ -1,4 +1,4 @@
-import { Bot, Clock, Coins, Cpu, Folder, Split, Wrench, X } from 'lucide-react';
+import { Bot, CalendarDays, Clock, Coins, Cpu, Folder, Mail, Split, Wrench, X } from 'lucide-react';
 import type { Agent, AppState, Task } from '../shared/types';
 import { fmtDuration, fmtTokens, modelLabel } from '../shared/describe';
 import { api, useNow } from './store';
@@ -211,6 +211,11 @@ function AgentCard({
         <span className="agent-model" title={a.activeModel || a.model || 'The provider’s default model'}>
           <Cpu size={11} /> {modelLabel(a)}
         </span>
+        {a.access?.map((x) => (
+          <span key={x} className="agent-access" title={x === 'email' ? 'Can read your Gmail and save drafts' : 'Can read your Google Calendar'}>
+            {x === 'email' ? <Mail size={11} /> : <CalendarDays size={11} />} {x === 'email' ? 'Gmail' : 'Calendar'}
+          </span>
+        ))}
         {a.startedAt && (
           <span>
             <Clock size={11} /> {fmtDuration(elapsed)}

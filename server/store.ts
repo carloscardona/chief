@@ -27,6 +27,7 @@ const defaultSettings: Settings = {
   autonomy: 'auto',
   notifications: 'scheduled',
   phoneNotifications: 'scheduled',
+  connectors: { email: true, calendar: true },
 };
 
 const blankHealth = { installed: false, loggedIn: false, version: '', detail: 'checking…' };
@@ -43,11 +44,12 @@ function load(): AppState {
     tasks: saved.tasks ?? [],
     agents: saved.agents ?? [],
     schedules: saved.schedules ?? [],
-    settings: { ...defaultSettings, ...(saved.settings ?? {}) },
+    settings: { ...defaultSettings, ...(saved.settings ?? {}), connectors: { ...defaultSettings.connectors, ...(saved.settings?.connectors ?? {}) } },
     memory: saved.memory ?? [],
     health: { claude: { ...blankHealth }, codex: { ...blankHealth }, local: { ...blankHealth } },
     remote: { installed: false, running: false, host: '', https: false, serving: false, url: '', detail: 'checking…' },
     pushDevices: [],
+    connectorsReady: [],
     mock: MOCK,
   };
   // Nothing survives a restart mid-turn: the child processes are gone.
@@ -69,7 +71,7 @@ bus.setMaxListeners(200);
 let saveTimer: NodeJS.Timeout | null = null;
 function writeState() {
   saveTimer = null;
-  const { health: _h, mock: _m, remote: _r, pushDevices: _p, ...persisted } = state;
+  const { health: _h, mock: _m, remote: _r, pushDevices: _p, connectorsReady: _c, ...persisted } = state;
   const tmp = STATE_FILE + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify(persisted, null, 2));
   fs.renameSync(tmp, STATE_FILE);

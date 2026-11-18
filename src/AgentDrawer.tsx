@@ -92,6 +92,7 @@ export function AgentDrawer({ app, agentId, onClose }: { app: AppState; agentId:
             <span>{agent.toolCalls} tool calls</span>
             {agent.tokensIn + agent.tokensOut > 0 && <span>{fmtTokens(agent.tokensIn + agent.tokensOut)} tokens</span>}
             <span title={agent.activeModel || agent.model || ''}>{modelLabel(agent)}</span>
+            {agent.access?.length ? <span>Can read {agent.access.map((x) => (x === 'email' ? 'Gmail' : 'Calendar')).join(' & ')}</span> : null}
           </div>
           {agent.todos.length > 0 && (
             <ul className="todos">

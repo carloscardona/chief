@@ -62,6 +62,9 @@ export interface Todo {
   status: 'pending' | 'in_progress' | 'completed';
 }
 
+/** Connectors Chief can grant to an agent, read-only. */
+export type Access = 'email' | 'calendar';
+
 export interface FileChange {
   path: string;
   status: 'added' | 'modified' | 'deleted';
@@ -111,6 +114,8 @@ export interface Agent {
   turns: number;
   toolCalls: number;
   edits?: AgentEdits;
+  /** Connectors this agent may read, granted by Chief for its task. */
+  access?: Access[];
   createdAt: number;
   updatedAt: number;
   startedAt?: number;
@@ -166,6 +171,8 @@ export interface Settings {
   notifications: 'all' | 'scheduled' | 'off';
   /** Same choices, for phones that signed up for notifications. */
   phoneNotifications: 'all' | 'scheduled' | 'off';
+  /** Which of the user's connectors Chief may read and grant to agents. */
+  connectors: Record<Access, boolean>;
 }
 
 export interface ProviderHealth {
@@ -202,6 +209,8 @@ export interface AppState {
   memory: string[];
   health: Record<RealProvider, ProviderHealth>;
   remote: RemoteInfo;
+  /** Connectors that are switched on and were found connected in the user's Claude account. */
+  connectorsReady: Access[];
   /** Devices signed up for phone notifications. */
   pushDevices: { id: string; name: string; createdAt: number }[];
   mock: boolean;

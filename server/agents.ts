@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import type { Agent, Provider } from '../shared/types.ts';
+import type { Access, Agent, Provider } from '../shared/types.ts';
 import { describeTool } from '../shared/describe.ts';
 import { HOME, WORKSPACES, addEvent, bus, changed, deleteEvents, getAgent, readEvents, state, uid } from './store.ts';
 import { runTurn, type Norm, type TurnHandle } from './providers.ts';
@@ -96,6 +96,7 @@ export function createWorker(opts: {
   prompt: string;
   provider?: Provider;
   model?: string;
+  access?: Access[];
 }): Agent {
   const project = state.projects.find((p) => p.id === opts.projectId);
   const provider = opts.provider ?? state.settings.defaultWorkerProvider;
@@ -108,6 +109,7 @@ export function createWorker(opts: {
     name: opts.name,
     provider,
     model: model || undefined,
+    access: opts.access?.length ? opts.access : undefined,
     projectId: project?.id,
     taskId: opts.taskId,
     cwd,
@@ -362,6 +364,8 @@ function startTurn(agent: Agent, message: string, retried = false) {
     resume,
     model: (agent.role === 'worker' ? agent.model || workerDefaultModel(agent.provider) : agent.model) || undefined,
     localBaseUrl: state.settings.localBaseUrl,
+    // Chief reads email and calendar itself; a worker only gets what it was granted, and only on Claude.
+    access: agent.role === 'pm' ? state.connectorsReady : agent.provider === 'claude' ? (agent.access ?? []).filter((a) => state.connectorsReady.includes(a)) : [],
     autonomy: state.settings.autonomy,
     mcpUrl,
     webMcpUrl,

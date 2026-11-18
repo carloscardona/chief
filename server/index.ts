@@ -8,7 +8,8 @@ import { bus, changed, flush, readEvents, state, HOME } from './store.ts';
 import { connectTools, deleteAgent, messageAgent, pm, redoAgent, resetPM, stopAgent, undoAgent, userMessage } from './agents.ts';
 import { fileDiff } from './checkpoints.ts';
 import { callTool, mcpHandler, workerMcpHandler } from './tools.ts';
-import { checkHealth, killAll } from './providers.ts';
+import { checkHealth, childEnv, killAll } from './providers.ts';
+import { available, probeClaude, probeCodex } from './connectors.ts';
 import { fire, startScheduler, updateSchedule } from './schedules.ts';
 import { fromOwner, refreshTailnet, setServing, tailnet } from './tailnet.ts';
 import { addDevice, publicKey, pushTest, removeDevice, startPush } from './push.ts';
@@ -37,6 +38,16 @@ async function refreshHealth() {
 }
 refreshHealth();
 setInterval(refreshHealth, 120_000).unref();
+
+// What the user's Claude account and Codex would load into an agent, so Chief can switch it off.
+async function refreshConnectors() {
+  if (state.mock) return;
+  await Promise.all([probeClaude(childEnv, HOME), probeCodex()]);
+  state.connectorsReady = available(state.settings.connectors);
+  changed();
+}
+refreshConnectors();
+setInterval(refreshConnectors, 30 * 60_000).unref();
 
 async function refreshRemote() {
   await refreshTailnet(PORT);
@@ -198,6 +209,10 @@ app.post('/api/settings', wrap((req) => {
   if (['edits', 'auto', 'full'].includes(b.autonomy)) s.autonomy = b.autonomy;
   if (['all', 'scheduled', 'off'].includes(b.notifications)) s.notifications = b.notifications;
   if (['all', 'scheduled', 'off'].includes(b.phoneNotifications)) s.phoneNotifications = b.phoneNotifications;
+  if (b.connectors && typeof b.connectors === 'object') {
+    for (const k of ['email', 'calendar'] as const) if (typeof b.connectors[k] === 'boolean') s.connectors[k] = b.connectors[k];
+    state.connectorsReady = available(s.connectors);
+  }
   if (Number.isFinite(b.maxConcurrentAgents)) s.maxConcurrentAgents = Math.max(1, Math.min(12, Math.round(b.maxConcurrentAgents)));
   changed();
 }));
@@ -222,7 +237,7 @@ app.post('/api/memory', wrap((req) => {
 }));
 
 app.post('/api/health', async (_req, res) => {
-  await refreshHealth();
+  await Promise.all([refreshHealth(), refreshConnectors()]);
   res.json(state.health);
 });
 

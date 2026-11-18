@@ -6,6 +6,8 @@ import {
   Bot,
   Brain,
   CalendarClock,
+  CalendarDays,
+  Mail,
   CheckCircle2,
   CircleDashed,
   CircleDot,
@@ -84,6 +86,8 @@ export function toolIcon(name: string): LucideIcon {
     return ListChecks;
   }
   if (name === 'mcp__web__fetch_url') return Globe;
+  if (name.startsWith('mcp__claude_ai_Gmail__')) return Mail;
+  if (name.startsWith('mcp__claude_ai_Google_Calendar__')) return CalendarDays;
   switch (name) {
     case 'Bash':
     case 'shell':

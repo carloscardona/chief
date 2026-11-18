@@ -44,6 +44,12 @@ export function describeTool(name: string, input: any): { label: string; detail:
         return { label: t.replace(/_/g, ' '), detail: '' };
     }
   }
+  const conn = /^mcp__claude_ai_(Gmail|Google_Calendar)__(.+)$/.exec(name);
+  if (conn) {
+    const what = conn[2].replace(/_/g, ' ');
+    const detail = i.query ?? i.q ?? i.subject ?? i.summary ?? i.timeMin ?? i.time_min ?? '';
+    return { label: conn[1] === 'Gmail' ? `Gmail: ${what}` : `Calendar: ${what}`, detail: short(detail) };
+  }
   if (name === 'mcp__web__fetch_url') return { label: 'Fetch', detail: short(i.url) + (i.start ? ` (from ${i.start})` : '') };
   if (name.startsWith('mcp__')) {
     const [, server, ...rest] = name.split('__');

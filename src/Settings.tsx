@@ -139,6 +139,33 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
             ))}
           </div>
 
+          <h3>Email and calendar</h3>
+          <p className="hint">
+            From the connectors in your Claude account. Chief can read them and save Gmail drafts; it can’t send, delete or change
+            events. Agents get them only when Chief grants them for a task. Disconnect them on claude.ai under Settings › Connectors.
+          </p>
+          <div className="connectors">
+            {(
+              [
+                ['email', 'Gmail', 'Read email, save drafts'],
+                ['calendar', 'Google Calendar', 'Read events'],
+              ] as const
+            ).map(([k, name, what]) => {
+              const on = s.connectors[k];
+              const ready = app.connectorsReady.includes(k);
+              return (
+                <label key={k} className="connector">
+                  <input type="checkbox" checked={on} onChange={(e) => save({ connectors: { ...s.connectors, [k]: e.target.checked } })} />
+                  <span className="grow">
+                    <b>{name}</b>
+                    <small>{what}</small>
+                  </span>
+                  <span className={`connector-state ${on && ready ? 'ok' : ''}`}>{!on ? 'Off' : ready ? 'Connected' : 'Not connected'}</span>
+                </label>
+              );
+            })}
+          </div>
+
           {!onPhone && <PhoneSettings app={app} />}
 
           <h3>Desktop notifications</h3>

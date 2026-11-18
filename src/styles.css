@@ -2070,3 +2070,46 @@ p {
 .diff .hunk {
   color: var(--text-3);
 }
+
+/* ───────── connectors ───────── */
+.agent-access {
+  color: var(--blue);
+}
+.connectors {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--raised);
+}
+.connector {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  cursor: pointer;
+}
+.connector + .connector {
+  border-top: 1px solid var(--line);
+}
+.connector input {
+  accent-color: var(--accent);
+  width: 15px;
+  height: 15px;
+}
+.connector .grow {
+  display: flex;
+  flex-direction: column;
+  font-size: 12.5px;
+}
+.connector small {
+  color: var(--text-3);
+  font-size: 11.5px;
+}
+.connector-state {
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+.connector-state.ok {
+  color: var(--green);
+}

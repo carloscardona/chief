@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { Request, Response } from 'express';
-import type { Provider, TaskStatus } from '../shared/types.ts';
+import type { Access, Provider, TaskStatus } from '../shared/types.ts';
 import { WORKSPACES, changed, getAgent, slugify, state, uid } from './store.ts';
 import { agentBrief, createWorker, messageAgent, stopAgent } from './agents.ts';
 import { fetchUrl } from './web.ts';
@@ -192,13 +192,25 @@ export const tools: Record<string, Tool> = {
         description: 'What runs it: the Claude or OpenAI subscription, or a local model on this computer. Omit for the default.',
       },
       model: str('Optional model override for this agent'),
+      access: {
+        type: 'array',
+        items: { type: 'string', enum: ['email', 'calendar'] },
+        description:
+          'Read-only access to the user’s Gmail ("email", including saving drafts) or Google Calendar ("calendar"), only when the task needs it. Claude agents only. Agents get no connectors otherwise.',
+      },
     },
     required: ['name', 'prompt'],
-    run: ({ project_id, task_id, name, prompt, provider, model }) => {
+    run: ({ project_id, task_id, name, prompt, provider, model, access }) => {
       if (project_id) needProject(project_id);
       if (task_id && !state.tasks.some((t) => t.id === task_id)) throw new Error(`No task with id ${task_id}`);
-      const a = createWorker({ projectId: project_id, taskId: task_id, name, prompt, provider: availableProvider(provider), model });
-      return { agent_id: a.id, status: a.status, provider: a.provider, note: 'Running in the background. You will get an update when it finishes.' };
+      const p = availableProvider(provider);
+      const want: Access[] = Array.isArray(access) ? [...new Set(access.filter((x: unknown) => x === 'email' || x === 'calendar'))] as Access[] : [];
+      if (want.length && p !== 'claude' && p !== 'mock')
+        throw new Error('Only Claude agents can be given email or calendar access. Use provider "claude", or read what is needed yourself and put it in the brief.');
+      const missing = want.filter((x) => !state.connectorsReady.includes(x));
+      if (missing.length) throw new Error(`${missing.join(' and ')} access isn’t available: it is switched off in Chief’s Settings or not connected in the user’s Claude account.`);
+      const a = createWorker({ projectId: project_id, taskId: task_id, name, prompt, provider: p, model, access: want });
+      return { agent_id: a.id, status: a.status, provider: a.provider, access: want.length ? want : undefined, note: 'Running in the background. You will get an update when it finishes.' };
     },
   },
   message_agent: {
