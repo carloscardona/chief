@@ -62,6 +62,25 @@ export interface Todo {
   status: 'pending' | 'in_progress' | 'completed';
 }
 
+export interface FileChange {
+  path: string;
+  status: 'added' | 'modified' | 'deleted';
+}
+
+/** What a worker changed in its folder, from Chief's snapshots. */
+export interface AgentEdits {
+  /** Snapshot taken before its first turn. */
+  before: string;
+  /** Snapshot taken after its latest turn. */
+  after: string;
+  files: FileChange[];
+  /** Another worker was changing the same folder at the same time, so `files` may include its work. */
+  overlap: boolean;
+  /** Set once the user undid these changes; `snapshot` is the folder just before the undo, for redo. */
+  undone?: { at: number; snapshot: string };
+  error?: string;
+}
+
 export interface Agent {
   id: string;
   role: 'pm' | 'worker';
@@ -91,6 +110,7 @@ export interface Agent {
   tokensOut: number;
   turns: number;
   toolCalls: number;
+  edits?: AgentEdits;
   createdAt: number;
   updatedAt: number;
   startedAt?: number;

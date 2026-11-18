@@ -7,6 +7,7 @@ import { HOME, WORKSPACES, addEvent, bus, changed, deleteEvents, getAgent, readE
 import { runTurn, type Norm, type TurnHandle } from './providers.ts';
 import { PM_SYSTEM, pmPrompt, workerSystem } from './prompts.ts';
 import { notify } from './notify.ts';
+import { changes, restore, snapshot } from './checkpoints.ts';
 
 const handles = new Map<string, TurnHandle>();
 /** Follow-ups that arrived while a worker was mid-turn. */
@@ -149,6 +150,9 @@ export function stopAgent(id: string) {
   if (h) {
     stopping.add(id);
     h.stop();
+  } else if (agent.status === 'running') {
+    // Still taking its before-snapshot; it stops instead of starting.
+    stopping.add(id);
   } else if (agent.status === 'queued') {
     agent.status = 'stopped';
     agent.activity = '';
@@ -306,6 +310,20 @@ function startTurn(agent: Agent, message: string, retried = false) {
     changed();
   };
 
+  // Workers can change files, so their folder is snapshotted first. The PM can't edit anything.
+  if (agent.role === 'worker' && !retried) {
+    beforeSnapshot(agent).finally(() => {
+      if (!stopping.delete(agent.id)) return launch();
+      agent.status = 'stopped';
+      agent.activity = '';
+      agent.endedAt = Date.now();
+      addEvent(agent.id, { kind: 'result', text: 'Stopped', isError: true });
+      changed();
+      schedule();
+    });
+  } else launch();
+
+  function launch() {
   const handle = runTurn({
     provider: agent.provider,
     role: agent.role,
@@ -326,6 +344,7 @@ function startTurn(agent: Agent, message: string, retried = false) {
 
   handle.done.then(({ code, stderr }) => {
     handles.delete(agent.id);
+    if (agent.role === 'worker') void afterSnapshot(agent);
     const wasStopped = stopping.delete(agent.id);
     const res = result as Extract<Norm, { kind: 'result' }> | null;
     const ok = !wasStopped && !!res && !res.isError;
@@ -386,6 +405,72 @@ function startTurn(agent: Agent, message: string, retried = false) {
     }
     schedule();
   });
+  }
+}
+
+const othersIn = (a: Agent) => state.agents.some((o) => o.id !== a.id && o.role === 'worker' && o.status === 'running' && o.cwd === a.cwd);
+
+async function beforeSnapshot(agent: Agent) {
+  try {
+    const snap = await snapshot(agent.cwd, `Before ${agent.name} (${agent.id})`);
+    // A fresh record on the first turn, or once earlier changes were undone; later turns add to it.
+    if (!agent.edits || agent.edits.undone || agent.edits.error) agent.edits = { before: snap, after: snap, files: [], overlap: false };
+    if (othersIn(agent)) agent.edits.overlap = true;
+  } catch (e: any) {
+    agent.edits = { before: '', after: '', files: [], overlap: false, error: `Couldn't snapshot the folder: ${e?.message ?? e}` };
+    console.error('[chief] snapshot failed for', agent.id, e?.message ?? e);
+  }
+  changed();
+}
+
+async function afterSnapshot(agent: Agent) {
+  const ed = agent.edits;
+  if (!ed || ed.error || !ed.before) return;
+  try {
+    ed.after = await snapshot(agent.cwd, `After ${agent.name} (${agent.id})`);
+    ed.files = await changes(agent.cwd, ed.before, ed.after);
+    if (othersIn(agent)) ed.overlap = true;
+  } catch (e: any) {
+    ed.error = `Couldn't snapshot the folder: ${e?.message ?? e}`;
+  }
+  changed();
+}
+
+/** Put the files a worker changed back the way they were before it started. */
+export async function undoAgent(id: string) {
+  const agent = getAgent(id);
+  const ed = agent?.edits;
+  if (!agent || !ed || ed.error || !ed.before) throw new Error('No snapshot of this agent’s changes');
+  if (agent.status === 'running' || agent.status === 'queued') throw new Error('Stop the agent before undoing its changes');
+  if (ed.undone) throw new Error('Already undone');
+  if (!ed.files.length) throw new Error('This agent didn’t change any files');
+  const now = await snapshot(agent.cwd, `Before undoing ${agent.name} (${agent.id})`);
+  const paths = ed.files.map((f) => f.path);
+  const since = new Set((await changes(agent.cwd, ed.after, now)).map((f) => f.path));
+  const restored = await restore(agent.cwd, ed.before, paths);
+  ed.undone = { at: Date.now(), snapshot: now };
+  addEvent(agent.id, { kind: 'notice', text: `You undid this agent’s changes (${restored} file${restored === 1 ? '' : 's'})` });
+  notePM(`The user undid the file changes of agent ${agent.id} "${agent.name}": ${paths.slice(0, 20).join(', ')}${paths.length > 20 ? ', …' : ''} are back to how they were before it started. Treat its work as not done unless the user says otherwise.`);
+  changed();
+  return { restored, changedSince: paths.filter((p) => since.has(p)) };
+}
+
+/** Reapply changes that were undone. */
+export async function redoAgent(id: string) {
+  const agent = getAgent(id);
+  const ed = agent?.edits;
+  if (!agent || !ed?.undone) throw new Error('Nothing to redo');
+  const restored = await restore(agent.cwd, ed.undone.snapshot, ed.files.map((f) => f.path));
+  ed.undone = undefined;
+  addEvent(agent.id, { kind: 'notice', text: `You put this agent’s changes back (${restored} file${restored === 1 ? '' : 's'})` });
+  notePM(`The user put back the file changes of agent ${agent.id} "${agent.name}" that they had undone.`);
+  changed();
+  return { restored };
+}
+
+/** Tell Chief something on its next turn without starting one. */
+function notePM(text: string) {
+  pmInbox.push({ kind: 'update', text });
 }
 
 /** Compact view of an agent for the PM. */
@@ -411,6 +496,9 @@ export function agentBrief(a: Agent, tail = 12) {
     doing_now: a.activity || undefined,
     plan: a.todos.length ? a.todos.map((t) => `[${t.status}] ${t.text}`) : undefined,
     report: a.result || undefined,
+    files_changed: a.edits?.files.length
+      ? `${a.edits.undone ? 'UNDONE by the user: ' : ''}${a.edits.files.slice(0, 40).map((f) => `${f.status} ${f.path}`).join(', ')}${a.edits.files.length > 40 ? ', …' : ''}`
+      : undefined,
     error: a.error || undefined,
     turns: a.turns,
     tool_calls: a.toolCalls,

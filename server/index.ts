@@ -5,7 +5,8 @@ import { randomBytes } from 'node:crypto';
 import express from 'express';
 import type { AgentEvent } from '../shared/types.ts';
 import { bus, changed, flush, readEvents, state, HOME } from './store.ts';
-import { connectTools, deleteAgent, messageAgent, pm, resetPM, stopAgent, userMessage } from './agents.ts';
+import { connectTools, deleteAgent, messageAgent, pm, redoAgent, resetPM, stopAgent, undoAgent, userMessage } from './agents.ts';
+import { fileDiff } from './checkpoints.ts';
 import { callTool, mcpHandler, workerMcpHandler } from './tools.ts';
 import { checkHealth, killAll } from './providers.ts';
 import { fire, startScheduler, updateSchedule } from './schedules.ts';
@@ -124,6 +125,15 @@ app.post('/api/pm/reset', wrap(() => resetPM()));
 app.post('/api/agents/:id/message', wrap((req) => ({ result: messageAgent(req.params.id, text(req), 'user') })));
 app.post('/api/agents/:id/stop', wrap((req) => stopAgent(req.params.id)));
 app.delete('/api/agents/:id', wrap((req) => deleteAgent(req.params.id)));
+app.post('/api/agents/:id/undo', wrap((req) => undoAgent(req.params.id)));
+app.post('/api/agents/:id/redo', wrap((req) => redoAgent(req.params.id)));
+app.get('/api/agents/:id/diff', wrap(async (req) => {
+  const a = state.agents.find((a) => a.id === req.params.id);
+  const ed = a?.edits;
+  const file = String(req.query.file ?? '');
+  if (!a || !ed?.before || !ed.files.some((f) => f.path === file)) throw new Error('No such change');
+  return { diff: await fileDiff(a.cwd, ed.before, ed.after, file) };
+}));
 
 app.post('/api/tasks/:id', wrap((req) => {
   const t = state.tasks.find((t) => t.id === req.params.id);

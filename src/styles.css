@@ -1354,10 +1354,12 @@ p {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.row-tool .chev {
+.row-tool .chev,
+.edits-toggle .chev {
   transition: transform 0.15s;
 }
-.row-tool .chev.open {
+.row-tool .chev.open,
+.edits-toggle .chev.open {
   transform: rotate(90deg);
 }
 .row-tool.failed b,
@@ -1952,4 +1954,119 @@ p {
   .phone-on {
     flex-direction: column;
   }
+}
+
+/* ───────── agent drawer: files changed ───────── */
+.edits {
+  margin-top: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--raised);
+}
+.edits-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px 6px 6px;
+}
+.edits-toggle {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--text);
+  text-align: left;
+}
+.edits-toggle b {
+  font-weight: 600;
+}
+.edits-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--text-3);
+  background: var(--raised-2);
+  padding: 1px 6px;
+  border-radius: 99px;
+}
+.edits-tag.warn {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.edits.undone .edits-toggle b {
+  color: var(--text-3);
+  text-decoration: line-through;
+}
+.edits-note {
+  font-size: 12px;
+  color: var(--text-3);
+  padding: 0 10px 8px;
+  margin-top: 10px;
+}
+.edits .edits-note {
+  margin-top: 0;
+}
+.edits-note.warn {
+  color: var(--accent);
+}
+.edits-list {
+  list-style: none;
+  border-top: 1px solid var(--line);
+  padding: 4px;
+  max-height: 340px;
+  overflow: auto;
+}
+.edit-file {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 4px 6px;
+  border-radius: 6px;
+  font: 12px var(--mono);
+  color: var(--text-2);
+  text-align: left;
+}
+.edit-file:hover {
+  background: var(--raised-2);
+  color: var(--text);
+}
+.edit-file span {
+  overflow-wrap: anywhere;
+}
+.edit-file.added svg {
+  color: var(--green);
+}
+.edit-file.modified svg {
+  color: var(--blue);
+}
+.edit-file.deleted svg {
+  color: var(--red);
+}
+.diff {
+  margin: 2px 4px 8px 24px;
+  font: 11.5px/1.5 var(--mono);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 10px;
+  max-height: 300px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.diff .add {
+  color: var(--green);
+}
+.diff .del {
+  color: var(--red);
+}
+.diff .hunk {
+  color: var(--text-3);
 }

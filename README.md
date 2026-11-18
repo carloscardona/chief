@@ -55,6 +55,19 @@ you ⇄ Chief (PM agent) ──spawn_agent──▶ worker ─┐   each worker 
 - Each project has a workspace folder (`~/.chief/workspaces/<name>` by default, or an existing
   directory such as a repo if you tell Chief where it is).
 
+### Undoing an agent's changes
+
+Before and after every worker turn, Chief snapshots the project folder. An agent's drawer lists
+the files it changed (with a diff for each) and has **Undo changes**, which puts those files back
+the way they were before it started and deletes files it created. Redo brings them back. Chief
+is told when you undo something.
+
+The snapshots are git histories kept in `~/.chief/checkpoints`, never in the folder itself, so a
+project that is your own repository keeps a clean history. `node_modules`, virtualenvs and
+similar are skipped. Snapshots only cover the project folder: anything an agent does elsewhere
+(possible on *Unrestricted*) can't be undone this way. If two agents work in the same folder at
+the same time, the list is marked *shared folder* because it may include the other agent's work.
+
 State lives in `~/.chief` (`CHIEF_HOME` to change it): `state.json` plus one event log per agent.
 
 ## Reminders, recurring work and follow-ups
@@ -126,6 +139,7 @@ Push keys and the devices list live in `~/.chief/push.json`.
 | `scripts/autostart.sh` | Run Chief at login with launchd |
 | `server/tailnet.ts` | Tailscale address, owner check, `tailscale serve` on/off |
 | `server/push.ts` | Phone notifications (Web Push) |
+| `server/checkpoints.ts` | Folder snapshots for listing and undoing agents' changes |
 | `public/sw.js` | Service worker that shows phone notifications |
 | `src/` | The React UI |
 

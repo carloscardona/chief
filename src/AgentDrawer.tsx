@@ -4,6 +4,7 @@ import type { AgentEvent, AppState } from '../shared/types';
 import { describeTool, fmtDuration, fmtTokens, modelLabel } from '../shared/describe';
 import { api, loadEvents, useNow, useStore } from './store';
 import { MD, ProviderMark, StatusPill, toolIcon } from './bits';
+import { Edits } from './Edits';
 
 const EMPTY: AgentEvent[] = [];
 
@@ -102,6 +103,7 @@ export function AgentDrawer({ app, agentId, onClose }: { app: AppState; agentId:
               ))}
             </ul>
           )}
+          <Edits agent={agent} />
         </header>
 
         <div
