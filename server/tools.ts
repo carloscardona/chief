@@ -1,0 +1,387 @@
+// The PM's toolset, served over MCP (streamable HTTP, JSON responses) to whichever CLI is running the PM.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import type { Request, Response } from 'express';
+import type { Provider, TaskStatus } from '../shared/types.ts';
+import { WORKSPACES, changed, getAgent, slugify, state, uid } from './store.ts';
+import { agentBrief, createWorker, messageAgent, stopAgent } from './agents.ts';
+import { fetchUrl } from './web.ts';
+import { createSchedule, describeSchedule, parseRepeat, parseWhen, updateSchedule } from './schedules.ts';
+
+interface Tool {
+  description: string;
+  schema: Record<string, unknown>;
+  required?: string[];
+  run: (args: any) => unknown;
+}
+
+const str = (description: string) => ({ type: 'string', description });
+
+function needProject(id: string) {
+  const p = state.projects.find((p) => p.id === id);
+  if (!p) throw new Error(`No project with id ${id}. Call list_projects to see valid ids.`);
+  return p;
+}
+
+function availableProvider(wanted?: Provider): Provider {
+  if (state.mock) return 'mock';
+  const p = wanted ?? state.settings.defaultWorkerProvider;
+  if (p === 'mock') return 'claude';
+  const h = state.health[p];
+  if (!h.installed || !h.loggedIn) throw new Error(`Provider "${p}" is unavailable: ${h.detail}. Use another provider or tell the user.`);
+  return p;
+}
+
+/** YYYY-MM-DD, or '' to clear. */
+function dueDate(v: unknown): string | undefined {
+  if (v == null) return undefined;
+  const d = String(v).trim();
+  if (!d) return '';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || !Number.isFinite(new Date(`${d}T00:00`).getTime())) throw new Error(`Due date "${d}" must look like 2026-12-05.`);
+  return d;
+}
+
+function needSchedule(id: string) {
+  const sc = state.schedules.find((x) => x.id === id);
+  if (!sc) throw new Error(`No schedule with id ${id}. Call list_schedules to see valid ids.`);
+  return sc;
+}
+
+const REPEAT = {
+  type: 'string',
+  enum: ['none', 'hourly', 'daily', 'weekdays', 'weekly', 'monthly'],
+  description: 'How often it repeats after the first run (default none). weekdays = Monday to Friday.',
+};
+
+const projectView = (id: string) => {
+  const p = needProject(id);
+  return {
+    id: p.id,
+    name: p.name,
+    status: p.status,
+    description: p.description,
+    notes: p.notes,
+    path: p.path,
+    tasks: state.tasks.filter((t) => t.projectId === id).map((t) => ({ id: t.id, title: t.title, status: t.status, description: t.description, notes: t.notes })),
+    agents: state.agents
+      .filter((a) => a.projectId === id)
+      .map((a) => ({ id: a.id, name: a.name, provider: a.provider, status: a.status, task_id: a.taskId, doing_now: a.activity || undefined })),
+  };
+};
+
+export const tools: Record<string, Tool> = {
+  list_projects: {
+    description: 'List every project with its tasks and agents. The <state> block already has a summary; use this for full task descriptions and notes.',
+    schema: {},
+    run: () => ({ projects: state.projects.map((p) => projectView(p.id)) }),
+  },
+  create_project: {
+    description:
+      'Create a project. Each project gets a workspace directory where its agents work. Pass `path` to use an existing directory (e.g. a code repository the user named); otherwise a new one is created.',
+    schema: {
+      name: str('Short project name'),
+      description: str('What the user wants and why, in a few sentences'),
+      path: str('Optional absolute path (or ~/...) of an existing directory to use as the workspace'),
+    },
+    required: ['name', 'description'],
+    run: ({ name, description, path: given }) => {
+      let dir: string;
+      if (given) {
+        dir = path.resolve(String(given).replace(/^~(?=$|\/)/, os.homedir()));
+        if (!fs.existsSync(dir)) throw new Error(`Directory ${dir} does not exist. Omit path to create a fresh workspace.`);
+      } else {
+        const slug = slugify(name);
+        dir = path.join(WORKSPACES, slug);
+        for (let i = 2; fs.existsSync(dir); i++) dir = path.join(WORKSPACES, `${slug}-${i}`);
+        fs.mkdirSync(dir, { recursive: true });
+      }
+      const now = Date.now();
+      const p = { id: uid('pr'), name, description, status: 'active' as const, path: dir, notes: '', createdAt: now, updatedAt: now };
+      state.projects.push(p);
+      changed();
+      return { id: p.id, name: p.name, path: p.path };
+    },
+  },
+  update_project: {
+    description: 'Change a project’s status, description, or running notes (decisions, links, where outputs live).',
+    schema: {
+      project_id: str('Project id'),
+      status: { type: 'string', enum: ['active', 'paused', 'done'] },
+      description: str('Replacement description'),
+      notes: str('Replacement notes'),
+    },
+    required: ['project_id'],
+    run: ({ project_id, status, description, notes }) => {
+      const p = needProject(project_id);
+      if (status) p.status = status;
+      if (description != null) p.description = description;
+      if (notes != null) p.notes = notes;
+      p.updatedAt = Date.now();
+      changed();
+      return { ok: true };
+    },
+  },
+  create_tasks: {
+    description: 'Add tasks to a project. Tasks are the plan the user sees; keep them few and concrete.',
+    schema: {
+      project_id: str('Project id'),
+      tasks: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: { title: str('Short imperative title'), description: str('What done looks like'), due: str('Optional deadline, YYYY-MM-DD') },
+          required: ['title'],
+        },
+      },
+    },
+    required: ['project_id', 'tasks'],
+    run: ({ project_id, tasks: list }) => {
+      needProject(project_id);
+      const now = Date.now();
+      const made = (list as any[]).map((t) => ({
+        id: uid('tk'),
+        projectId: project_id,
+        title: String(t.title),
+        description: String(t.description ?? ''),
+        status: 'todo' as TaskStatus,
+        notes: '',
+        due: dueDate(t.due) || undefined,
+        createdAt: now,
+        updatedAt: now,
+      }));
+      state.tasks.push(...made);
+      changed();
+      return { tasks: made.map((t) => ({ id: t.id, title: t.title })) };
+    },
+  },
+  update_task: {
+    description: 'Set a task’s status and/or notes (outcome, where the output is, why it is blocked).',
+    schema: {
+      task_id: str('Task id'),
+      status: { type: 'string', enum: ['todo', 'in_progress', 'blocked', 'done'] },
+      title: str('Replacement title'),
+      notes: str('Replacement notes'),
+      due: str('Deadline YYYY-MM-DD, or empty to clear it'),
+    },
+    required: ['task_id'],
+    run: ({ task_id, status, title, notes, due }) => {
+      const t = state.tasks.find((t) => t.id === task_id);
+      if (!t) throw new Error(`No task with id ${task_id}`);
+      if (status) t.status = status;
+      if (title) t.title = title;
+      if (notes != null) t.notes = notes;
+      const d = dueDate(due);
+      if (d !== undefined) t.due = d || undefined;
+      t.updatedAt = Date.now();
+      changed();
+      return { ok: true };
+    },
+  },
+  spawn_agent: {
+    description:
+      'Start a worker agent on a piece of work. It runs in the background in the project’s workspace with a full coding/research toolset; you are told when it finishes. The prompt is all it knows — make it complete and standalone.',
+    schema: {
+      project_id: str('Project the work belongs to. Omit only for a one-off errand.'),
+      task_id: str('Task this agent is doing, if any (marks the task in progress)'),
+      name: str('Short role-like name shown to the user, e.g. "Flight researcher"'),
+      prompt: str('The full brief: goal, context, constraints, what done looks like, what to report'),
+      provider: {
+        type: 'string',
+        enum: ['claude', 'codex', 'local'],
+        description: 'What runs it: the Claude or OpenAI subscription, or a local model on this computer. Omit for the default.',
+      },
+      model: str('Optional model override for this agent'),
+    },
+    required: ['name', 'prompt'],
+    run: ({ project_id, task_id, name, prompt, provider, model }) => {
+      if (project_id) needProject(project_id);
+      if (task_id && !state.tasks.some((t) => t.id === task_id)) throw new Error(`No task with id ${task_id}`);
+      const a = createWorker({ projectId: project_id, taskId: task_id, name, prompt, provider: availableProvider(provider), model });
+      return { agent_id: a.id, status: a.status, provider: a.provider, note: 'Running in the background. You will get an update when it finishes.' };
+    },
+  },
+  message_agent: {
+    description: 'Send a follow-up to an existing worker. It keeps its earlier context. If it is idle it resumes; if it is mid-turn the message is delivered when the turn ends.',
+    schema: { agent_id: str('Agent id'), message: str('What you want it to do next') },
+    required: ['agent_id', 'message'],
+    run: ({ agent_id, message }) => ({ result: messageAgent(agent_id, message, 'manager') }),
+  },
+  get_agent: {
+    description: 'Look at one agent: status, what it is doing, its plan, its latest report, and recent activity.',
+    schema: { agent_id: str('Agent id'), recent: { type: 'number', description: 'How many recent activity lines to include (default 12)' } },
+    required: ['agent_id'],
+    run: ({ agent_id, recent }) => {
+      const a = getAgent(agent_id);
+      if (!a) throw new Error(`No agent with id ${agent_id}`);
+      return agentBrief(a, Math.min(Number(recent) || 12, 60));
+    },
+  },
+  stop_agent: {
+    description: 'Stop a running or queued worker.',
+    schema: { agent_id: str('Agent id') },
+    required: ['agent_id'],
+    run: ({ agent_id }) => {
+      if (agent_id === 'pm') throw new Error('That is you.');
+      stopAgent(agent_id);
+      return { ok: true };
+    },
+  },
+  schedule: {
+    description:
+      'Do something at a later time, once or on repeat. kind "reminder" shows the text to the user (with a desktop notification) at that time without waking you. kind "task" wakes you then with the instructions, to carry out yourself (spawn workers, check on something, write a briefing). Use origin "followup" for check-ins you set on your own initiative.',
+    schema: {
+      title: str('Short name shown in the Upcoming list, e.g. "Call the contractor" or "Monday price check"'),
+      kind: { type: 'string', enum: ['reminder', 'task'] },
+      text: str('reminder: the message to show the user. task: standalone instructions for yourself when it fires.'),
+      at: str('First run in the user\'s local time, "YYYY-MM-DD HH:MM" (24-hour)'),
+      repeat: REPEAT,
+      every: { type: 'number', description: 'Repeat every N units (e.g. 2 with weekly = every other week). Default 1.' },
+      weekdays: { type: 'array', items: { type: 'string', enum: ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] }, description: 'weekly only: which days' },
+      project_id: str('Project it belongs to, if any'),
+      origin: { type: 'string', enum: ['user', 'followup'], description: 'user: the user asked for it (default). followup: your own check-in.' },
+    },
+    required: ['title', 'kind', 'text', 'at'],
+    run: ({ title, kind, text, at, repeat, every, weekdays, project_id, origin }) => {
+      if (project_id) needProject(project_id);
+      if (kind !== 'reminder' && kind !== 'task') throw new Error('kind must be "reminder" or "task"');
+      const sc = createSchedule({
+        title: String(title),
+        kind,
+        text: String(text),
+        at: parseWhen(at),
+        repeat: parseRepeat(repeat, every, weekdays),
+        projectId: project_id,
+        origin: origin === 'followup' ? 'followup' : 'user',
+      });
+      return describeSchedule(sc);
+    },
+  },
+  list_schedules: {
+    description: 'List schedules with their full text. The <state> block already shows the upcoming ones.',
+    schema: { include_finished: { type: 'boolean', description: 'Also show one-off schedules that already ran' } },
+    run: ({ include_finished }) => ({
+      schedules: state.schedules.filter((x) => include_finished || x.status !== 'done').map((x) => describeSchedule(x)),
+    }),
+  },
+  update_schedule: {
+    description: 'Change a schedule: its time, repeat, text or title, or pause / resume it.',
+    schema: {
+      schedule_id: str('Schedule id'),
+      title: str('New title'),
+      text: str('New text or instructions'),
+      at: str('New next run, "YYYY-MM-DD HH:MM" local time. For a repeating schedule this also becomes its time of day.'),
+      repeat: REPEAT,
+      every: { type: 'number', description: 'With repeat: every N units' },
+      weekdays: { type: 'array', items: { type: 'string', enum: ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] } },
+      status: { type: 'string', enum: ['active', 'paused'] },
+    },
+    required: ['schedule_id'],
+    run: ({ schedule_id, title, text, at, repeat, every, weekdays, status }) => {
+      const sc = needSchedule(schedule_id);
+      updateSchedule(sc, {
+        title,
+        text,
+        at: at ? parseWhen(at) : undefined,
+        repeat: repeat ? parseRepeat(repeat, every, weekdays) ?? null : undefined,
+        status,
+      });
+      return describeSchedule(sc);
+    },
+  },
+  cancel_schedule: {
+    description: 'Delete a schedule for good.',
+    schema: { schedule_id: str('Schedule id') },
+    required: ['schedule_id'],
+    run: ({ schedule_id }) => {
+      needSchedule(schedule_id);
+      state.schedules = state.schedules.filter((x) => x.id !== schedule_id);
+      changed();
+      return { ok: true };
+    },
+  },
+  remember: {
+    description: 'Save a durable fact about the user or their preferences. It is shown to you at the start of every later message.',
+    schema: { note: str('One self-contained sentence') },
+    required: ['note'],
+    run: ({ note }) => {
+      state.memory.push(String(note));
+      changed();
+      return { ok: true, saved: state.memory.length };
+    },
+  },
+};
+
+/** Tools served to local-model workers, which have no web access of their own. */
+export const workerTools: Record<string, Tool> = {
+  fetch_url: {
+    description:
+      'Read a web page as plain text. You cannot search the web: you need the page’s address. Long pages come back a slice at a time; call again with `start` to read further. Set include_links to get the page’s links, to find the next page to read.',
+    schema: {
+      url: str('Full address, starting with https://'),
+      start: { type: 'number', description: 'Character offset to start from (default 0)' },
+      max_chars: { type: 'number', description: 'How much text to return, 1000–20000 (default 10000)' },
+      include_links: { type: 'boolean', description: 'Also list the links on the page' },
+    },
+    required: ['url'],
+    run: ({ url, start, max_chars, include_links }) => fetchUrl(String(url), Number(start) || 0, Number(max_chars) || 10_000, !!include_links),
+  },
+};
+
+async function callIn(set: Record<string, Tool>, name: string, args: any): Promise<string> {
+  const tool = set[name];
+  if (!tool) throw new Error(`Unknown tool ${name}`);
+  for (const key of tool.required ?? []) if (args?.[key] == null || args[key] === '') throw new Error(`Missing required argument: ${key}`);
+  const out = await tool.run(args ?? {});
+  return typeof out === 'string' ? out : JSON.stringify(out);
+}
+
+export const callTool = (name: string, args: any) => callIn(tools, name, args);
+
+async function rpc(msg: any, set: Record<string, Tool>, server: string): Promise<object | null> {
+  const reply = (result: unknown) => ({ jsonrpc: '2.0', id: msg.id, result });
+  if (msg.id === undefined) return null; // notification
+  switch (msg.method) {
+    case 'initialize':
+      return reply({
+        protocolVersion: msg.params?.protocolVersion ?? '2025-03-26',
+        capabilities: { tools: {} },
+        serverInfo: { name: server, version: '0.1.0' },
+      });
+    case 'ping':
+      return reply({});
+    case 'tools/list':
+      return reply({
+        tools: Object.entries(set).map(([name, t]) => ({
+          name,
+          description: t.description,
+          inputSchema: { type: 'object', properties: t.schema, required: t.required ?? [] },
+        })),
+      });
+    case 'tools/call':
+      try {
+        const text = await callIn(set, msg.params?.name, msg.params?.arguments);
+        return reply({ content: [{ type: 'text', text }] });
+      } catch (e: any) {
+        return reply({ content: [{ type: 'text', text: `Error: ${e?.message ?? e}` }], isError: true });
+      }
+    default:
+      return { jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: `Method not found: ${msg.method}` } };
+  }
+}
+
+function handler(set: Record<string, Tool>, server: string) {
+  return async (req: Request, res: Response) => {
+    if (req.method !== 'POST') return void res.status(405).set('Allow', 'POST').end();
+    const body = req.body;
+    if (Array.isArray(body)) {
+      const out = (await Promise.all(body.map((m) => rpc(m, set, server)))).filter(Boolean);
+      return void (out.length ? res.json(out) : res.status(202).end());
+    }
+    const out = await rpc(body ?? {}, set, server);
+    return void (out ? res.json(out) : res.status(202).end());
+  };
+}
+
+export const mcpHandler = handler(tools, 'chief');
+export const workerMcpHandler = handler(workerTools, 'web');

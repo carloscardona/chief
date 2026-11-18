@@ -1,0 +1,217 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ArrowUp, ChevronRight, CircleCheck, Circle, CircleDot, Square, Trash2, TriangleAlert, X } from 'lucide-react';
+import type { AgentEvent, AppState } from '../shared/types';
+import { describeTool, fmtDuration, fmtTokens, modelLabel } from '../shared/describe';
+import { api, loadEvents, useNow, useStore } from './store';
+import { MD, ProviderMark, StatusPill, toolIcon } from './bits';
+
+const EMPTY: AgentEvent[] = [];
+
+export function AgentDrawer({ app, agentId, onClose }: { app: AppState; agentId: string; onClose: () => void }) {
+  const agent = app.agents.find((a) => a.id === agentId);
+  const events = useStore((s) => s.events[agentId]) ?? EMPTY;
+  const now = useNow(agent?.status === 'running');
+  const [text, setText] = useState('');
+  const [note, setNote] = useState('');
+
+  useEffect(() => {
+    loadEvents(agentId);
+    setNote('');
+  }, [agentId]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  const results = useMemo(() => {
+    const map: Record<string, AgentEvent> = {};
+    for (const e of events) if (e.kind === 'tool_result' && e.toolId) map[e.toolId] = e;
+    return map;
+  }, [events]);
+
+  const scroller = useRef<HTMLDivElement>(null);
+  const pinned = useRef(true);
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (el && pinned.current) el.scrollTop = el.scrollHeight;
+  }, [events]);
+
+  if (!agent) return null;
+  const project = app.projects.find((p) => p.id === agent.projectId);
+  const task = app.tasks.find((t) => t.id === agent.taskId);
+  const live = agent.status === 'running' || agent.status === 'queued';
+  const elapsed = agent.startedAt ? (agent.endedAt ?? now) - agent.startedAt : 0;
+
+  const send = async () => {
+    const t = text.trim();
+    if (!t) return;
+    setText('');
+    try {
+      const r = await api('POST', `/agents/${agent.id}/message`, { text: t });
+      setNote(String(r.result ?? '').startsWith('queued') ? 'Queued — the agent will read this when its current turn ends.' : '');
+    } catch (e: any) {
+      setNote(e.message);
+      setText(t);
+    }
+  };
+
+  return (
+    <>
+      <div className="scrim" onClick={onClose} />
+      <section className="drawer" role="dialog" aria-label={agent.name}>
+        <header className="drawer-head">
+          <div className="drawer-title">
+            <ProviderMark provider={agent.provider} withName />
+            <h2>{agent.name}</h2>
+            <StatusPill status={agent.status} />
+            <span className="grow" />
+            {live ? (
+              <button className="btn danger" onClick={() => api('POST', `/agents/${agent.id}/stop`)}>
+                <Square size={11} fill="currentColor" /> Stop
+              </button>
+            ) : (
+              <button
+                className="icon-btn ghost"
+                title="Remove this agent and its transcript"
+                onClick={() => confirm(`Remove ${agent.name} and its transcript?`) && api('DELETE', `/agents/${agent.id}`)}
+              >
+                <Trash2 size={15} />
+              </button>
+            )}
+            <button className="icon-btn ghost" onClick={onClose} title="Close (Esc)">
+              <X size={17} />
+            </button>
+          </div>
+          <div className="drawer-sub">
+            {project && <span>{project.name}</span>}
+            {task && <span>{task.title}</span>}
+            {agent.startedAt && <span>{fmtDuration(elapsed)}</span>}
+            <span>{agent.toolCalls} tool calls</span>
+            {agent.tokensIn + agent.tokensOut > 0 && <span>{fmtTokens(agent.tokensIn + agent.tokensOut)} tokens</span>}
+            <span title={agent.activeModel || agent.model || ''}>{modelLabel(agent)}</span>
+          </div>
+          {agent.todos.length > 0 && (
+            <ul className="todos">
+              {agent.todos.map((t, i) => (
+                <li key={i} className={`todo-${t.status}`}>
+                  {t.status === 'completed' ? <CircleCheck size={14} /> : t.status === 'in_progress' ? <CircleDot size={14} /> : <Circle size={14} />}
+                  {t.text}
+                </li>
+              ))}
+            </ul>
+          )}
+        </header>
+
+        <div
+          className="drawer-scroll"
+          ref={scroller}
+          onScroll={(e) => {
+            const el = e.currentTarget;
+            pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+          }}
+        >
+          {events.map((e) => (
+            <Row key={e.id} ev={e} result={e.toolId ? results[e.toolId] : undefined} running={agent.status === 'running'} />
+          ))}
+          {agent.status === 'running' && (
+            <div className="row-live">
+              <span className="shimmer">{agent.activity || 'Working…'}</span>
+            </div>
+          )}
+        </div>
+
+        <div className="composer-wrap">
+          <div className="composer">
+            <textarea
+              rows={1}
+              value={text}
+              placeholder={`Message ${agent.name} directly…`}
+              onChange={(e) => setText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  send();
+                }
+              }}
+            />
+            <button className="send" disabled={!text.trim()} onClick={send} title="Send">
+              <ArrowUp size={17} />
+            </button>
+          </div>
+          <p className="composer-note">{note || 'Chief is told when this agent finishes, including turns you start here.'}</p>
+        </div>
+      </section>
+    </>
+  );
+}
+
+function Row({ ev, result, running }: { ev: AgentEvent; result?: AgentEvent; running: boolean }) {
+  const [open, setOpen] = useState(false);
+  const nested = ev.parentToolId ? ' nested' : '';
+
+  switch (ev.kind) {
+    case 'manager':
+    case 'user':
+      return (
+        <div className={`row-brief${nested}`}>
+          <label>{ev.kind === 'manager' ? 'From Chief' : 'From you'}</label>
+          <div className={open || (ev.text ?? '').length < 420 ? '' : 'clamp'}>{ev.text}</div>
+          {(ev.text ?? '').length >= 420 && (
+            <button className="link" onClick={() => setOpen(!open)}>
+              {open ? 'Show less' : 'Show full brief'}
+            </button>
+          )}
+        </div>
+      );
+    case 'text':
+      return (
+        <div className={`row-text${nested}`}>
+          <MD text={ev.text ?? ''} />
+        </div>
+      );
+    case 'thinking':
+      return <div className={`row-thinking${nested}`}>{ev.text}</div>;
+    case 'tool': {
+      const d = describeTool(ev.toolName!, ev.input);
+      const Icon = toolIcon(ev.toolName!);
+      const pending = !result && running;
+      return (
+        <div className={`row-tool${nested} ${result?.isError ? 'failed' : ''}`}>
+          <button onClick={() => setOpen(!open)}>
+            <ChevronRight size={13} className={`chev ${open ? 'open' : ''}`} />
+            <Icon size={14} />
+            <b>{d.label}</b>
+            <span>{d.detail}</span>
+            {pending && <i className="spin" />}
+            {result?.isError && <TriangleAlert size={13} className="warn" />}
+          </button>
+          {open && (
+            <div className="tool-detail">
+              <pre>{typeof ev.input === 'string' ? ev.input : JSON.stringify(ev.input, null, 2)}</pre>
+              {result && <pre className="out">{result.text || '(no output)'}</pre>}
+            </div>
+          )}
+        </div>
+      );
+    }
+    case 'error':
+      return (
+        <div className="msg-error">
+          <TriangleAlert size={15} />
+          <span>{ev.text}</span>
+        </div>
+      );
+    case 'result':
+      return (
+        <div className={`row-end ${ev.isError ? 'bad' : ''}`}>
+          <span>
+            {ev.text} · {new Date(ev.ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+          </span>
+        </div>
+      );
+    default:
+      return null;
+  }
+}

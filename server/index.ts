@@ -1,0 +1,245 @@
+import http from 'node:http';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { randomBytes } from 'node:crypto';
+import express from 'express';
+import type { AgentEvent } from '../shared/types.ts';
+import { bus, changed, flush, readEvents, state, HOME } from './store.ts';
+import { connectTools, deleteAgent, messageAgent, pm, resetPM, stopAgent, userMessage } from './agents.ts';
+import { callTool, mcpHandler, workerMcpHandler } from './tools.ts';
+import { checkHealth, killAll } from './providers.ts';
+import { fire, startScheduler, updateSchedule } from './schedules.ts';
+import { fromOwner, refreshTailnet, setServing, tailnet } from './tailnet.ts';
+import { addDevice, publicKey, pushTest, removeDevice, startPush } from './push.ts';
+
+const PORT = Number(process.env.PORT) || 4477;
+const HOST = '127.0.0.1';
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const prod = process.env.NODE_ENV === 'production';
+
+// The MCP endpoint can start agents on this machine, so it lives at an unguessable path that
+// only the PM process is told about.
+const mcpToken = randomBytes(18).toString('hex');
+const webToken = randomBytes(18).toString('hex');
+connectTools(`http://${HOST}:${PORT}/mcp/${mcpToken}`, callTool, `http://${HOST}:${PORT}/mcp/${webToken}`);
+pm();
+startScheduler();
+startPush();
+state.remote = tailnet;
+
+async function refreshHealth() {
+  state.health = await checkHealth(state.settings.localBaseUrl);
+  changed();
+}
+refreshHealth();
+setInterval(refreshHealth, 120_000).unref();
+
+async function refreshRemote() {
+  await refreshTailnet(PORT);
+  changed();
+}
+refreshRemote();
+setInterval(refreshRemote, 60_000).unref();
+
+const app = express();
+const server = http.createServer(app);
+app.use(express.json({ limit: '4mb' }));
+
+// Chief drives agents with access to your files. Refuse anything that is not this page talking
+// to its own server: other websites open in the browser must not be able to reach the API.
+// From other devices, only requests that came through `tailscale serve` from this Mac's own
+// Tailscale account are let in.
+const LOCAL_HOST = /^(127\.0\.0\.1|localhost)(:\d+)?$/;
+const PROXY_HEADERS = ['tailscale-user-login', 'x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto'];
+app.use((req, res, next) => {
+  const host = (req.headers.host ?? '').toLowerCase();
+  const proxied = PROXY_HEADERS.some((h) => req.headers[h] != null);
+  const remote = proxied && fromOwner(req.headers);
+  if (proxied ? !remote : !LOCAL_HOST.test(host)) return void res.status(403).end();
+  if (remote && req.path.startsWith('/mcp/')) return void res.status(403).end();
+  const origin = req.headers.origin;
+  if (origin) {
+    let o = '';
+    try {
+      o = new URL(origin).host.toLowerCase();
+    } catch {
+      return void res.status(403).end();
+    }
+    if (o !== host && !(remote && o === tailnet.host.toLowerCase())) return void res.status(403).end();
+  }
+  if (req.method !== 'GET' && req.path.startsWith('/api/') && !req.is('application/json')) return void res.status(415).end();
+  next();
+});
+
+app.all(`/mcp/${mcpToken}`, mcpHandler);
+app.all(`/mcp/${webToken}`, workerMcpHandler);
+
+const wrap = (fn: (req: express.Request) => unknown) => async (req: express.Request, res: express.Response) => {
+  try {
+    res.json((await fn(req)) ?? { ok: true });
+  } catch (e: any) {
+    res.status(400).json({ error: e?.message ?? String(e) });
+  }
+};
+
+app.get('/api/state', (_req, res) => void res.json(state));
+
+app.get('/api/agents/:id/events', (req, res) => void res.json(readEvents(req.params.id)));
+
+app.get('/api/stream', (req, res) => {
+  res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
+  res.flushHeaders();
+  const send = (event: string, data: unknown) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+  send('state', state);
+
+  let pending: NodeJS.Timeout | null = null;
+  const onState = () => {
+    if (pending) return;
+    pending = setTimeout(() => {
+      pending = null;
+      send('state', state);
+    }, 80);
+  };
+  const onEvent = (ev: AgentEvent) => send('event', ev);
+  const onDelta = (d: unknown) => send('delta', d);
+  const onReset = (id: string) => send('reset', { agentId: id });
+  bus.on('state', onState).on('event', onEvent).on('delta', onDelta).on('reset', onReset);
+  const beat = setInterval(() => res.write(': ping\n\n'), 25_000);
+  req.on('close', () => {
+    clearInterval(beat);
+    if (pending) clearTimeout(pending);
+    bus.off('state', onState).off('event', onEvent).off('delta', onDelta).off('reset', onReset);
+  });
+});
+
+const text = (req: express.Request) => {
+  const t = String(req.body?.text ?? '').trim();
+  if (!t) throw new Error('Empty message');
+  return t;
+};
+
+app.post('/api/chat', wrap((req) => userMessage(text(req))));
+app.post('/api/pm/stop', wrap(() => stopAgent('pm')));
+app.post('/api/pm/reset', wrap(() => resetPM()));
+app.post('/api/agents/:id/message', wrap((req) => ({ result: messageAgent(req.params.id, text(req), 'user') })));
+app.post('/api/agents/:id/stop', wrap((req) => stopAgent(req.params.id)));
+app.delete('/api/agents/:id', wrap((req) => deleteAgent(req.params.id)));
+
+app.post('/api/tasks/:id', wrap((req) => {
+  const t = state.tasks.find((t) => t.id === req.params.id);
+  if (!t) throw new Error('No such task');
+  if (['todo', 'in_progress', 'blocked', 'done'].includes(req.body?.status)) t.status = req.body.status;
+  t.updatedAt = Date.now();
+  changed();
+}));
+
+app.post('/api/projects/:id', wrap((req) => {
+  const p = state.projects.find((p) => p.id === req.params.id);
+  if (!p) throw new Error('No such project');
+  if (['active', 'paused', 'done'].includes(req.body?.status)) p.status = req.body.status;
+  p.updatedAt = Date.now();
+  changed();
+}));
+
+app.post('/api/schedules/:id', wrap((req) => {
+  const s = state.schedules.find((s) => s.id === req.params.id);
+  if (!s) throw new Error('No such schedule');
+  const b = req.body ?? {};
+  if (b.action === 'run') fire(s, Date.now(), true);
+  else if (b.action === 'pause' || b.action === 'resume') updateSchedule(s, { status: b.action === 'pause' ? 'paused' : 'active' });
+  else throw new Error('action must be run, pause or resume');
+}));
+
+app.delete('/api/schedules/:id', wrap((req) => {
+  state.schedules = state.schedules.filter((s) => s.id !== req.params.id);
+  changed();
+}));
+
+// Removes the project from Chief. Its workspace directory on disk is left alone.
+app.delete('/api/projects/:id', wrap((req) => {
+  const id = req.params.id;
+  for (const a of state.agents.filter((a) => a.projectId === id)) deleteAgent(a.id);
+  state.tasks = state.tasks.filter((t) => t.projectId !== id);
+  state.schedules = state.schedules.filter((s) => s.projectId !== id);
+  state.projects = state.projects.filter((p) => p.id !== id);
+  changed();
+}));
+
+app.post('/api/settings', wrap((req) => {
+  const b = req.body ?? {};
+  const s = state.settings;
+  const provider = (v: unknown) => (v === 'claude' || v === 'codex' || v === 'local' ? v : undefined);
+  if (!state.mock) {
+    s.pmProvider = provider(b.pmProvider) ?? s.pmProvider;
+    s.defaultWorkerProvider = provider(b.defaultWorkerProvider) ?? s.defaultWorkerProvider;
+  }
+  for (const k of ['pmModel', 'claudeWorkerModel', 'codexWorkerModel', 'localModel'] as const) if (typeof b[k] === 'string') s[k] = b[k].trim();
+  if (typeof b.localBaseUrl === 'string') {
+    const url = b.localBaseUrl.trim().replace(/\/+$/, '') || 'http://localhost:1234';
+    if (!/^https?:\/\/[^\s/]+(\/.*)?$/.test(url)) throw new Error('The local server address must start with http:// or https://');
+    if (url !== s.localBaseUrl) {
+      s.localBaseUrl = url;
+      refreshHealth();
+    }
+  }
+  if (['edits', 'auto', 'full'].includes(b.autonomy)) s.autonomy = b.autonomy;
+  if (['all', 'scheduled', 'off'].includes(b.notifications)) s.notifications = b.notifications;
+  if (['all', 'scheduled', 'off'].includes(b.phoneNotifications)) s.phoneNotifications = b.phoneNotifications;
+  if (Number.isFinite(b.maxConcurrentAgents)) s.maxConcurrentAgents = Math.max(1, Math.min(12, Math.round(b.maxConcurrentAgents)));
+  changed();
+}));
+
+app.get('/api/push/key', (_req, res) => void res.json({ publicKey: publicKey() }));
+app.post('/api/push/subscribe', wrap((req) => ({ id: addDevice(req.body?.subscription, String(req.body?.name ?? '')) })));
+app.post('/api/push/unsubscribe', wrap((req) => removeDevice(String(req.body?.endpoint ?? ''))));
+app.post('/api/push/test', wrap((req) => pushTest(req.body?.id ? String(req.body.id) : undefined)));
+app.delete('/api/push/devices/:id', wrap((req) => removeDevice(req.params.id)));
+app.post('/api/remote', wrap(async (req) => {
+  await setServing(!!req.body?.on, PORT);
+  changed();
+}));
+app.post('/api/remote/refresh', wrap(async () => {
+  await refreshRemote();
+}));
+
+app.post('/api/memory', wrap((req) => {
+  if (!Array.isArray(req.body?.memory)) throw new Error('memory must be a list');
+  state.memory = req.body.memory.map(String).filter((m: string) => m.trim());
+  changed();
+}));
+
+app.post('/api/health', async (_req, res) => {
+  await refreshHealth();
+  res.json(state.health);
+});
+
+if (prod) {
+  app.use(express.static(path.join(root, 'dist')));
+  app.get('*', (_req, res) => res.sendFile(path.join(root, 'dist', 'index.html')));
+} else {
+  const { createServer } = await import('vite');
+  // Live reload rides on Chief's own port, so it also works through the Tailscale address.
+  // Chief's own check above decides who gets in, so Vite's host check is turned off.
+  const vite = await createServer({ root, server: { middlewareMode: true, hmr: { server }, allowedHosts: true }, appType: 'spa' });
+  app.use(vite.middlewares);
+}
+
+server.listen(PORT, HOST, () => {
+  console.log(`\n  Chief is running at http://localhost:${PORT}${state.mock ? '  (mock providers)' : ''}\n  Data: ${HOME}\n`);
+});
+
+server.on('error', (e: NodeJS.ErrnoException) => {
+  if (e.code !== 'EADDRINUSE') throw e;
+  console.error(`\n  Port ${PORT} is already in use — Chief is probably already running at http://localhost:${PORT}.\n  Open that, or start a second copy on another port: PORT=4500 npm run dev\n`);
+  process.exit(1);
+});
+
+function shutdown() {
+  killAll();
+  flush();
+  server.close();
+  process.exit(0);
+}
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);
+

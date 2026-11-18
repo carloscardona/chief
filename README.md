@@ -1,0 +1,133 @@
+# Chief
+
+A personal project-manager agent. You talk to one agent — Chief — about anything you're working on.
+It breaks the work into tasks, spawns worker agents to do it, follows up when they finish, and reports
+back. You watch every agent and task live in one place instead of juggling threads.
+
+Agents run through the **Claude Code** and **OpenAI Codex** command-line tools, so usage counts
+against the subscriptions those are signed in with. There are no API keys.
+
+## Run it
+
+```bash
+npm install
+claude auth login                 # once, if `claude auth status` says you're not signed in
+npm i -g @openai/codex && codex login   # optional: enables Codex agents
+npm run dev                       # http://localhost:4477
+```
+
+`npm run demo` starts it with simulated agents (no subscription usage) on port 4487, which is handy
+for trying the interface.
+
+## Local models (LM Studio)
+
+Chief can also run agents on a model on your own computer, through LM Studio. They cost nothing
+and keep data on the machine, but are much weaker and slower than the subscription models.
+
+1. In LM Studio, load a chat model with a **context length of at least 32k**, then start the local
+   server (Developer tab → Start server, or `lms server start`). It listens on port 1234.
+2. In Chief's Settings, pick the model under **Local model** (or leave it on Auto).
+3. Ask Chief to "use the local model" for a task, or set **Agents run on, by default** to Local.
+
+Local agents run through the same Claude Code CLI, pointed at LM Studio's Anthropic-compatible API,
+so they get the same file and shell tools and live monitoring. They never use your Claude login
+and run one at a time. They can't search the web, but they can read pages at addresses they're
+given, through a `fetch_url` tool Chief serves to them (it refuses localhost and private network
+addresses). Chief itself can run locally too, but a small model makes a poor
+manager.
+
+## How it works
+
+```
+you ⇄ Chief (PM agent) ──spawn_agent──▶ worker ─┐   each worker is a headless
+          ▲                              worker ─┤   `claude -p` or `codex exec`
+          └──── "agent finished: report" ────────┘   session in the project's folder
+```
+
+- **Chief** is itself a headless Claude Code (or Codex) session. It has no shell and can't edit
+  files; it only gets read-only tools plus Chief's own tools, served to it over MCP from this
+  server: `create_project`, `create_tasks`, `update_task`, `spawn_agent`, `message_agent`,
+  `get_agent`, `stop_agent`, `remember`, and the schedule tools below.
+- **Workers** get a standalone brief and a working directory, and stream everything they do
+  (tool calls, their own plan, subagents they start) back to the UI. When one finishes, its report
+  is handed to Chief automatically, which updates the plan and decides what's next.
+- You can open any agent to read its transcript, stop it, or message it directly.
+- Each project has a workspace folder (`~/.chief/workspaces/<name>` by default, or an existing
+  directory such as a repo if you tell Chief where it is).
+
+State lives in `~/.chief` (`CHIEF_HOME` to change it): `state.json` plus one event log per agent.
+
+## Reminders, recurring work and follow-ups
+
+Just ask Chief: "remind me Thursday at 5 to call the contractor", "every Monday at 9 check flight
+prices to Lisbon", "brief me every weekday at 8". Everything scheduled shows under **Upcoming** in
+Mission control, where you can run, pause or delete it.
+
+- **Reminders** are shown in the chat and as a desktop notification. Chief isn't woken for them.
+- **Scheduled tasks** wake Chief with instructions it wrote for itself; it starts agents if there's
+  work, then reports. That report is also sent as a notification.
+- **Follow-ups**: Chief sets these on its own when a project is waiting on something ("check back
+  Thursday when the shop restocks").
+- **Deadlines**: tasks can have a due date, shown in the plan and in Upcoming.
+
+Schedules only run while Chief is running. Anything missed while it was off, or while the Mac was
+asleep, runs once as soon as it's back, marked as late. To keep Chief running in the background
+and start it when you log in:
+
+```bash
+npm run autostart          # install (scripts/autostart.sh)
+npm run autostart:status
+npm run logs               # follow ~/.chief/logs/chief.log
+npm run autostart:remove   # undo
+```
+
+Desktop notifications come from macOS's Script Editor. If none appear, allow them in System
+Settings › Notifications › Script Editor.
+
+## On your phone (Tailscale)
+
+Chief can be opened from your phone at your Mac's Tailscale address, e.g.
+`https://my-mac.tail1234.ts.net`. It is never on the public internet: `tailscale serve` only
+accepts devices on your tailnet, and Chief also checks that each request comes from the same
+Tailscale account the Mac is signed in with. Its internal agent controls are refused over that address.
+
+1. Turn on HTTPS for your tailnet (Tailscale admin console › DNS › HTTPS Certificates).
+2. In Chief: **Settings › Phone › Turn on phone access** (runs `tailscale serve --bg`; it stays on
+   across restarts).
+3. On the iPhone, with Tailscale connected, scan the QR code or open the address in Safari, then
+   **Share › Add to Home Screen**.
+4. Open Chief from the home screen: **Settings › Phone › Turn on notifications**, then **Send a test**.
+
+On a phone, Chief shows one screen at a time (Chief, Agents, Projects) with a tab bar.
+Notifications are delivered through Apple's push service, so they arrive even when Tailscale is
+off; opening Chief needs Tailscale connected (turn on *VPN On Demand* in the Tailscale app to
+make that automatic). Which notifications reach the phone is set separately from the Mac's.
+Push keys and the devices list live in `~/.chief/push.json`.
+
+## Settings worth knowing
+
+- **How much agents may do on their own** — *Careful* (file edits only), *Balanced* (Claude Code's
+  auto mode / Codex workspace sandbox; the default), *Unrestricted* (no permission checks).
+- **Agents working at once** — extra agents wait in a queue.
+- **Desktop notifications** — *Scheduled* (reminders and scheduled runs; the default), *Everything*
+  (also when Chief reports on finished agents), or *Off*.
+- Which subscription runs Chief and which runs workers by default; Chief can also pick per agent.
+
+## Layout
+
+| Path | What |
+| --- | --- |
+| `server/providers.ts` | Spawns the CLIs and turns their JSON streams into one event format |
+| `server/agents.ts` | Agent lifecycle, queueing, the PM's message loop |
+| `server/tools.ts` | The PM's tools and the MCP endpoint |
+| `server/prompts.ts` | System prompts for Chief and workers |
+| `server/schedules.ts` | Reminders, recurring jobs and follow-ups, and the timer that fires them |
+| `server/notify.ts` | Desktop notifications (and a `notify` bus event other channels can use) |
+| `scripts/autostart.sh` | Run Chief at login with launchd |
+| `server/tailnet.ts` | Tailscale address, owner check, `tailscale serve` on/off |
+| `server/push.ts` | Phone notifications (Web Push) |
+| `public/sw.js` | Service worker that shows phone notifications |
+| `src/` | The React UI |
+
+The server listens on 127.0.0.1 only and rejects requests from other origins. `CHIEF_DEBUG=1` logs
+the exact CLI invocations and raw agent output.

@@ -1,0 +1,27 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "chief",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "dev"
+      ],
+      "port": 4477
+    },
+    {
+      "name": "chief-demo",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "CHIEF_MOCK=1",
+        "PORT=4487",
+        "CHIEF_HOME=.chief-demo",
+        "npx",
+        "tsx",
+        "server/index.ts"
+      ],
+      "port": 4487
+    }
+  ]
+}

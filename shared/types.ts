@@ -1,0 +1,184 @@
+export type Provider = 'claude' | 'codex' | 'local' | 'mock';
+export type RealProvider = 'claude' | 'codex' | 'local';
+
+export type AgentStatus = 'queued' | 'running' | 'done' | 'failed' | 'stopped';
+export type TaskStatus = 'todo' | 'in_progress' | 'blocked' | 'done';
+export type ProjectStatus = 'active' | 'paused' | 'done';
+
+export interface Project {
+  id: string;
+  name: string;
+  description: string;
+  status: ProjectStatus;
+  path: string;
+  notes: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface Task {
+  id: string;
+  projectId: string;
+  title: string;
+  description: string;
+  status: TaskStatus;
+  notes: string;
+  /** Deadline as a local date, YYYY-MM-DD. */
+  due?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface Repeat {
+  unit: 'hour' | 'day' | 'week' | 'month';
+  every: number;
+  /** Weekly only: which days, 0 = Sunday. Empty means the weekday of the first run. */
+  weekdays?: number[];
+}
+
+export interface Schedule {
+  id: string;
+  projectId?: string;
+  title: string;
+  /** reminder: shown to the user as is. task: instructions Chief carries out when it fires. */
+  kind: 'reminder' | 'task';
+  text: string;
+  /** First run; recurring schedules keep its time of day (and day of month). */
+  startAt: number;
+  /** Next time it fires; 0 once a one-off has run. */
+  nextRun: number;
+  repeat?: Repeat;
+  status: 'active' | 'paused' | 'done';
+  lastRun?: number;
+  runs: number;
+  /** Who set it up: Chief on the user's request, or Chief for its own follow-up. */
+  origin: 'user' | 'followup';
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface Todo {
+  text: string;
+  status: 'pending' | 'in_progress' | 'completed';
+}
+
+export interface Agent {
+  id: string;
+  role: 'pm' | 'worker';
+  name: string;
+  projectId?: string;
+  taskId?: string;
+  provider: Provider;
+  /** Model requested for this agent; empty means the provider's default. */
+  model?: string;
+  /** Model the provider reported it actually ran on, most recent turn. */
+  activeModel?: string;
+  status: AgentStatus;
+  sessionId?: string;
+  /** True once the provider has a conversation we can resume. */
+  sessionLive?: boolean;
+  cwd: string;
+  prompt: string;
+  /** One-line description of what the agent is doing right now. */
+  activity: string;
+  result: string;
+  error: string;
+  todos: Todo[];
+  /** Live subagents the worker itself has spawned. */
+  subagents: { id: string; label: string; done: boolean }[];
+  costUsd: number;
+  tokensIn: number;
+  tokensOut: number;
+  turns: number;
+  toolCalls: number;
+  createdAt: number;
+  updatedAt: number;
+  startedAt?: number;
+  endedAt?: number;
+}
+
+export type EventKind =
+  | 'user' // message from the human
+  | 'manager' // message from the PM to a worker
+  | 'notice' // system note (agent finished, etc.)
+  | 'text'
+  | 'thinking'
+  | 'tool'
+  | 'tool_result'
+  | 'result'
+  | 'error'
+  | 'reminder'; // a reminder the user scheduled, shown in Chief's chat
+
+export interface AgentEvent {
+  id: string;
+  agentId: string;
+  ts: number;
+  kind: EventKind;
+  text?: string;
+  toolId?: string;
+  toolName?: string;
+  input?: unknown;
+  isError?: boolean;
+  /** Set when the event came from a subagent of this agent. */
+  parentToolId?: string;
+}
+
+export interface Settings {
+  pmProvider: Provider;
+  pmModel: string;
+  defaultWorkerProvider: Provider;
+  claudeWorkerModel: string;
+  codexWorkerModel: string;
+  maxConcurrentAgents: number;
+  /** Where LM Studio (or another Anthropic-compatible local server) listens. */
+  localBaseUrl: string;
+  /** Local model id; empty means the first loaded model. */
+  localModel: string;
+  /** How much workers may do without anyone approving it.
+   *  edits: edit files in their workspace; anything else that needs approval is denied.
+   *  auto:  Claude Code's auto mode decides per action (Codex: sandboxed to the workspace).
+   *  full:  every permission check and sandbox is off. */
+  autonomy: 'edits' | 'auto' | 'full';
+  /** Desktop notifications. scheduled: reminders and what Chief says after a scheduled run.
+   *  all: also whenever Chief reports on finished agents. */
+  notifications: 'all' | 'scheduled' | 'off';
+  /** Same choices, for phones that signed up for notifications. */
+  phoneNotifications: 'all' | 'scheduled' | 'off';
+}
+
+export interface ProviderHealth {
+  installed: boolean;
+  loggedIn: boolean;
+  version: string;
+  detail: string;
+  /** Local provider only: chat models the server offers, loaded ones first. */
+  models?: string[];
+}
+
+/** Chief on this Mac's Tailscale address, for the phone. */
+export interface RemoteInfo {
+  installed: boolean;
+  running: boolean;
+  /** e.g. my-mac.tail1234.ts.net */
+  host: string;
+  /** HTTPS certificates are enabled for the tailnet. */
+  https: boolean;
+  /** `tailscale serve` is pointing that address at Chief. */
+  serving: boolean;
+  url: string;
+  detail: string;
+}
+
+export interface AppState {
+  projects: Project[];
+  tasks: Task[];
+  agents: Agent[];
+  schedules: Schedule[];
+  settings: Settings;
+  memory: string[];
+  health: Record<RealProvider, ProviderHealth>;
+  remote: RemoteInfo;
+  /** Devices signed up for phone notifications. */
+  pushDevices: { id: string; name: string; createdAt: number }[];
+  mock: boolean;
+}

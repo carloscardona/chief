@@ -1,0 +1,124 @@
+import { memo } from 'react';
+import Markdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import {
+  Ban,
+  Bot,
+  Brain,
+  CalendarClock,
+  CheckCircle2,
+  CircleDashed,
+  CircleDot,
+  FilePen,
+  FileText,
+  FolderPlus,
+  Globe,
+  ListChecks,
+  MessageSquare,
+  Search,
+  Split,
+  Terminal,
+  Wrench,
+  XCircle,
+  type LucideIcon,
+} from 'lucide-react';
+import type { AgentStatus, Provider, TaskStatus } from '../shared/types';
+
+export const MD = memo(function MD({ text }: { text: string }) {
+  return (
+    <div className="md">
+      <Markdown
+        remarkPlugins={[remarkGfm]}
+        components={{ a: (p) => <a {...p} target="_blank" rel="noreferrer" /> }}
+      >
+        {text}
+      </Markdown>
+    </div>
+  );
+});
+
+export const providerName: Record<Provider, string> = { claude: 'Claude', codex: 'Codex', local: 'Local', mock: 'Demo' };
+
+export function ProviderMark({ provider, withName = false }: { provider: Provider; withName?: boolean }) {
+  return (
+    <span className={`provider provider-${provider}`} title={providerName[provider]}>
+      <i />
+      {withName && providerName[provider]}
+    </span>
+  );
+}
+
+const statusLabel: Record<AgentStatus, string> = {
+  queued: 'Queued',
+  running: 'Working',
+  done: 'Done',
+  failed: 'Failed',
+  stopped: 'Stopped',
+};
+
+export function StatusPill({ status }: { status: AgentStatus }) {
+  return (
+    <span className={`pill pill-${status}`}>
+      <i />
+      {statusLabel[status]}
+    </span>
+  );
+}
+
+export function TaskIcon({ status }: { status: TaskStatus }) {
+  if (status === 'done') return <CheckCircle2 size={16} className="t-done" />;
+  if (status === 'in_progress') return <CircleDot size={16} className="t-progress" />;
+  if (status === 'blocked') return <Ban size={16} className="t-blocked" />;
+  return <CircleDashed size={16} className="t-todo" />;
+}
+
+export function toolIcon(name: string): LucideIcon {
+  if (name.startsWith('mcp__chief__')) {
+    const t = name.slice(12);
+    if (t === 'spawn_agent') return Bot;
+    if (t === 'message_agent') return MessageSquare;
+    if (t === 'stop_agent') return XCircle;
+    if (t === 'create_project' || t === 'update_project') return FolderPlus;
+    if (t === 'remember') return Brain;
+    if (t.includes('schedule')) return CalendarClock;
+    return ListChecks;
+  }
+  if (name === 'mcp__web__fetch_url') return Globe;
+  switch (name) {
+    case 'Bash':
+    case 'shell':
+      return Terminal;
+    case 'Read':
+      return FileText;
+    case 'Write':
+    case 'Edit':
+    case 'MultiEdit':
+    case 'file_change':
+      return FilePen;
+    case 'Glob':
+    case 'Grep':
+      return Search;
+    case 'WebSearch':
+    case 'WebFetch':
+    case 'web_search':
+      return Globe;
+    case 'Agent':
+    case 'Task':
+      return Split;
+    case 'TodoWrite':
+    case 'TaskCreate':
+    case 'TaskUpdate':
+      return ListChecks;
+    default:
+      return Wrench;
+  }
+}
+
+export function Logo({ size = 26 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden>
+      <rect width="32" height="32" rx="9" fill="var(--accent)" />
+      <path d="M16 7l2.2 6.8L25 16l-6.8 2.2L16 25l-2.2-6.8L7 16l6.8-2.2z" fill="var(--accent-ink)" />
+    </svg>
+  );
+}

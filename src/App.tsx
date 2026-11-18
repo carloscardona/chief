@@ -1,0 +1,145 @@
+import { useEffect, useState } from 'react';
+import { Bot, FolderKanban, LayoutGrid, MessageCircle, Settings as Cog, Trash2 } from 'lucide-react';
+import type { AppState } from '../shared/types';
+import { api, connect, useStore } from './store';
+import { Logo, providerName } from './bits';
+import { Chat } from './Chat';
+import { Mission } from './Mission';
+import { AgentDrawer } from './AgentDrawer';
+import { SettingsModal } from './Settings';
+
+export function App() {
+  const app = useStore((s) => s.app);
+  const connected = useStore((s) => s.connected);
+  const [projectId, setProjectId] = useState<string | null>(null);
+  const [agentId, setAgentId] = useState<string | null>(null);
+  const [settings, setSettings] = useState(false);
+  /** Phone layout: which of the three panes is on screen. */
+  const [tab, setTab] = useState<'chat' | 'mission' | 'projects'>('chat');
+
+  useEffect(connect, []);
+  useEffect(() => {
+    if (app && projectId && !app.projects.some((p) => p.id === projectId)) setProjectId(null);
+    if (app && agentId && !app.agents.some((a) => a.id === agentId)) setAgentId(null);
+  }, [app, projectId, agentId]);
+
+  if (!app) return <div className="boot">Connecting to Chief…</div>;
+
+  const running = app.agents.filter((a) => a.role === 'worker' && a.status === 'running').length;
+  const pickProject = (id: string | null) => {
+    setProjectId(id);
+    setTab('mission');
+  };
+
+  return (
+    <div className={`shell tab-${tab}`}>
+      <Sidebar app={app} projectId={projectId} onProject={pickProject} onSettings={() => setSettings(true)} />
+      <Chat app={app} onOpenAgent={setAgentId} onSettings={() => setSettings(true)} />
+      <Mission app={app} projectId={projectId} onProject={setProjectId} onOpenAgent={setAgentId} activeAgent={agentId} />
+      {agentId && <AgentDrawer app={app} agentId={agentId} onClose={() => setAgentId(null)} />}
+      {settings && <SettingsModal app={app} onClose={() => setSettings(false)} />}
+      <nav className="tabbar">
+        <button className={tab === 'chat' ? 'on' : ''} onClick={() => setTab('chat')}>
+          <MessageCircle size={20} />
+          <span>Chief</span>
+        </button>
+        <button className={tab === 'mission' ? 'on' : ''} onClick={() => setTab('mission')}>
+          <Bot size={20} />
+          <span>Agents</span>
+          {running > 0 && <i className="tab-badge">{running}</i>}
+        </button>
+        <button className={tab === 'projects' ? 'on' : ''} onClick={() => setTab('projects')}>
+          <FolderKanban size={20} />
+          <span>Projects</span>
+        </button>
+        <button className={settings ? 'on' : ''} onClick={() => setSettings(true)}>
+          <Cog size={20} />
+          <span>Settings</span>
+        </button>
+      </nav>
+      {!connected && <div className="offline">Reconnecting…</div>}
+    </div>
+  );
+}
+
+function Sidebar({
+  app,
+  projectId,
+  onProject,
+  onSettings,
+}: {
+  app: AppState;
+  projectId: string | null;
+  onProject: (id: string | null) => void;
+  onSettings: () => void;
+}) {
+  const workers = app.agents.filter((a) => a.role === 'worker');
+  const running = workers.filter((a) => a.status === 'running').length;
+
+  return (
+    <aside className="sidebar">
+      <div className="brand">
+        <Logo />
+        <div>
+          <b>Chief</b>
+          <span>{app.mock ? 'Demo mode' : 'Project manager'}</span>
+        </div>
+      </div>
+
+      <nav>
+        <button className={`nav-item ${projectId === null ? 'on' : ''}`} onClick={() => onProject(null)}>
+          <LayoutGrid size={15} />
+          <span className="grow">Everything</span>
+          {running > 0 && <span className="live-count">{running}</span>}
+        </button>
+
+        <div className="nav-label">Projects</div>
+        {app.projects.length === 0 && <p className="nav-empty">Tell Chief what you’re working on and projects will appear here.</p>}
+        {app.projects.map((p) => {
+          const tasks = app.tasks.filter((t) => t.projectId === p.id);
+          const done = tasks.filter((t) => t.status === 'done').length;
+          const live = workers.filter((a) => a.projectId === p.id && a.status === 'running').length;
+          return (
+            <div key={p.id} className={`nav-item project ${projectId === p.id ? 'on' : ''}`}>
+              <button className="project-main" onClick={() => onProject(p.id)}>
+                <i className={`dot dot-${live ? 'running' : p.status}`} />
+                <span className="grow name">{p.name}</span>
+                {live > 0 ? <span className="live-count">{live}</span> : tasks.length > 0 && <span className="count">{done}/{tasks.length}</span>}
+              </button>
+              <button
+                className="icon-btn ghost project-del"
+                title="Remove project from Chief (files on disk are kept)"
+                onClick={() => {
+                  if (confirm(`Remove “${p.name}” from Chief? Its agents and tasks are removed; the workspace folder stays on disk.`))
+                    api('DELETE', `/projects/${p.id}`);
+                }}
+              >
+                <Trash2 size={13} />
+              </button>
+            </div>
+          );
+        })}
+      </nav>
+
+      <div className="sidebar-foot">
+        {(['claude', 'codex', 'local'] as const).map((k) => {
+          const h = app.health[k];
+          const ok = h.installed && h.loggedIn;
+          return (
+            <button key={k} className="health" onClick={onSettings} title={h.detail.replace(/`/g, '')}>
+              <i className={`dot ${ok ? 'dot-ok' : 'dot-off'}`} />
+              <span className="grow">{k === 'local' ? 'Local models' : providerName[k]}</span>
+              <span className="muted">
+                {ok ? 'Ready' : h.detail === 'checking…' ? '…' : k === 'local' ? (h.installed ? 'No models' : 'Off') : h.installed ? 'Sign in' : 'Not installed'}
+              </span>
+            </button>
+          );
+        })}
+        <button className="nav-item" onClick={onSettings}>
+          <Cog size={15} />
+          <span className="grow">Settings</span>
+        </button>
+      </div>
+    </aside>
+  );
+}

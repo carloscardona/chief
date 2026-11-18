@@ -1,0 +1,260 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ArrowUp, Bell, ChevronRight, RotateCcw, Square, TriangleAlert } from 'lucide-react';
+import type { AgentEvent, AppState } from '../shared/types';
+import { describeTool, modelLabel } from '../shared/describe';
+import { api, useStore } from './store';
+import { Logo, MD, providerName, toolIcon } from './bits';
+
+const EMPTY: AgentEvent[] = [];
+
+type Block =
+  | { type: 'user'; ev: AgentEvent }
+  | { type: 'text'; ev: AgentEvent }
+  | { type: 'error'; ev: AgentEvent }
+  | { type: 'notice'; ev: AgentEvent }
+  | { type: 'reminder'; ev: AgentEvent }
+  | { type: 'actions'; key: string; tools: AgentEvent[] };
+
+function toBlocks(events: AgentEvent[]): Block[] {
+  const blocks: Block[] = [];
+  for (const ev of events) {
+    if (ev.parentToolId) continue;
+    if (ev.kind === 'tool') {
+      const last = blocks[blocks.length - 1];
+      if (last?.type === 'actions') last.tools.push(ev);
+      else blocks.push({ type: 'actions', key: ev.id, tools: [ev] });
+    } else if (ev.kind === 'user' || ev.kind === 'text' || ev.kind === 'error' || ev.kind === 'notice' || ev.kind === 'reminder') {
+      blocks.push({ type: ev.kind, ev });
+    }
+  }
+  return blocks;
+}
+
+const SUGGESTIONS = [
+  'Plan a 5-day trip to Lisbon in May for two, mid-range budget',
+  'Build a landing page for my side project and get it ready to deploy',
+  'Research the best standing desks under $600 and recommend one',
+];
+
+export function Chat({ app, onOpenAgent, onSettings }: { app: AppState; onOpenAgent: (id: string) => void; onSettings: () => void }) {
+  const events = useStore((s) => s.events.pm) ?? EMPTY;
+  const streaming = useStore((s) => s.streaming.pm) ?? '';
+  const pm = app.agents.find((a) => a.id === 'pm')!;
+  const busy = pm.status === 'running';
+  const blocks = useMemo(() => toBlocks(events), [events]);
+
+  // spawn_agent tool call -> the agent it created, so the chip can open it.
+  const spawned = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const e of events)
+      if (e.kind === 'tool_result' && e.toolId && e.text?.includes('agent_id')) {
+        try {
+          map[e.toolId] = JSON.parse(e.text).agent_id;
+        } catch {
+          /* not a spawn result */
+        }
+      }
+    return map;
+  }, [events]);
+
+  const scroller = useRef<HTMLDivElement>(null);
+  const pinned = useRef(true);
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (el && pinned.current) el.scrollTop = el.scrollHeight;
+  }, [blocks, streaming, busy]);
+
+  const provider = app.settings.pmProvider === 'mock' ? null : app.health[app.settings.pmProvider];
+  const unavailable = provider && provider.detail !== 'checking…' && !(provider.installed && provider.loggedIn);
+  const working = app.agents.filter((a) => a.role === 'worker' && a.status === 'running').length;
+
+  return (
+    <main className="chat">
+      <header className="chat-head">
+        <div>
+          <h1>Chief</h1>
+          <p>
+            {busy ? 'Thinking…' : working ? `${working} agent${working > 1 ? 's' : ''} working` : 'Ready when you are'}
+            {pm.activeModel && <span className="chat-model"> · {modelLabel(pm)}</span>}
+          </p>
+        </div>
+        {events.length > 0 && (
+          <button
+            className="btn ghost"
+            title="Start a fresh conversation. Projects, tasks and memory are kept."
+            onClick={() => confirm('Start a new conversation with Chief? Projects, tasks and memory are kept.') && api('POST', '/pm/reset')}
+          >
+            <RotateCcw size={14} /> New conversation
+          </button>
+        )}
+      </header>
+
+      <div
+        className="chat-scroll"
+        ref={scroller}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+        }}
+      >
+        <div className="chat-col">
+          {unavailable && (
+            <button className="banner" onClick={onSettings}>
+              <TriangleAlert size={16} />
+              <span>
+                <b>{providerName[app.settings.pmProvider]} isn’t ready.</b> {provider!.detail.replace(/`/g, '')}. Chief can’t respond until it is.
+              </span>
+              <ChevronRight size={16} />
+            </button>
+          )}
+
+          {blocks.length === 0 && !busy ? (
+            <div className="hello">
+              <Logo size={44} />
+              <h2>What are we working on?</h2>
+              <p>Tell me about anything on your plate. I’ll break it down, put agents on it, and keep you posted — you only ever talk to me.</p>
+              <div className="suggestions">
+                {SUGGESTIONS.map((s) => (
+                  <button key={s} onClick={() => api('POST', '/chat', { text: s })}>
+                    {s}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            blocks.map((b) => {
+              switch (b.type) {
+                case 'user':
+                  return (
+                    <div key={b.ev.id} className="msg-user">
+                      <div>{b.ev.text}</div>
+                    </div>
+                  );
+                case 'text':
+                  return (
+                    <div key={b.ev.id} className="msg-pm">
+                      <MD text={b.ev.text ?? ''} />
+                    </div>
+                  );
+                case 'error':
+                  return (
+                    <div key={b.ev.id} className="msg-error">
+                      <TriangleAlert size={15} />
+                      <span>{b.ev.text}</span>
+                    </div>
+                  );
+                case 'notice':
+                  return (
+                    <div key={b.ev.id} className="msg-notice">
+                      <span>{b.ev.text}</span>
+                    </div>
+                  );
+                case 'reminder':
+                  return (
+                    <div key={b.ev.id} className="msg-reminder">
+                      <Bell size={15} />
+                      <div>
+                        <label>Reminder · {new Date(b.ev.ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</label>
+                        <MD text={b.ev.text ?? ''} />
+                      </div>
+                    </div>
+                  );
+                case 'actions':
+                  return (
+                    <div key={b.key} className="actions">
+                      {b.tools.map((t) => {
+                        const d = describeTool(t.toolName!, t.input);
+                        const Icon = toolIcon(t.toolName!);
+                        const target = spawned[t.toolId!] ?? (t.input as any)?.agent_id;
+                        const exists = target && app.agents.some((a) => a.id === target);
+                        return (
+                          <button key={t.id} className="action" disabled={!exists} onClick={() => exists && onOpenAgent(target)}>
+                            <Icon size={14} />
+                            <b>{d.label}</b>
+                            <span>{d.detail}</span>
+                            {exists && <ChevronRight size={14} className="go" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  );
+              }
+            })
+          )}
+
+          {streaming && (
+            <div className="msg-pm streaming">
+              <MD text={streaming} />
+            </div>
+          )}
+          {busy && !streaming && (
+            <div className="typing">
+              <i />
+              <i />
+              <i />
+            </div>
+          )}
+        </div>
+      </div>
+
+      <Composer busy={busy} />
+    </main>
+  );
+}
+
+function Composer({ busy }: { busy: boolean }) {
+  const [text, setText] = useState('');
+  const [error, setError] = useState('');
+  const ref = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = Math.min(el.scrollHeight, 220) + 'px';
+  }, [text]);
+
+  const send = async () => {
+    const t = text.trim();
+    if (!t) return;
+    setText('');
+    setError('');
+    try {
+      await api('POST', '/chat', { text: t });
+    } catch (e: any) {
+      setError(e.message);
+      setText(t);
+    }
+  };
+
+  return (
+    <div className="composer-wrap">
+      <div className="composer">
+        <textarea
+          ref={ref}
+          rows={1}
+          autoFocus
+          value={text}
+          placeholder="Tell Chief about a project, ask for a status, or change the plan…"
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              send();
+            }
+          }}
+        />
+        {busy && !text.trim() ? (
+          <button className="send stop" title="Stop Chief’s current turn" onClick={() => api('POST', '/pm/stop')}>
+            <Square size={13} fill="currentColor" />
+          </button>
+        ) : (
+          <button className="send" disabled={!text.trim()} title="Send" onClick={send}>
+            <ArrowUp size={17} />
+          </button>
+        )}
+      </div>
+      {error ? <p className="composer-note err">{error}</p> : <p className="composer-note">Enter to send · Shift+Enter for a new line{busy ? ' · messages sent now are read when Chief finishes this turn' : ''}</p>}
+    </div>
+  );
+}

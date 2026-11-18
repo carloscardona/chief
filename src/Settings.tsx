@@ -1,0 +1,215 @@
+import { useEffect, useState } from 'react';
+import { RefreshCw, Trash2, X } from 'lucide-react';
+import type { AppState, Settings } from '../shared/types';
+import { api } from './store';
+import { PhoneSettings } from './PhoneSettings';
+
+const PROVIDERS: [string, string][] = [
+  ['claude', 'Claude'],
+  ['codex', 'Codex'],
+  ['local', 'Local'],
+];
+
+const NOTIFY: { id: Settings['notifications']; title: string; body: string }[] = [
+  { id: 'scheduled', title: 'Scheduled', body: 'Reminders, and what Chief reports after a scheduled run or follow-up.' },
+  { id: 'all', title: 'Everything', body: 'Also whenever Chief reports on agents that finished.' },
+  { id: 'off', title: 'Off', body: 'Only in this window.' },
+];
+
+const AUTONOMY: { id: Settings['autonomy']; title: string; body: string }[] = [
+  { id: 'edits', title: 'Careful', body: 'Agents can read and edit files in their workspace. Shell commands and anything else that needs approval is refused.' },
+  { id: 'auto', title: 'Balanced', body: 'Claude agents use Claude Code’s auto mode, which judges each action; Codex agents are sandboxed to their workspace.' },
+  { id: 'full', title: 'Unrestricted', body: 'All permission checks and sandboxes are off. Agents can run anything your user account can.' },
+];
+
+export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => void }) {
+  const s = app.settings;
+  const [checking, setChecking] = useState(false);
+  const save = (patch: Partial<Settings>) => api('POST', '/settings', patch);
+  // Opened on the phone (through the Tailscale address): what matters there comes first.
+  const onPhone = !!app.remote.host && location.hostname === app.remote.host;
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  const recheck = async () => {
+    setChecking(true);
+    try {
+      await api('POST', '/health');
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  return (
+    <>
+      <div className="scrim strong" onClick={onClose} />
+      <section className="modal" role="dialog" aria-label="Settings">
+        <header>
+          <h2>Settings</h2>
+          <button className="icon-btn ghost" onClick={onClose}>
+            <X size={17} />
+          </button>
+        </header>
+
+        <div className="modal-body">
+          {onPhone && <PhoneSettings app={app} />}
+          <h3>
+            Subscriptions
+            <button className="btn ghost small" onClick={recheck} disabled={checking}>
+              <RefreshCw size={12} className={checking ? 'rot' : ''} /> Check again
+            </button>
+          </h3>
+          <p className="hint">
+            Chief runs agents through the Claude Code and Codex command-line tools, so usage counts against the subscription each one is signed in with. No API keys. Local models run on this computer through LM Studio and cost nothing.
+          </p>
+          <div className="providers">
+            {(['claude', 'codex', 'local'] as const).map((k) => {
+              const h = app.health[k];
+              const ok = h.installed && h.loggedIn;
+              return (
+                <div key={k} className="provider-row">
+                  <i className={`dot ${ok ? 'dot-ok' : 'dot-off'}`} />
+                  <div className="grow">
+                    <b>{k === 'claude' ? 'Claude (Claude Code)' : k === 'codex' ? 'OpenAI (Codex)' : 'Local models (LM Studio)'}</b>
+                    <span>{h.version || '—'}</span>
+                  </div>
+                  <Detail text={h.detail} ok={ok} />
+                </div>
+              );
+            })}
+          </div>
+
+          {!app.mock && (
+            <div className="grid2">
+              <Field label="Chief runs on">
+                <Seg value={s.pmProvider} onChange={(v) => save({ pmProvider: v as any })} options={PROVIDERS} />
+              </Field>
+              <Field label="Agents run on, by default">
+                <Seg value={s.defaultWorkerProvider} onChange={(v) => save({ defaultWorkerProvider: v as any })} options={PROVIDERS} />
+              </Field>
+              <Field label="Chief’s model">
+                <Text value={s.pmModel} placeholder="CLI default" onSave={(v) => save({ pmModel: v })} />
+              </Field>
+              <Field label="Claude agent model">
+                <Text value={s.claudeWorkerModel} placeholder="CLI default (e.g. sonnet, opus)" onSave={(v) => save({ claudeWorkerModel: v })} />
+              </Field>
+              <Field label="Codex agent model">
+                <Text value={s.codexWorkerModel} placeholder="CLI default" onSave={(v) => save({ codexWorkerModel: v })} />
+              </Field>
+              <Field label="Local model">
+                <select value={s.localModel} onChange={(e) => save({ localModel: e.target.value })}>
+                  <option value="">{app.health.local.models?.length ? `Auto (${app.health.local.models[0]})` : 'No models found'}</option>
+                  {(app.health.local.models ?? []).map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
+                  {s.localModel && !app.health.local.models?.includes(s.localModel) && <option value={s.localModel}>{s.localModel} (not found)</option>}
+                </select>
+              </Field>
+              <Field label="LM Studio server">
+                <Text value={s.localBaseUrl} placeholder="http://localhost:1234" onSave={(v) => save({ localBaseUrl: v })} />
+              </Field>
+              <Field label="Agents working at once">
+                <Seg value={String(s.maxConcurrentAgents)} onChange={(v) => save({ maxConcurrentAgents: Number(v) })} options={[['2', '2'], ['4', '4'], ['6', '6'], ['8', '8']]} />
+              </Field>
+            </div>
+          )}
+
+          {!app.mock && (
+            <p className="hint local-hint">
+              Load the model in LM Studio with a context length of at least 32k (Chief’s instructions and tools alone take about 4k), and keep it loaded. Only one local agent runs at a time; others wait in the queue. Local agents have no web access.
+            </p>
+          )}
+
+          <h3>How much agents may do on their own</h3>
+          <div className="choices">
+            {AUTONOMY.map((a) => (
+              <button key={a.id} className={`choice ${s.autonomy === a.id ? 'on' : ''} ${a.id === 'full' ? 'risky' : ''}`} onClick={() => save({ autonomy: a.id })}>
+                <b>{a.title}</b>
+                <span>{a.body}</span>
+              </button>
+            ))}
+          </div>
+
+          {!onPhone && <PhoneSettings app={app} />}
+
+          <h3>Desktop notifications</h3>
+          <div className="choices">
+            {NOTIFY.map((n) => (
+              <button key={n.id} className={`choice ${s.notifications === n.id ? 'on' : ''}`} onClick={() => save({ notifications: n.id })}>
+                <b>{n.title}</b>
+                <span>{n.body}</span>
+              </button>
+            ))}
+          </div>
+
+          <h3>What Chief remembers about you</h3>
+          {app.memory.length === 0 ? (
+            <p className="hint">Nothing yet. Chief saves durable facts and preferences here as it learns them; you can also just tell it to remember something.</p>
+          ) : (
+            <ul className="memory">
+              {app.memory.map((m, i) => (
+                <li key={i}>
+                  <span>{m}</span>
+                  <button className="icon-btn ghost" title="Forget" onClick={() => api('POST', '/memory', { memory: app.memory.filter((_, j) => j !== i) })}>
+                    <Trash2 size={13} />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </section>
+    </>
+  );
+}
+
+function Detail({ text, ok }: { text: string; ok: boolean }) {
+  const parts = text.split('`');
+  return (
+    <span className={`provider-detail ${ok ? 'ok' : ''}`}>
+      {parts.map((p, i) => (i % 2 ? <code key={i}>{p}</code> : p))}
+    </span>
+  );
+}
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <label className="field">
+      <span>{label}</span>
+      {children}
+    </label>
+  );
+}
+
+function Seg({ value, onChange, options }: { value: string; onChange: (v: string) => void; options: [string, string][] }) {
+  return (
+    <div className="seg">
+      {options.map(([v, label]) => (
+        <button key={v} className={v === value ? 'on' : ''} onClick={() => onChange(v)}>
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function Text({ value, placeholder, onSave }: { value: string; placeholder: string; onSave: (v: string) => void }) {
+  const [v, setV] = useState(value);
+  useEffect(() => setV(value), [value]);
+  return (
+    <input
+      value={v}
+      placeholder={placeholder}
+      spellCheck={false}
+      onChange={(e) => setV(e.target.value)}
+      onBlur={() => v !== value && onSave(v)}
+      onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+    />
+  );
+}

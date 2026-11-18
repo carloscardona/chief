@@ -1,0 +1,421 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import type { Agent, Provider } from '../shared/types.ts';
+import { describeTool } from '../shared/describe.ts';
+import { HOME, WORKSPACES, addEvent, bus, changed, deleteEvents, getAgent, readEvents, state, uid } from './store.ts';
+import { runTurn, type Norm, type TurnHandle } from './providers.ts';
+import { PM_SYSTEM, pmPrompt, workerSystem } from './prompts.ts';
+import { notify } from './notify.ts';
+
+const handles = new Map<string, TurnHandle>();
+/** Follow-ups that arrived while a worker was mid-turn. */
+const inbox = new Map<string, string[]>();
+const pmInbox: { kind: 'user' | 'update' | 'scheduled'; text: string }[] = [];
+/** Why the PM's current turn started: decides whether its reply is worth a notification. */
+let pmTrigger: 'user' | 'update' | 'scheduled' = 'user';
+let pmTimer: NodeJS.Timeout | null = null;
+
+let mcpUrl = '';
+let webMcpUrl = '';
+let callTool: (name: string, args: any) => Promise<string> = async () => '{}';
+/** Wired up by the server once the tool layer exists (it depends on this module). */
+export function connectTools(url: string, fn: typeof callTool, webUrl = '') {
+  mcpUrl = url;
+  webMcpUrl = webUrl;
+  callTool = fn;
+}
+
+function blankAgent(partial: Pick<Agent, 'id' | 'role' | 'name' | 'provider' | 'cwd' | 'prompt'> & Partial<Agent>): Agent {
+  const now = Date.now();
+  return {
+    status: 'done',
+    activity: '',
+    result: '',
+    error: '',
+    todos: [],
+    subagents: [],
+    costUsd: 0,
+    tokensIn: 0,
+    tokensOut: 0,
+    turns: 0,
+    toolCalls: 0,
+    createdAt: now,
+    updatedAt: now,
+    ...partial,
+  };
+}
+
+export function pm(): Agent {
+  let a = getAgent('pm');
+  if (!a) {
+    a = blankAgent({ id: 'pm', role: 'pm', name: 'Chief', provider: state.settings.pmProvider, cwd: HOME, prompt: '' });
+    state.agents.unshift(a);
+    changed();
+  }
+  return a;
+}
+
+const runningWorkers = () => state.agents.filter((a) => a.role === 'worker' && a.status === 'running').length;
+/** One local model on one machine: running several agents on it at once mostly makes each slower. */
+const localBusy = () => state.agents.some((a) => a.role === 'worker' && a.provider === 'local' && a.status === 'running');
+const canStart = (a: Agent) => runningWorkers() < state.settings.maxConcurrentAgents && !(a.provider === 'local' && localBusy());
+/** Local agents run through the Claude Code CLI, so they share its session handling. */
+const viaClaude = (a: Agent) => a.provider === 'claude' || a.provider === 'local';
+
+export function localModel() {
+  return state.settings.localModel || state.health.local.models?.[0] || '';
+}
+
+/** The model a worker with no model of its own uses: read from Settings each turn, so changing
+ *  the setting also fixes agents that already exist. */
+function workerDefaultModel(provider: Provider) {
+  const s = state.settings;
+  return provider === 'claude' ? s.claudeWorkerModel : provider === 'codex' ? s.codexWorkerModel : provider === 'local' ? localModel() : '';
+}
+
+function schedule() {
+  for (const a of state.agents) {
+    if (runningWorkers() >= state.settings.maxConcurrentAgents) break;
+    if (a.role === 'worker' && a.status === 'queued' && canStart(a)) {
+      startTurn(a, (inbox.get(a.id)?.splice(0) ?? []).join('\n\n'));
+    }
+  }
+}
+
+export function createWorker(opts: {
+  projectId?: string;
+  taskId?: string;
+  name: string;
+  prompt: string;
+  provider?: Provider;
+  model?: string;
+}): Agent {
+  const project = state.projects.find((p) => p.id === opts.projectId);
+  const provider = opts.provider ?? state.settings.defaultWorkerProvider;
+  const cwd = project?.path ?? path.join(WORKSPACES, '_scratch');
+  fs.mkdirSync(cwd, { recursive: true });
+  const model = opts.model;
+  const agent = blankAgent({
+    id: uid('ag'),
+    role: 'worker',
+    name: opts.name,
+    provider,
+    model: model || undefined,
+    projectId: project?.id,
+    taskId: opts.taskId,
+    cwd,
+    prompt: opts.prompt,
+    status: 'queued',
+    activity: 'Waiting for a free slot',
+  });
+  state.agents.push(agent);
+  addEvent(agent.id, { kind: 'manager', text: opts.prompt });
+  const task = state.tasks.find((t) => t.id === opts.taskId);
+  if (task && task.status === 'todo') {
+    task.status = 'in_progress';
+    task.updatedAt = Date.now();
+  }
+  changed();
+  schedule();
+  return agent;
+}
+
+/** Send a follow-up to a worker. Resumes it if idle, queues the message if it is mid-turn. */
+export function messageAgent(id: string, text: string, from: 'user' | 'manager') {
+  const agent = getAgent(id);
+  if (!agent || agent.role !== 'worker') throw new Error(`No worker agent with id ${id}`);
+  addEvent(id, { kind: from, text });
+  if (agent.status === 'running' || agent.status === 'queued') {
+    inbox.set(id, [...(inbox.get(id) ?? []), text]);
+    return agent.status === 'running' ? 'queued: the agent is mid-turn and will get this when it finishes' : 'queued';
+  }
+  if (!canStart(agent)) {
+    inbox.set(id, [...(inbox.get(id) ?? []), text]);
+    agent.status = 'queued';
+    agent.activity = 'Waiting for a free slot';
+    changed();
+    return 'queued: waiting for a free slot';
+  }
+  startTurn(agent, text);
+  return 'delivered: the agent has resumed';
+}
+
+export function stopAgent(id: string) {
+  const agent = getAgent(id);
+  if (!agent) throw new Error(`No agent with id ${id}`);
+  inbox.delete(id);
+  const h = handles.get(id);
+  if (h) {
+    stopping.add(id);
+    h.stop();
+  } else if (agent.status === 'queued') {
+    agent.status = 'stopped';
+    agent.activity = '';
+    agent.endedAt = Date.now();
+    changed();
+  }
+}
+
+export function deleteAgent(id: string) {
+  if (id === 'pm') throw new Error('The PM cannot be removed');
+  stopAgent(id);
+  state.agents = state.agents.filter((a) => a.id !== id);
+  deleteEvents(id);
+  changed();
+}
+
+/** Start the PM over with a blank conversation. Projects, tasks and memory are kept. */
+export function resetPM() {
+  const p = pm();
+  if (handles.has('pm')) stopAgent('pm');
+  pmInbox.length = 0;
+  p.sessionId = undefined;
+  p.sessionLive = false;
+  p.turns = 0;
+  p.result = '';
+  p.error = '';
+  deleteEvents('pm');
+  changed();
+  bus.emit('reset', 'pm');
+}
+
+export function userMessage(text: string) {
+  addEvent('pm', { kind: 'user', text });
+  pmInbox.push({ kind: 'user', text });
+  pmPump();
+}
+
+function notifyPM(text: string, label: string) {
+  addEvent('pm', { kind: 'notice', text: label });
+  pmInbox.push({ kind: 'update', text });
+  // Agents often finish in clusters; give them a moment so the PM handles them in one turn.
+  if (!pmTimer)
+    pmTimer = setTimeout(() => {
+      pmTimer = null;
+      pmPump();
+    }, 1200);
+}
+
+/** A schedule came due: hand Chief its instructions. */
+export function wakePM(text: string, label: string) {
+  addEvent('pm', { kind: 'notice', text: label });
+  pmInbox.push({ kind: 'scheduled', text });
+  pmPump();
+}
+
+function pmPump() {
+  if (handles.has('pm') || !pmInbox.length) return;
+  const items = pmInbox.splice(0);
+  pmTrigger = items.some((i) => i.kind === 'user') ? 'user' : items.some((i) => i.kind === 'scheduled') ? 'scheduled' : 'update';
+  const p = pm();
+  if (p.provider !== state.settings.pmProvider) {
+    p.provider = state.settings.pmProvider;
+    p.sessionId = undefined;
+    p.sessionLive = false;
+  }
+  p.model = (p.provider === 'local' ? localModel() : state.settings.pmModel) || undefined;
+  startTurn(
+    p,
+    pmPrompt(
+      state,
+      items.filter((i) => i.kind === 'user').map((i) => i.text),
+      items.filter((i) => i.kind === 'update').map((i) => i.text),
+      items.filter((i) => i.kind === 'scheduled').map((i) => i.text),
+    ),
+  );
+}
+
+const stopping = new Set<string>();
+
+function startTurn(agent: Agent, message: string, retried = false) {
+  const now = Date.now();
+  const project = state.projects.find((p) => p.id === agent.projectId);
+  if (viaClaude(agent) && !agent.sessionId) agent.sessionId = randomUUID();
+  const resume = viaClaude(agent) ? !!agent.sessionLive : !!agent.sessionId;
+  // A worker with no conversation to resume needs its original brief again.
+  const prompt = agent.role === 'worker' && !resume ? [agent.prompt, message].filter(Boolean).join('\n\n') : message;
+  agent.status = 'running';
+  agent.activity = 'Starting…';
+  agent.error = '';
+  agent.startedAt = now;
+  agent.endedAt = undefined;
+  agent.updatedAt = now;
+  agent.subagents = agent.subagents.filter((s) => s.done);
+  changed();
+
+  let result: Extract<Norm, { kind: 'result' }> | null = null;
+  let lastText = '';
+  let lastError = '';
+
+  const onEvent = (n: Norm) => {
+    agent.updatedAt = Date.now();
+    // Once the model has answered, the CLI has a transcript on disk that a later turn can resume.
+    if (viaClaude(agent) && (n.kind === 'text' || n.kind === 'tool')) agent.sessionLive = true;
+    switch (n.kind) {
+      case 'model':
+        agent.activeModel = n.model;
+        break;
+      case 'session':
+        agent.sessionId = n.sessionId;
+        agent.sessionLive = true;
+        break;
+      case 'delta':
+        bus.emit('delta', { agentId: agent.id, text: n.text });
+        return;
+      case 'text':
+        if (!n.parent) {
+          lastText = n.text;
+          agent.activity = 'Writing…';
+        }
+        addEvent(agent.id, { kind: 'text', text: n.text, parentToolId: n.parent });
+        break;
+      case 'thinking':
+        if (!n.parent) agent.activity = 'Thinking…';
+        addEvent(agent.id, { kind: 'thinking', text: n.text, parentToolId: n.parent });
+        break;
+      case 'tool': {
+        agent.toolCalls++;
+        const d = describeTool(n.name, n.input);
+        agent.activity = d.detail ? `${d.label} · ${d.detail}` : d.label;
+        if (!n.parent && (n.name === 'Agent' || n.name === 'Task'))
+          agent.subagents.push({ id: n.toolId, label: d.detail || 'Subagent', done: false });
+        addEvent(agent.id, { kind: 'tool', toolId: n.toolId, toolName: n.name, input: n.input, parentToolId: n.parent });
+        break;
+      }
+      case 'tool_result': {
+        const sub = agent.subagents.find((s) => s.id === n.toolId);
+        if (sub) sub.done = true;
+        addEvent(agent.id, { kind: 'tool_result', toolId: n.toolId, text: n.output, isError: n.isError, parentToolId: n.parent });
+        break;
+      }
+      case 'todos':
+        agent.todos = n.todos;
+        break;
+      case 'result':
+        result = n;
+        // Claude Code prices every model as if it were Anthropic's; a local model costs nothing.
+        if (agent.provider !== 'local') agent.costUsd += n.costUsd ?? 0;
+        agent.tokensIn += n.tokensIn ?? 0;
+        agent.tokensOut += n.tokensOut ?? 0;
+        break;
+      case 'error':
+        lastError = n.text;
+        break;
+    }
+    changed();
+  };
+
+  const handle = runTurn({
+    provider: agent.provider,
+    role: agent.role,
+    prompt,
+    systemPrompt: agent.role === 'pm' ? PM_SYSTEM : workerSystem(agent, project),
+    cwd: agent.cwd,
+    sessionId: agent.sessionId,
+    resume,
+    model: (agent.role === 'worker' ? agent.model || workerDefaultModel(agent.provider) : agent.model) || undefined,
+    localBaseUrl: state.settings.localBaseUrl,
+    autonomy: state.settings.autonomy,
+    mcpUrl,
+    webMcpUrl,
+    onEvent,
+    callTool,
+  });
+  handles.set(agent.id, handle);
+
+  handle.done.then(({ code, stderr }) => {
+    handles.delete(agent.id);
+    const wasStopped = stopping.delete(agent.id);
+    const res = result as Extract<Norm, { kind: 'result' }> | null;
+    const ok = !wasStopped && !!res && !res.isError;
+    const failure = ok || wasStopped ? '' : res?.text || lastError || stderr || `The agent process exited with code ${code} before finishing.`;
+
+    // The CLI and Chief can disagree about whether a session exists (e.g. a first turn that died
+    // before the session was saved). Flip our belief and try once more.
+    if (!ok && !wasStopped && !retried && viaClaude(agent)) {
+      const missing = /no conversation found/i.test(failure);
+      const taken = /already in use/i.test(failure);
+      if (missing || taken) {
+        agent.sessionLive = taken;
+        if (missing) agent.sessionId = randomUUID();
+        return startTurn(agent, message, true);
+      }
+    }
+
+    agent.endedAt = Date.now();
+    agent.updatedAt = agent.endedAt;
+    agent.activity = '';
+    agent.subagents.forEach((s) => (s.done = true));
+    if (ok) {
+      agent.status = 'done';
+      agent.sessionLive = true;
+      agent.turns++;
+      agent.result = res!.text || lastText;
+      addEvent(agent.id, { kind: 'result', text: 'Finished' });
+    } else if (wasStopped) {
+      agent.status = agent.role === 'pm' ? 'done' : 'stopped';
+      if (agent.role === 'worker') addEvent(agent.id, { kind: 'result', text: 'Stopped', isError: true });
+    } else {
+      agent.status = 'failed';
+      agent.error = failure;
+      if (failure.trim() !== lastText.trim()) addEvent(agent.id, { kind: 'error', text: failure });
+      addEvent(agent.id, { kind: 'result', text: 'Failed', isError: true });
+    }
+    changed();
+
+    if (agent.role === 'pm') {
+      // Chief speaking up on its own (not answering you) is what you'd want to hear about.
+      if (ok && pmTrigger !== 'user' && agent.result.trim())
+        notify({ title: 'Chief', body: agent.result, reason: pmTrigger === 'scheduled' ? 'scheduled' : 'update' });
+      return pmPump();
+    }
+
+    const pending = inbox.get(agent.id);
+    if (!wasStopped && pending?.length) {
+      inbox.delete(agent.id);
+      return startTurn(agent, pending.join('\n\n'));
+    }
+    if (!wasStopped) {
+      const project = state.projects.find((p) => p.id === agent.projectId);
+      const body = ok ? agent.result : agent.error;
+      notifyPM(
+        `Agent ${agent.id} "${agent.name}"${project ? ` (project ${project.id} "${project.name}")` : ''}${agent.taskId ? ` on task ${agent.taskId}` : ''} ${ok ? 'finished' : 'FAILED'}.\n${ok ? 'Its report' : 'Error'}:\n${body.length > 8000 ? body.slice(0, 8000) + '\n… (truncated; use get_agent for more)' : body}`,
+        `${agent.name} ${ok ? 'finished' : 'failed'}`,
+      );
+    }
+    schedule();
+  });
+}
+
+/** Compact view of an agent for the PM. */
+export function agentBrief(a: Agent, tail = 12) {
+  const events = readEvents(a.id);
+  const recent = events
+    .filter((e) => !e.parentToolId && (e.kind === 'tool' || e.kind === 'text' || e.kind === 'error'))
+    .slice(-tail)
+    .map((e) => {
+      if (e.kind === 'tool') {
+        const d = describeTool(e.toolName!, e.input);
+        return `tool: ${d.label}${d.detail ? ' · ' + d.detail : ''}`;
+      }
+      return `${e.kind}: ${(e.text ?? '').replace(/\s+/g, ' ').slice(0, 400)}`;
+    });
+  return {
+    id: a.id,
+    name: a.name,
+    provider: a.provider,
+    status: a.status,
+    project_id: a.projectId,
+    task_id: a.taskId,
+    doing_now: a.activity || undefined,
+    plan: a.todos.length ? a.todos.map((t) => `[${t.status}] ${t.text}`) : undefined,
+    report: a.result || undefined,
+    error: a.error || undefined,
+    turns: a.turns,
+    tool_calls: a.toolCalls,
+    recent_activity: recent,
+  };
+}
+
+export const isBusy = (id: string) => handles.has(id);

@@ -1,0 +1,417 @@
+import { spawn, execFile, type ChildProcess } from 'node:child_process';
+import readline from 'node:readline';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import type { Provider, ProviderHealth, RealProvider, Settings, Todo } from '../shared/types.ts';
+import { runMockTurn } from './mock.ts';
+
+/** Provider-neutral stream of what an agent is doing. */
+export type Norm =
+  | { kind: 'session'; sessionId: string }
+  | { kind: 'model'; model: string }
+  | { kind: 'delta'; text: string }
+  | { kind: 'text'; text: string; parent?: string }
+  | { kind: 'thinking'; text: string; parent?: string }
+  | { kind: 'tool'; toolId: string; name: string; input: unknown; parent?: string }
+  | { kind: 'tool_result'; toolId: string; output: string; isError: boolean; parent?: string }
+  | { kind: 'todos'; todos: Todo[] }
+  | { kind: 'result'; text: string; isError: boolean; costUsd?: number; tokensIn?: number; tokensOut?: number }
+  | { kind: 'error'; text: string };
+
+export interface TurnOpts {
+  provider: Provider;
+  role: 'pm' | 'worker';
+  prompt: string;
+  systemPrompt: string;
+  cwd: string;
+  sessionId?: string;
+  resume: boolean;
+  model?: string;
+  autonomy: Settings['autonomy'];
+  /** URL of Chief's MCP endpoint; only the PM gets it. */
+  mcpUrl?: string;
+  /** Local workers: Chief's page-fetching tool, since they can't reach Claude Code's web tools. */
+  webMcpUrl?: string;
+  /** Local provider: base URL of the Anthropic-compatible server. */
+  localBaseUrl?: string;
+  onEvent: (n: Norm) => void;
+  /** Used by the mock provider to act as the PM without a model. */
+  callTool?: (name: string, args: any) => Promise<string>;
+}
+
+export interface TurnHandle {
+  stop: () => void;
+  /** Resolves when the process is gone. `stderr` is the tail of what it printed there. */
+  done: Promise<{ code: number | null; stderr: string }>;
+}
+
+const PM_BUILTINS = 'Read,Glob,Grep,WebSearch,WebFetch';
+// Web search and fetch are served by Anthropic, so a local model can't use them.
+const LOCAL_PM_BUILTINS = 'Read,Glob,Grep';
+const LOCAL_WORKER_TOOLS = 'Bash,Read,Write,Edit,Glob,Grep';
+
+/** Local models run through the same Claude Code CLI, pointed at LM Studio instead of Anthropic. */
+function claudeArgs(o: TurnOpts): string[] {
+  const local = o.provider === 'local';
+  const args = ['-p', '--output-format', 'stream-json', '--verbose', '--permission-prompts', 'none'];
+  args.push(o.resume ? '--resume' : '--session-id', o.sessionId!);
+  if (o.model) args.push('--model', o.model);
+  if (local) {
+    // --bare skips the user's plugins, hooks and CLAUDE.md and never reads the subscription login.
+    // Replacing Claude Code's long default prompt keeps the context small enough for local models.
+    args.push('--bare', '--system-prompt', o.systemPrompt);
+  } else {
+    args.push('--append-system-prompt', o.systemPrompt);
+  }
+  const pmTools = local ? LOCAL_PM_BUILTINS : PM_BUILTINS;
+  if (local && o.role === 'worker') {
+    args.push('--tools', LOCAL_WORKER_TOOLS);
+    if (o.webMcpUrl)
+      args.push(
+        '--strict-mcp-config',
+        '--mcp-config', JSON.stringify({ mcpServers: { web: { type: 'http', url: o.webMcpUrl } } }),
+        '--allowedTools', 'mcp__web__fetch_url',
+      );
+  }
+  if (o.role === 'pm') {
+    // The PM only delegates: it gets Chief's tools plus read-only built-ins, and none of the
+    // user's plugins/hooks/connectors, so its context stays about managing.
+    args.push(
+      '--include-partial-messages',
+      '--setting-sources', '',
+      '--strict-mcp-config',
+      '--mcp-config', JSON.stringify({ mcpServers: { chief: { type: 'http', url: o.mcpUrl } } }),
+      '--tools', pmTools,
+      '--allowedTools', `mcp__chief,${pmTools}`,
+    );
+  } else if (o.autonomy === 'full') {
+    args.push('--dangerously-skip-permissions');
+  } else {
+    args.push('--permission-mode', o.autonomy === 'auto' ? 'auto' : 'acceptEdits');
+  }
+  return args;
+}
+
+function codexArgs(o: TurnOpts): string[] {
+  const args = ['exec', '--json', '--skip-git-repo-check', '-C', o.cwd];
+  if (o.model) args.push('-m', o.model);
+  if (o.role === 'pm') {
+    args.push('--sandbox', 'read-only', '-c', `mcp_servers.chief.url="${o.mcpUrl}"`);
+  } else if (o.autonomy === 'full') {
+    args.push('--dangerously-bypass-approvals-and-sandbox');
+  } else {
+    args.push('--sandbox', 'workspace-write');
+  }
+  // Codex has no system-prompt flag, so the brief rides along on the first message.
+  const prompt = o.resume ? o.prompt : `${o.systemPrompt}\n\n---\n\n${o.prompt}`;
+  if (o.resume && o.sessionId) args.push('resume', o.sessionId);
+  args.push(prompt);
+  return args;
+}
+
+const asText = (content: unknown): string => {
+  if (typeof content === 'string') return content;
+  if (Array.isArray(content))
+    return content.map((b: any) => (b?.type === 'text' ? b.text : b?.type ? `[${b.type}]` : '')).join('\n');
+  return content == null ? '' : JSON.stringify(content);
+};
+
+const clip = (s: string, n = 6000) => (s.length > n ? s.slice(0, n) + `\n… (${s.length - n} more characters)` : s);
+
+function parseClaude(j: any, emit: (n: Norm) => void, st: { todos: Todo[] }) {
+  const parent: string | undefined = j.parent_tool_use_id || undefined;
+  switch (j.type) {
+    case 'system':
+      if (j.subtype === 'init' && typeof j.model === 'string' && j.model) emit({ kind: 'model', model: j.model });
+      break;
+    case 'stream_event': {
+      const d = j.event?.delta;
+      if (!parent && j.event?.type === 'content_block_delta' && d?.type === 'text_delta') emit({ kind: 'delta', text: d.text });
+      break;
+    }
+    case 'assistant':
+      for (const b of j.message?.content ?? []) {
+        if (b.type === 'text' && b.text?.trim()) emit({ kind: 'text', text: b.text, parent });
+        else if (b.type === 'thinking' && b.thinking?.trim()) emit({ kind: 'thinking', text: b.thinking, parent });
+        else if (b.type === 'tool_use') {
+          emit({ kind: 'tool', toolId: b.id, name: b.name, input: b.input, parent });
+          if (!parent) trackTodos(b.name, b.input, st, emit);
+        }
+      }
+      break;
+    case 'user':
+      for (const b of Array.isArray(j.message?.content) ? j.message.content : []) {
+        if (b.type === 'tool_result')
+          emit({ kind: 'tool_result', toolId: b.tool_use_id, output: clip(asText(b.content)), isError: !!b.is_error, parent });
+      }
+      break;
+    case 'result': {
+      const u = j.usage ?? {};
+      emit({
+        kind: 'result',
+        text: typeof j.result === 'string' ? j.result : '',
+        isError: !!j.is_error,
+        costUsd: j.total_cost_usd,
+        tokensIn: (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0),
+        tokensOut: u.output_tokens ?? 0,
+      });
+      break;
+    }
+  }
+}
+
+/** Claude Code keeps its plan with TodoWrite (older) or TaskCreate/TaskUpdate (newer). */
+function trackTodos(name: string, input: any, st: { todos: Todo[] }, emit: (n: Norm) => void) {
+  if (name === 'TodoWrite' && Array.isArray(input?.todos)) {
+    st.todos = input.todos.map((t: any) => ({ text: String(t.content ?? t.subject ?? ''), status: t.status ?? 'pending' }));
+  } else if (name === 'TaskCreate' && input?.subject) {
+    st.todos = [...st.todos, { text: String(input.subject), status: 'pending' }];
+  } else if (name === 'TaskUpdate' && input?.taskId != null) {
+    const idx = Number(input.taskId) - 1;
+    if (!st.todos[idx]) return;
+    st.todos = st.todos.map((t, i) =>
+      i !== idx ? t : { text: input.subject ?? t.text, status: input.status === 'deleted' ? 'completed' : input.status ?? t.status },
+    );
+  } else return;
+  emit({ kind: 'todos', todos: st.todos });
+}
+
+function parseCodex(j: any, emit: (n: Norm) => void, st: { last: string; tokensIn: number; tokensOut: number }) {
+  switch (j.type) {
+    case 'thread.started':
+      if (j.thread_id) emit({ kind: 'session', sessionId: j.thread_id });
+      break;
+    case 'item.started':
+    case 'item.completed': {
+      const it = j.item ?? {};
+      const done = j.type === 'item.completed';
+      if (it.type === 'agent_message' && done) {
+        st.last = it.text ?? '';
+        if (st.last.trim()) emit({ kind: 'text', text: st.last });
+      } else if (it.type === 'reasoning' && done) {
+        if (it.text?.trim()) emit({ kind: 'thinking', text: it.text });
+      } else if (it.type === 'command_execution') {
+        if (!done) emit({ kind: 'tool', toolId: it.id, name: 'Bash', input: { command: it.command } });
+        else emit({ kind: 'tool_result', toolId: it.id, output: clip(it.aggregated_output ?? ''), isError: (it.exit_code ?? 0) !== 0 });
+      } else if (it.type === 'file_change' && done) {
+        emit({ kind: 'tool', toolId: it.id, name: 'file_change', input: { changes: it.changes } });
+        emit({ kind: 'tool_result', toolId: it.id, output: it.status ?? 'applied', isError: it.status === 'failed' });
+      } else if (it.type === 'mcp_tool_call') {
+        if (!done) emit({ kind: 'tool', toolId: it.id, name: `mcp__${it.server}__${it.tool}`, input: it.arguments ?? {} });
+        else emit({ kind: 'tool_result', toolId: it.id, output: clip(asText(it.result?.content ?? it.error?.message ?? '')), isError: it.status === 'failed' });
+      } else if (it.type === 'web_search' && done) {
+        emit({ kind: 'tool', toolId: it.id, name: 'WebSearch', input: { query: it.query } });
+      } else if (it.type === 'todo_list' && Array.isArray(it.items)) {
+        emit({ kind: 'todos', todos: it.items.map((x: any) => ({ text: String(x.text ?? ''), status: x.completed ? 'completed' : 'pending' })) });
+      } else if (it.type === 'error' && done) {
+        emit({ kind: 'error', text: it.message ?? 'error' });
+      }
+      break;
+    }
+    case 'turn.completed':
+      st.tokensIn += (j.usage?.input_tokens ?? 0) + (j.usage?.cached_input_tokens ?? 0);
+      st.tokensOut += j.usage?.output_tokens ?? 0;
+      emit({ kind: 'result', text: st.last, isError: false, tokensIn: st.tokensIn, tokensOut: st.tokensOut });
+      break;
+    case 'turn.failed':
+      emit({ kind: 'result', text: j.error?.message ?? 'Turn failed', isError: true });
+      break;
+    case 'error':
+      emit({ kind: 'error', text: j.message ?? 'error' });
+      break;
+  }
+}
+
+/** Agents must authenticate as the user's own CLI login. If Chief was itself started from inside a
+ *  Claude Code session, that session's host settings are in our environment and would override it. */
+const childEnv: NodeJS.ProcessEnv = Object.fromEntries(
+  Object.entries(process.env).filter(([k]) => k === 'CLAUDE_CONFIG_DIR' || !/^(CLAUDE(_|CODE)|ANTHROPIC_BASE_URL$)/.test(k)),
+);
+
+function localEnv(o: TurnOpts): NodeJS.ProcessEnv {
+  const m = o.model ?? '';
+  return {
+    ...childEnv,
+    ANTHROPIC_BASE_URL: o.localBaseUrl,
+    // LM Studio ignores the key, but Claude Code needs one to skip the account login.
+    ANTHROPIC_API_KEY: 'lm-studio',
+    // Claude Code makes some background calls with its "small" model; keep those local too.
+    ANTHROPIC_DEFAULT_HAIKU_MODEL: m,
+    ANTHROPIC_DEFAULT_SONNET_MODEL: m,
+    ANTHROPIC_DEFAULT_OPUS_MODEL: m,
+    ANTHROPIC_SMALL_FAST_MODEL: m,
+    CLAUDE_CODE_MAX_OUTPUT_TOKENS: '8192',
+    DISABLE_TELEMETRY: '1',
+    DISABLE_ERROR_REPORTING: '1',
+  };
+}
+
+const live = new Set<ChildProcess>();
+
+function killTree(child: ChildProcess) {
+  if (child.pid == null || child.exitCode != null) return;
+  try {
+    process.kill(-child.pid, 'SIGTERM'); // the agent and anything it started
+  } catch {
+    child.kill('SIGTERM');
+  }
+}
+
+export function killAll() {
+  for (const c of live) killTree(c);
+}
+
+/** The top-level `model = "…"` in Codex's config.toml (before any [section]), if set. */
+function codexDefaultModel(): string {
+  try {
+    const home = process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
+    const toml = fs.readFileSync(path.join(home, 'config.toml'), 'utf8');
+    const top = toml.split(/^\s*\[/m)[0];
+    return /^\s*model\s*=\s*["']([^"']+)["']/m.exec(top)?.[1] ?? '';
+  } catch {
+    return '';
+  }
+}
+
+export function runTurn(o: TurnOpts): TurnHandle {
+  if (o.provider === 'mock') return runMockTurn(o);
+
+  const viaClaude = o.provider === 'claude' || o.provider === 'local';
+  const bin = viaClaude ? 'claude' : 'codex';
+  const args = viaClaude ? claudeArgs(o) : codexArgs(o);
+  const env = o.provider === 'local' ? localEnv(o) : childEnv;
+  const child = spawn(bin, args, { cwd: o.cwd, detached: true, stdio: ['pipe', 'pipe', 'pipe'], env });
+  live.add(child);
+  const debug = process.env.CHIEF_DEBUG === '1';
+  if (debug) console.error(`[chief] ${bin} ${args.map((a) => (a.length > 80 ? a.slice(0, 80) + '…' : a)).join(' ')}`);
+
+  if (viaClaude) child.stdin!.end(o.prompt);
+  else child.stdin!.end();
+  // Codex's JSON output never names its model, so report the one it was given or its configured default.
+  if (!viaClaude) {
+    const m = o.model || codexDefaultModel();
+    if (m) setImmediate(() => o.onEvent({ kind: 'model', model: m }));
+  }
+
+  const claudeState = { todos: [] as Todo[] };
+  const codexState = { last: '', tokensIn: 0, tokensOut: 0 };
+  readline.createInterface({ input: child.stdout! }).on('line', (line) => {
+    if (debug && !line.includes('"stream_event"')) console.error(`[chief] ${o.role} ← ${line.slice(0, 1500)}`);
+    if (!line.trim().startsWith('{')) return;
+    let j: any;
+    try {
+      j = JSON.parse(line);
+    } catch {
+      return;
+    }
+    try {
+      if (viaClaude) parseClaude(j, o.onEvent, claudeState);
+      else parseCodex(j, o.onEvent, codexState);
+    } catch (e) {
+      console.error('[chief] failed to handle agent output', e);
+    }
+  });
+
+  let stderr = '';
+  child.stderr!.on('data', (c) => {
+    stderr = (stderr + c).slice(-4000);
+  });
+
+  const done = new Promise<{ code: number | null; stderr: string }>((resolve) => {
+    child.on('error', (e: NodeJS.ErrnoException) => {
+      live.delete(child);
+      resolve({ code: -1, stderr: e.code === 'ENOENT' ? `The \`${bin}\` command is not installed or not on PATH.` : String(e.message) });
+    });
+    child.on('close', (code) => {
+      live.delete(child);
+      resolve({ code, stderr: stderr.trim() });
+    });
+  });
+
+  return { stop: () => killTree(child), done };
+}
+
+function sh(cmd: string, args: string[]): Promise<{ ok: boolean; out: string; missing: boolean }> {
+  return new Promise((resolve) => {
+    execFile(cmd, args, { timeout: 15000, env: childEnv }, (err: any, stdout, stderr) => {
+      resolve({ ok: !err, out: String(stdout || stderr || '').trim(), missing: err?.code === 'ENOENT' });
+    });
+  });
+}
+
+async function getJson(url: string): Promise<any> {
+  const res = await fetch(url, { signal: AbortSignal.timeout(4000) });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+/** LM Studio's own API says which models are chat models and which are loaded; fall back to the
+ *  OpenAI-style list for other servers. */
+async function localHealth(base: string): Promise<ProviderHealth> {
+  const root = base.replace(/\/+$/, '').replace(/\/v1$/, '');
+  let models: string[] = [];
+  try {
+    try {
+      const j = await getJson(`${root}/api/v0/models`);
+      const chat = (j.data ?? []).filter((m: any) => m.type === 'llm' || m.type === 'vlm');
+      models = [...chat.filter((m: any) => m.state === 'loaded'), ...chat.filter((m: any) => m.state !== 'loaded')].map((m: any) => m.id);
+    } catch {
+      const j = await getJson(`${root}/v1/models`);
+      models = (j.data ?? []).map((m: any) => m.id).filter((id: string) => !/embed/i.test(id));
+    }
+  } catch {
+    return {
+      installed: false,
+      loggedIn: false,
+      version: '',
+      models: [],
+      detail: `No local server at ${root} — in LM Studio open Developer and start the server, or run \`lms server start\``,
+    };
+  }
+  return {
+    installed: true,
+    loggedIn: models.length > 0,
+    version: `LM Studio at ${root.replace(/^https?:\/\//, '')}`,
+    models,
+    detail: models.length ? `${models.length} model${models.length > 1 ? 's' : ''} available` : 'Server is running but has no chat models — download one in LM Studio',
+  };
+}
+
+export async function checkHealth(localBaseUrl: string): Promise<Record<RealProvider, ProviderHealth>> {
+  const [cv, ca, xv, xa, local] = await Promise.all([
+    sh('claude', ['--version']),
+    sh('claude', ['auth', 'status']),
+    sh('codex', ['--version']),
+    sh('codex', ['login', 'status']),
+    localHealth(localBaseUrl),
+  ]);
+
+  let claudeIn = false;
+  try {
+    claudeIn = !!JSON.parse(ca.out).loggedIn;
+  } catch {
+    claudeIn = ca.ok && /logged in/i.test(ca.out) && !/not logged in/i.test(ca.out);
+  }
+  const codexIn = xa.ok && !/not logged in/i.test(xa.out);
+
+  return {
+    claude: {
+      installed: !cv.missing,
+      loggedIn: claudeIn,
+      version: cv.ok ? cv.out.split('\n')[0] : '',
+      detail: cv.missing ? 'Claude Code CLI not found' : claudeIn ? 'Signed in' : 'Not signed in — run `claude auth login`',
+    },
+    codex: {
+      installed: !xv.missing,
+      loggedIn: codexIn,
+      version: xv.ok ? xv.out.split('\n')[0] : '',
+      detail: xv.missing ? 'Not installed — `npm i -g @openai/codex`' : codexIn ? 'Signed in' : 'Not signed in — run `codex login`',
+    },
+    local: {
+      ...local,
+      installed: local.installed && !cv.missing,
+      detail: cv.missing ? 'Needs the Claude Code CLI, which runs local models too' : local.detail,
+    },
+  };
+}
