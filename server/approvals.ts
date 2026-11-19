@@ -6,6 +6,7 @@ import type { Agent, Approval } from '../shared/types.ts';
 import { addEvent, changed, getAgent, state, uid } from './store.ts';
 import { check, ruleKey } from './policy.ts';
 import { notify } from './notify.ts';
+import { setMode } from './n8n.ts';
 
 const KEEP_DECIDED = 60;
 
@@ -165,7 +166,14 @@ export function decide(id: string, decision: 'approve' | 'deny', always = false,
   if (!a) throw new Error('No such approval');
   if (a.status !== 'pending') throw new Error(`Already ${a.status}`);
   if (decision === 'approve' && always && a.tool.startsWith('mcp__claude_ai_')) throw new Error('Each email and calendar change needs its own OK; “always allow” isn’t available for them.');
-  if (decision === 'approve' && always && a.tool.startsWith('n8n:')) throw new Error('To let an n8n workflow run without asking, set it to “Runs without asking” in Settings › n8n.');
+  if (decision === 'approve' && always && a.tool.startsWith('n8n:')) {
+    // For an n8n workflow, "always" means: this workflow runs without asking from now on.
+    const id = (a.input as any)?.workflow_id;
+    if (!id) throw new Error('Set this workflow to “Runs without asking” in Settings › n8n.');
+    setMode(String(id), 'auto');
+    a.always = true;
+    return finish(a.id, 'approved', 'user', note);
+  }
   if (decision === 'approve' && always) {
     const p = state.projects.find((p) => p.id === a.projectId);
     if (!p) throw new Error('“Always allow” needs a project; this agent has none. Approve it once instead.');

@@ -472,7 +472,7 @@ async function runN8n(a: RunArgs & { why?: string }) {
   };
   const later = (p: Promise<RunResult>, intro: string) =>
     void p.then((r) => tellPM(`${intro}\n${JSON.stringify(r, null, 1)}\nTell the user what came of it if it matters to them.`, `${label}: ${r.status}`));
-  const input = { trigger: a.trigger, input_type: a.input_type, chat_input: a.chat_input, form_data: a.form_data, body: a.body, query: a.query };
+  const input = { workflow_id: w.id, trigger: a.trigger, input_type: a.input_type, chat_input: a.chat_input, form_data: a.form_data, body: a.body, query: a.query };
   if (w.mode === 'ask') {
     void (async () => {
       const ok = await askUser(pm(), { tool: `n8n:${w.name}`, summary: `Run n8n workflow “${w.name}”`, reason: a.why ? short(String(a.why), 240) : 'It runs in n8n and can change things in other apps', input });

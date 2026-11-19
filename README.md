@@ -156,7 +156,7 @@ Settings › n8n connects n8n, the automation app on this Mac (default `http://l
   - On each workflow Chief may use, turn on *Available in MCP* and publish the workflow.
 - **What Chief can do with them:** list them, read how one starts (its triggers and inputs), and run it. Chief runs the published version, follows the run until it finishes, and reads the last node's output.
 - **Each workflow has a mode:**
-  - *Asks first* (the default): every run waits for your OK in the approvals inbox, and Chief gets the result in a later message.
+  - *Asks first* (the default): every run waits for your OK in the approvals inbox, and Chief gets the result in a later message. **Always allow this workflow** on the approval card approves the run and switches the workflow to *Runs without asking*.
   - *Runs without asking*: use this for lookups that change nothing.
   - *Off*: Chief never sees the workflow.
 - **Bots:** in a bot's turn, only *Runs without asking* workflows run.

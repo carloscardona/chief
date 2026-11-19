@@ -82,6 +82,16 @@ function Card({ a, app, now, showAgent, onOpenAgent }: { a: Approval; app: AppSt
             Always allow here
           </button>
         )}
+        {a.tool.startsWith('n8n:') && (
+          <button
+            className="btn ghost small"
+            disabled={busy}
+            title="Approve, and let this workflow run without asking from now on (change it in Settings › n8n)"
+            onClick={() => confirm(`Approve now, and let “${a.tool.slice(4)}” run without asking from now on?\n\nYou can change it back in Settings › n8n.`) && answer('approve', true)}
+          >
+            Always allow this workflow
+          </button>
+        )}
       </div>
       {err && <p className="hint err">{err}</p>}
     </div>
