@@ -171,9 +171,19 @@ const wrap = (fn: (req: express.Request) => unknown) => async (req: express.Requ
 
 app.get('/api/state', (_req, res) => void res.json(state));
 
-/** Mac app windows listening right now: while one is, it shows notifications instead of osascript. */
+/** Mac app windows listening right now (that show notifications themselves). */
 let macClients = 0;
-setMacAppCheck(() => macClients > 0);
+/** Once the Mac app shows notifications (or started this server), the old osascript banners are
+ *  never used: they open Script Editor when clicked. Notices from moments the app is
+ *  reconnecting (a restart) are held and handed to it when it's back. */
+let macAppSeen = process.env.CHIEF_MAC_APP === '1';
+setMacAppCheck(() => macAppSeen);
+const heldForApp: { at: number; n: any }[] = [];
+bus.on('notify', (n: any) => {
+  if (!macAppSeen || macClients > 0) return;
+  heldForApp.push({ at: Date.now(), n });
+  if (heldForApp.length > 20) heldForApp.shift();
+});
 
 app.get('/api/agents/:id/events', (req, res) => void res.json(readEvents(req.params.id)));
 
@@ -185,7 +195,14 @@ app.get('/api/stream', (req, res) => {
   if (req.query.client === 'mac') {
     // Only an app that shows notifications itself silences the osascript banners.
     const notifies = req.query.notify === '1';
-    if (notifies) macClients++;
+    if (notifies) {
+      macClients++;
+      macAppSeen = true;
+    } else if (macClients === 0) {
+      // The app isn't allowed to show notifications: the old banners are better than none.
+      macAppSeen = false;
+      heldForApp.length = 0;
+    }
     const summary = () => ({
       working: state.agents.filter((a) => a.role === 'worker' && a.status === 'running').length,
       chiefBusy: state.agents.some((a) => a.role === 'pm' && a.status === 'running'),
@@ -200,6 +217,14 @@ app.get('/api/stream', (req, res) => {
     let t: NodeJS.Timeout | null = null;
     const onState = () => void (t ??= setTimeout(() => ((t = null), push()), 300));
     const onNotify = (n: unknown) => send('notify', n);
+    if (notifies) {
+      // Hand over what came up while the app was away (the last 10 minutes), minus answered approvals.
+      for (const h of heldForApp.splice(0)) {
+        if (Date.now() - h.at > 10 * 60_000) continue;
+        if (h.n.approvalId && !state.approvals.some((a) => a.id === h.n.approvalId && a.status === 'pending')) continue;
+        send('notify', h.n);
+      }
+    }
     bus.on('state', onState).on('notify', onNotify);
     const beat = setInterval(() => res.write(': ping\n\n'), 25_000);
     req.on('close', () => {

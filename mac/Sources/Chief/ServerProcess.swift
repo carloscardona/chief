@@ -115,6 +115,8 @@ final class ServerProcess {
         env["PATH"] = loginPath
         env["HOME"] = NSHomeDirectory()
         env["PORT"] = String(Config.port)
+        // Tells the server the app shows its notifications (no osascript banners, even before it connects).
+        env["CHIEF_MAC_APP"] = "1"
         p.environment = env
         p.standardOutput = log
         p.standardError = log
