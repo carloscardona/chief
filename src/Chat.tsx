@@ -211,10 +211,11 @@ export function Chat({ app, onOpenAgent, onSettings, onPlaybooks }: { app: AppSt
 }
 
 /** What "/" offers: your playbooks, then a few built-in commands. */
-type Command = { name: string; title: string; hint: string; kind: 'playbook' | 'playbooks' | 'save' | 'new' };
+type Command = { name: string; title: string; hint: string; kind: 'playbook' | 'playbooks' | 'save' | 'new' | 'checkin' };
 const BUILTINS: Command[] = [
   { name: 'playbooks', title: 'Playbooks', hint: 'Open your playbooks', kind: 'playbooks' },
   { name: 'save', title: 'Save as playbook', hint: 'Ask Chief to save the job you just did as a playbook', kind: 'save' },
+  { name: 'checkin', title: 'Check in now', hint: 'Chief looks over everything and tells you what needs you', kind: 'checkin' },
   { name: 'new', title: 'New conversation', hint: 'Start over with Chief (projects, tasks and memory are kept)', kind: 'new' },
 ];
 /** "/name rest": a command at the very start of the message. Paths like /Users/… don't match. */
@@ -224,6 +225,7 @@ function Composer({ app, busy, onPlaybooks }: { app: AppState; busy: boolean; on
   const [text, setText] = useState('');
   const [error, setError] = useState('');
   const [pick, setPick] = useState(0);
+  const [note, setNote] = useState('');
   const [closed, setClosed] = useState(false);
   const ref = useRef<HTMLTextAreaElement>(null);
 
@@ -257,6 +259,8 @@ function Composer({ app, busy, onPlaybooks }: { app: AppState; busy: boolean; on
     setText('');
     if (c.kind === 'playbooks') onPlaybooks();
     else if (c.kind === 'new') confirm('Start a new conversation with Chief? Projects, tasks and memory are kept.') && api('POST', '/pm/reset');
+    else if (c.kind === 'checkin')
+      void api('POST', '/checkin', {}).then((r: any) => setNote(r.woke ? 'Check-in: Chief is looking into what it found.' : `Check-in: ${r.summary}`));
     else if (c.kind === 'save') void post('Save the job we just did as a playbook, so you can do it the same way next time.');
   };
 
@@ -322,6 +326,7 @@ function Composer({ app, busy, onPlaybooks }: { app: AppState; busy: boolean; on
           onChange={(e) => {
             setText(e.target.value);
             setError('');
+            setNote('');
           }}
           onKeyDown={(e) => {
             if (matches.length) {
@@ -359,6 +364,8 @@ function Composer({ app, busy, onPlaybooks }: { app: AppState; busy: boolean; on
       </div>
       {error ? (
         <p className="composer-note err">{error}</p>
+      ) : note ? (
+        <p className="composer-note" onClick={() => setNote('')}>{note}</p>
       ) : (
         <p className="composer-note">Enter to send · Shift+Enter for a new line · / for playbooks{busy ? ' · messages sent now are read when Chief finishes this turn' : ''}</p>
       )}

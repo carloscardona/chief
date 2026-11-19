@@ -95,6 +95,16 @@ Codex agents can't pause to ask, so Chief prefers Claude agents for risky work.
 `send_email` or `edit_calendar` access, and each send, reply, forward or calendar change waits
 for your yes, showing the recipients, subject and text. These can't be "always allowed".
 
+## Check-ins
+
+Every morning at 8:00 by default (Settings › Phone & alerts › Check-ins: off, morning, or morning and evening, at times you pick), Chief looks over everything:
+- overdue tasks, and tasks due in the next two days;
+- tasks in progress with nothing happening for 3+ days, and blocked tasks;
+- failed agents nobody followed up on;
+- steps waiting for your OK, bot requests that failed, and today's schedules.
+
+That look-over is plain code and costs nothing. If nothing needs you, it stays quiet (or sends a one-line "all clear", if you turn that on). If something does, Chief gets the list, handles the routine follow-ups (retrying an agent that timed out, nudging stalled work, closing tasks that are done), and sends you a short note: what needs you first, then what it did. A check-in missed while the Mac was asleep still runs if it's at most 6 hours late. **Check in now** in Settings, or `/checkin` in the chat, runs one right away.
+
 ## Playbooks
 
 A playbook is how a kind of job was done well, saved so Chief does it the same way next time. Each one is a Markdown file in `~/.chief/playbooks/`: a short header (name, description, use when, uses), then steps, good sources, what you wanted in the result, and pitfalls.

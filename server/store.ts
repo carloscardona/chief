@@ -32,6 +32,7 @@ const defaultSettings: Settings = {
   approvals: 'risky',
   approvalTimeoutMin: 30,
   fallback: 'cloud',
+  checkins: { mode: 'morning', morning: '08:00', evening: '18:00', allClear: false },
 };
 
 const blankHealth = { installed: false, loggedIn: false, version: '', detail: 'checking…' };
@@ -49,12 +50,18 @@ function load(): AppState {
     agents: saved.agents ?? [],
     schedules: saved.schedules ?? [],
     approvals: saved.approvals ?? [],
-    settings: { ...defaultSettings, ...(saved.settings ?? {}), connectors: { ...defaultSettings.connectors, ...(saved.settings?.connectors ?? {}) } },
+    settings: {
+      ...defaultSettings,
+      ...(saved.settings ?? {}),
+      connectors: { ...defaultSettings.connectors, ...(saved.settings?.connectors ?? {}) },
+      checkins: { ...defaultSettings.checkins, ...(saved.settings?.checkins ?? {}) },
+    },
     limits: saved.limits ?? {},
     bot: { enabled: false },
     botWebhook: { configured: false },
     playbooks: [],
     botMessages: saved.botMessages ?? [],
+    checkins: saved.checkins ?? [],
     memory: saved.memory ?? [],
     health: { claude: { ...blankHealth }, codex: { ...blankHealth }, local: { ...blankHealth } },
     remote: { installed: false, running: false, host: '', https: false, serving: false, url: '', detail: 'checking…' },
@@ -87,7 +94,7 @@ bus.setMaxListeners(200);
 let saveTimer: NodeJS.Timeout | null = null;
 function writeState() {
   saveTimer = null;
-  const { health: _h, mock: _m, remote: _r, pushDevices: _p, connectorsReady: _c, deviceRequests: _d, thisDevice: _t, bot: _b, botWebhook: _w, playbooks: _pb, ...persisted } = state;
+  const { health: _h, mock: _m, remote: _r, pushDevices: _p, connectorsReady: _c, deviceRequests: _d, thisDevice: _t, bot: _b, botWebhook: _w, playbooks: _pb, nextCheckin: _nc, ...persisted } = state;
   const tmp = STATE_FILE + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify(persisted, null, 2));
   fs.renameSync(tmp, STATE_FILE);

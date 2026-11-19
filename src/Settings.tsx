@@ -60,13 +60,14 @@ const LABEL: Partial<Record<keyof Settings, string>> = {
   approvals: 'Ask before risky steps',
   approvalTimeoutMin: 'Skip unanswered steps after',
   notifications: 'Desktop notifications',
+  checkins: 'Check-ins',
   phoneNotifications: 'Phone notifications',
 };
 const SECTION_OF: Partial<Record<keyof Settings, Section>> = {
   pmProvider: 'models', defaultWorkerProvider: 'models', pmModel: 'models', claudeWorkerModel: 'models', codexWorkerModel: 'models',
   localModel: 'models', localBaseUrl: 'models', maxConcurrentAgents: 'models', fallback: 'models',
   autonomy: 'safety', approvals: 'safety', approvalTimeoutMin: 'safety',
-  connectors: 'email', notifications: 'phone', phoneNotifications: 'phone',
+  connectors: 'email', notifications: 'phone', phoneNotifications: 'phone', checkins: 'phone',
 };
 function show(k: keyof Settings, v: unknown): string {
   if (v === '' || v == null) return k === 'localModel' ? 'Auto' : 'CLI default';
@@ -90,7 +91,15 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
   const [saved, setSaved] = useState('');
-  const s: Settings = { ...app.settings, ...draft, connectors: { ...app.settings.connectors, ...(draft.connectors ?? {}) } };
+  const s: Settings = {
+    ...app.settings,
+    ...draft,
+    connectors: { ...app.settings.connectors, ...(draft.connectors ?? {}) },
+    checkins: { ...app.settings.checkins, ...(draft.checkins ?? {}) },
+  };
+  const setCheckins = (patch: Partial<Settings['checkins']>) => save({ checkins: { ...s.checkins, ...patch } });
+  const [checking2, setChecking2] = useState('');
+  const lastCheckin = app.checkins[app.checkins.length - 1];
   const save = (patch: Partial<Settings>) => {
     setSaved('');
     setSaveError('');
@@ -99,6 +108,13 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
   const changes: { key: string; section: Section; text: string }[] = [];
   for (const [k, v] of Object.entries(draft) as [keyof Settings, any][]) {
     const was = app.settings[k] as any;
+    if (k === 'checkins') {
+      const names: Record<string, string> = { mode: 'Check-ins', morning: 'Morning check-in', evening: 'Evening check-in', allClear: 'Tell me when all is clear' };
+      const showC = (f: string, x: any) => (f === 'mode' ? ({ off: 'Off', morning: 'Every morning', twice: 'Morning and evening' } as any)[x] : f === 'allClear' ? (x ? 'yes' : 'no') : x);
+      for (const f of ['mode', 'morning', 'evening', 'allClear'] as const)
+        if (v?.[f] !== undefined && v[f] !== was[f]) changes.push({ key: `checkins.${f}`, section: 'phone', text: `${names[f]}: ${showC(f, was[f])} → ${showC(f, v[f])}` });
+      continue;
+    }
     if (k === 'connectors') {
       for (const c of ['email', 'calendar'] as const)
         if (v?.[c] !== undefined && v[c] !== was[c]) changes.push({ key: `connectors.${c}`, section: 'email', text: `${c === 'email' ? 'Gmail' : 'Google Calendar'}: ${v[c] ? 'on' : 'off'}` });
@@ -342,6 +358,61 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
 
           {section === 'phone' && (<>
           <PhoneSettings app={app} phoneNotifications={s.phoneNotifications} onPhoneNotifications={(v) => save({ phoneNotifications: v })} />
+
+          <h3>Check-ins</h3>
+          <p className="hint">
+            Chief looks over everything (deadlines, stalled or failed work, steps waiting for your OK, today’s schedule) and tells you what needs you. The look-over itself costs nothing; Chief only gets involved, and only messages you, when it finds something.
+          </p>
+          <div className="choices">
+            {(
+              [
+                ['off', 'Off', 'No check-ins. You can still ask: /checkin.'],
+                ['morning', 'Every morning', 'One look-over a day.'],
+                ['twice', 'Morning and evening', 'A second one at the end of the day.'],
+              ] as const
+            ).map(([id, title, body]) => (
+              <button key={id} className={`choice ${s.checkins.mode === id ? 'on' : ''}`} onClick={() => setCheckins({ mode: id })}>
+                <b>{title}</b>
+                <span>{body}</span>
+              </button>
+            ))}
+          </div>
+          {s.checkins.mode !== 'off' && (
+            <div className="grid2">
+              <Field label="Morning check-in">
+                <input type="time" value={s.checkins.morning} onChange={(e) => e.target.value && setCheckins({ morning: e.target.value })} />
+              </Field>
+              {s.checkins.mode === 'twice' && (
+                <Field label="Evening check-in">
+                  <input type="time" value={s.checkins.evening} onChange={(e) => e.target.value && setCheckins({ evening: e.target.value })} />
+                </Field>
+              )}
+            </div>
+          )}
+          <label className="connector checkin-allclear">
+            <input type="checkbox" checked={s.checkins.allClear} onChange={(e) => setCheckins({ allClear: e.target.checked })} />
+            <span className="grow">
+              <b>Tell me when all is clear too</b>
+              <small>Otherwise a check-in with nothing to report stays quiet.</small>
+            </span>
+          </label>
+          <div className="checkin-status">
+            <span className="grow muted">
+              {lastCheckin ? `Last: ${new Date(lastCheckin.at).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}, ${lastCheckin.summary}` : 'No check-ins yet.'}
+              {app.nextCheckin ? ` Next: ${new Date(app.nextCheckin).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}.` : ''}
+            </span>
+            <button
+              className="btn ghost small"
+              onClick={async () => {
+                setChecking2('…');
+                const r: any = await api('POST', '/checkin', {});
+                setChecking2(r.woke ? 'Chief is looking into it; its note will appear in the chat.' : r.summary);
+              }}
+            >
+              Check in now
+            </button>
+          </div>
+          {checking2 && <p className="hint">{checking2}</p>}
 
           <h3>Desktop notifications</h3>
           <div className="choices">

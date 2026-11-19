@@ -656,7 +656,12 @@ function startTurn(agent: Agent, message: string, retried = false) {
       // Chief speaking up on its own (not answering you) is what you'd want to hear about.
       if (ok && pmTrigger !== 'user' && agent.result.trim())
         notify({
-          title: pmTrigger === 'bot' ? `Chief answered ${[...new Set(pmItems.flatMap((i) => (i.bot ? [i.bot.from] : [])))].join(', ')}` : 'Chief',
+          title:
+            pmTrigger === 'bot'
+              ? `Chief answered ${[...new Set(pmItems.flatMap((i) => (i.bot ? [i.bot.from] : [])))].join(', ')}`
+              : pmItems.some((i) => i.text.startsWith('Check-in ('))
+                ? 'Chief check-in'
+                : 'Chief',
           body: agent.result,
           reason: pmTrigger === 'scheduled' ? 'scheduled' : 'update',
         });

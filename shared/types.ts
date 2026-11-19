@@ -231,6 +231,18 @@ export interface Settings {
   /** When Claude or Codex hits its usage limit. cloud: move the work to the other one.
    *  any: also to the local model. off: wait for the limit to reset. */
   fallback: 'cloud' | 'any' | 'off';
+  /** Daily check-ins: Chief reviews everything and tells you what needs you. Times are HH:MM, local. */
+  checkins: { mode: 'off' | 'morning' | 'twice'; morning: string; evening: string; allClear: boolean };
+}
+
+/** One check-in: what Chief's review found, and whether it woke Chief to deal with it. */
+export interface CheckinRun {
+  at: number;
+  /** "2026-11-19 08:00" for a scheduled one; none for "Check in now". */
+  slot?: string;
+  items: number;
+  woke: boolean;
+  summary?: string;
 }
 
 /** A subscription that said its usage limit is used up. */
@@ -312,6 +324,10 @@ export interface AppState {
   /** Bot inbox: whether a key is set (the key itself is never sent), and recent messages. */
   bot: { enabled: boolean; createdAt?: number; tail?: string };
   botMessages: BotMessage[];
+  /** Recent check-ins, newest last. */
+  checkins: CheckinRun[];
+  /** When the next scheduled check-in is. */
+  nextCheckin?: number;
   /** Playbooks in ~/.chief/playbooks (read from disk; not saved in state.json). */
   playbooks: PlaybookInfo[];
   /** The webhook bots are told about finished work on. The key itself is never sent here. */

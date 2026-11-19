@@ -2671,3 +2671,16 @@ p {
     padding-bottom: calc(10px + env(safe-area-inset-bottom));
   }
 }
+
+.checkin-allclear {
+  margin-top: 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.checkin-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+  font-size: 12.5px;
+}

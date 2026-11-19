@@ -8,6 +8,7 @@ import { bus, changed, flush, readEvents, state, HOME } from './store.ts';
 import { botRoutes, newKey, turnOff } from './bot.ts';
 import { removeWebhook, saveWebhook, testWebhook } from './webhook.ts';
 import { deletePlaybook, playbookFile, writePlaybookFile } from './playbooks.ts';
+import { nextCheckin, runCheckin, startCheckins } from './checkins.ts';
 import { connectTools, deleteAgent, messageAgent, pm, redoAgent, resetPM, retryLimited, stopAgent, undoAgent, userMessage } from './agents.ts';
 import { fileDiff } from './checkpoints.ts';
 import { callTool, mcpHandler, toolsVersion, workerMcpHandler } from './tools.ts';
@@ -31,6 +32,16 @@ const webToken = randomBytes(18).toString('hex');
 connectTools(`http://${HOST}:${PORT}/mcp/${mcpToken}`, callTool, `http://${HOST}:${PORT}/mcp/${webToken}`, toolsVersion);
 pm();
 startScheduler();
+startCheckins();
+state.nextCheckin = nextCheckin();
+// Keep "next check-in" current as days roll over.
+setInterval(() => {
+  const n = nextCheckin();
+  if (n !== state.nextCheckin) {
+    state.nextCheckin = n;
+    changed();
+  }
+}, 60_000).unref();
 setBase(`http://${HOST}:${PORT}`);
 startPush();
 state.remote = tailnet;
@@ -276,6 +287,15 @@ app.post('/api/settings', wrap((req) => {
     state.connectorsReady = available(s.connectors);
   }
   if (Number.isFinite(b.maxConcurrentAgents)) s.maxConcurrentAgents = Math.max(1, Math.min(12, Math.round(b.maxConcurrentAgents)));
+  if (b.checkins && typeof b.checkins === 'object') {
+    const c = b.checkins;
+    const time = (v: unknown) => (typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v) ? v : undefined);
+    if (['off', 'morning', 'twice'].includes(c.mode)) s.checkins.mode = c.mode;
+    if (c.morning !== undefined) s.checkins.morning = time(c.morning) ?? (() => { throw new Error('The morning check-in time should look like 08:00.'); })();
+    if (c.evening !== undefined) s.checkins.evening = time(c.evening) ?? (() => { throw new Error('The evening check-in time should look like 18:00.'); })();
+    if (typeof c.allClear === 'boolean') s.checkins.allClear = c.allClear;
+    state.nextCheckin = nextCheckin();
+  }
   if (['cloud', 'any', 'off'].includes(b.fallback) && b.fallback !== s.fallback) {
     s.fallback = b.fallback;
     // Held work may be able to move now.
@@ -285,6 +305,9 @@ app.post('/api/settings', wrap((req) => {
 }));
 
 // Bot inbox key: shown once when made; only its hash is kept.
+// Check in now: the same review as the scheduled check-ins.
+app.post('/api/checkin', wrap(() => runCheckin('now')));
+
 // Playbooks: the file as it is, for reading and editing in the app.
 app.get('/api/playbooks/:slug', wrap((req) => ({ text: playbookFile(req.params.slug) })));
 app.post('/api/playbooks/:slug', wrap((req) => writePlaybookFile(req.params.slug, String(req.body?.text ?? ''))));
