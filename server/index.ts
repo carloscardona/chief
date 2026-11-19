@@ -193,7 +193,7 @@ const text = (req: express.Request) => {
   return t;
 };
 
-app.post('/api/chat', wrap((req) => userMessage(text(req))));
+app.post('/api/chat', wrap((req) => userMessage(text(req), req.body?.playbook ? String(req.body.playbook) : undefined)));
 app.post('/api/pm/stop', wrap(() => stopAgent('pm')));
 app.post('/api/pm/reset', wrap(() => resetPM()));
 app.post('/api/agents/:id/message', wrap((req) => ({ result: messageAgent(req.params.id, text(req), 'user') })));

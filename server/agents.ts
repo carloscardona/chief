@@ -267,9 +267,14 @@ export function resetPM() {
   bus.emit('reset', 'pm');
 }
 
-export function userMessage(text: string) {
-  addEvent('pm', { kind: 'user', text });
-  pmInbox.push({ kind: 'user', text });
+/** A message from the user. With `playbook` (typed as /name), Chief is told to follow it. */
+export function userMessage(text: string, playbook?: string) {
+  if (playbook && !state.playbooks.some((p) => p.slug === playbook)) throw new Error(`There's no playbook called /${playbook}. Type / to see them.`);
+  addEvent('pm', { kind: 'user', text, playbook });
+  pmInbox.push({
+    kind: 'user',
+    text: playbook ? `[The user picked the playbook "${playbook}" for this: read it with get_playbook and follow it, adapting where this case differs.]\n\n${text}` : text,
+  });
   pmPump();
 }
 

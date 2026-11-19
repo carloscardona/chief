@@ -102,6 +102,7 @@ A playbook is how a kind of job was done well, saved so Chief does it the same w
 - After a multi-step job goes well and is likely to come up again, Chief offers once to save it. You can also just say "save that as a playbook".
 - Before planning a job, Chief checks the list (it's in every message Chief gets). When one fits, it reads it, follows it in its tasks and worker briefs, and tells you it's using it.
 - When you correct the result, or Chief learns something while following one, it updates the playbook and says what changed.
+- Type `/` in the chat to pick one: `/quick-product-comparison air fryers under $100` tells Chief to follow it. The same menu has `/playbooks`, `/save` (save the last job as a playbook) and `/new` (new conversation).
 - **Playbooks** in the sidebar shows them: read, edit the file, or delete. Edits made in any other editor show up too.
 - Bots can't create or change playbooks.
 

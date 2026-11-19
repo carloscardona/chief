@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUp, Bell, ChevronRight, RotateCcw, Square, TriangleAlert } from 'lucide-react';
+import { ArrowUp, Bell, BookOpen, ChevronRight, Command as CommandIcon, RotateCcw, Square, TriangleAlert } from 'lucide-react';
 import type { AgentEvent, AppState } from '../shared/types';
 import { describeTool, modelLabel } from '../shared/describe';
 import { api, useStore } from './store';
@@ -36,7 +36,7 @@ const SUGGESTIONS = [
   'Research the best standing desks under $600 and recommend one',
 ];
 
-export function Chat({ app, onOpenAgent, onSettings }: { app: AppState; onOpenAgent: (id: string) => void; onSettings: () => void }) {
+export function Chat({ app, onOpenAgent, onSettings, onPlaybooks }: { app: AppState; onOpenAgent: (id: string) => void; onSettings: () => void; onPlaybooks: () => void }) {
   const events = useStore((s) => s.events.pm) ?? EMPTY;
   const streaming = useStore((s) => s.streaming.pm) ?? '';
   const pm = app.agents.find((a) => a.id === 'pm')!;
@@ -128,7 +128,14 @@ export function Chat({ app, onOpenAgent, onSettings }: { app: AppState; onOpenAg
                   return (
                     <div key={b.ev.id} className={`msg-user ${b.ev.from ? 'from-bot' : ''}`}>
                       {b.ev.from && <span className="msg-from">From {b.ev.from}</span>}
-                      <div>{b.ev.text}</div>
+                      <div>
+                        {b.ev.playbook && (
+                          <span className="msg-playbook" title="Asked Chief to follow this playbook">
+                            <BookOpen size={12} /> {app.playbooks.find((p) => p.slug === b.ev.playbook)?.name ?? b.ev.playbook}
+                          </span>
+                        )}
+                        {b.ev.text}
+                      </div>
                     </div>
                   );
                 case 'text':
@@ -198,14 +205,26 @@ export function Chat({ app, onOpenAgent, onSettings }: { app: AppState; onOpenAg
         </div>
       </div>
 
-      <Composer busy={busy} />
+      <Composer app={app} busy={busy} onPlaybooks={onPlaybooks} />
     </main>
   );
 }
 
-function Composer({ busy }: { busy: boolean }) {
+/** What "/" offers: your playbooks, then a few built-in commands. */
+type Command = { name: string; title: string; hint: string; kind: 'playbook' | 'playbooks' | 'save' | 'new' };
+const BUILTINS: Command[] = [
+  { name: 'playbooks', title: 'Playbooks', hint: 'Open your playbooks', kind: 'playbooks' },
+  { name: 'save', title: 'Save as playbook', hint: 'Ask Chief to save the job you just did as a playbook', kind: 'save' },
+  { name: 'new', title: 'New conversation', hint: 'Start over with Chief (projects, tasks and memory are kept)', kind: 'new' },
+];
+/** "/name rest": a command at the very start of the message. Paths like /Users/… don't match. */
+const COMMAND = /^\/([a-z0-9][a-z0-9-]*)(?:\s+([\s\S]*))?$/;
+
+function Composer({ app, busy, onPlaybooks }: { app: AppState; busy: boolean; onPlaybooks: () => void }) {
   const [text, setText] = useState('');
   const [error, setError] = useState('');
+  const [pick, setPick] = useState(0);
+  const [closed, setClosed] = useState(false);
   const ref = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
@@ -215,30 +234,113 @@ function Composer({ busy }: { busy: boolean }) {
     el.style.height = Math.min(el.scrollHeight, 220) + 'px';
   }, [text]);
 
-  const send = async () => {
-    const t = text.trim();
-    if (!t) return;
+  const commands: Command[] = useMemo(
+    () => [...app.playbooks.map((p) => ({ name: p.slug, title: p.name, hint: p.useWhen || p.description, kind: 'playbook' as const })), ...BUILTINS],
+    [app.playbooks],
+  );
+  // The menu shows while the first word is still being typed.
+  const typing = /^\/[a-z0-9-]*$/i.exec(text);
+  const query = typing ? text.slice(1).toLowerCase() : '';
+  const matches = typing && !closed ? commands.filter((c) => c.name.includes(query) || c.title.toLowerCase().includes(query)) : [];
+  useEffect(() => setPick(0), [query]);
+  useEffect(() => {
+    if (!text.startsWith('/')) setClosed(false);
+  }, [text]);
+
+  const choose = (c: Command) => {
+    setError('');
+    if (c.kind === 'playbook') {
+      setText(`/${c.name} `);
+      ref.current?.focus();
+      return;
+    }
+    setText('');
+    if (c.kind === 'playbooks') onPlaybooks();
+    else if (c.kind === 'new') confirm('Start a new conversation with Chief? Projects, tasks and memory are kept.') && api('POST', '/pm/reset');
+    else if (c.kind === 'save') void post('Save the job we just did as a playbook, so you can do it the same way next time.');
+  };
+
+  const post = async (t: string, playbook?: string) => {
     setText('');
     setError('');
     try {
-      await api('POST', '/chat', { text: t });
+      await api('POST', '/chat', { text: t, playbook });
     } catch (e: any) {
       setError(e.message);
-      setText(t);
+      setText(playbook ? `/${playbook} ${t}` : t);
     }
+  };
+
+  const send = async () => {
+    const t = text.trim();
+    if (!t) return;
+    const m = COMMAND.exec(t);
+    if (m) {
+      const c = commands.find((x) => x.name === m[1]);
+      if (!c) {
+        setError(`There's no playbook or command called /${m[1]}. Type / to see them.`);
+        return;
+      }
+      if (c.kind !== 'playbook') return choose(c);
+      if (!m[2]?.trim()) {
+        setError(`Say what /${c.name} is for, e.g. /${c.name} air fryers under $100.`);
+        return;
+      }
+      return post(m[2].trim(), c.name);
+    }
+    return post(t);
   };
 
   return (
     <div className="composer-wrap">
+      {matches.length > 0 && (
+        <div className="slash-menu" role="listbox">
+          {matches.map((c, i) => (
+            <button
+              key={c.name}
+              role="option"
+              aria-selected={i === pick}
+              className={`slash-item ${i === pick ? 'on' : ''}`}
+              onMouseEnter={() => setPick(i)}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => choose(c)}
+            >
+              {c.kind === 'playbook' ? <BookOpen size={14} /> : <CommandIcon size={14} />}
+              <b>/{c.name}</b>
+              <span>{c.kind === 'playbook' ? c.hint || c.title : c.hint}</span>
+            </button>
+          ))}
+        </div>
+      )}
       <div className="composer">
         <textarea
           ref={ref}
           rows={1}
           autoFocus
           value={text}
-          placeholder="Tell Chief about a project, ask for a status, or change the plan…"
-          onChange={(e) => setText(e.target.value)}
+          placeholder="Tell Chief about a project, ask for a status, or type / for playbooks…"
+          onChange={(e) => {
+            setText(e.target.value);
+            setError('');
+          }}
           onKeyDown={(e) => {
+            if (matches.length) {
+              if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                e.preventDefault();
+                setPick((p) => (p + (e.key === 'ArrowDown' ? 1 : matches.length - 1)) % matches.length);
+                return;
+              }
+              if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing)) {
+                e.preventDefault();
+                choose(matches[pick]);
+                return;
+              }
+              if (e.key === 'Escape') {
+                e.preventDefault();
+                setClosed(true);
+                return;
+              }
+            }
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
               send();
@@ -255,7 +357,11 @@ function Composer({ busy }: { busy: boolean }) {
           </button>
         )}
       </div>
-      {error ? <p className="composer-note err">{error}</p> : <p className="composer-note">Enter to send · Shift+Enter for a new line{busy ? ' · messages sent now are read when Chief finishes this turn' : ''}</p>}
+      {error ? (
+        <p className="composer-note err">{error}</p>
+      ) : (
+        <p className="composer-note">Enter to send · Shift+Enter for a new line · / for playbooks{busy ? ' · messages sent now are read when Chief finishes this turn' : ''}</p>
+      )}
     </div>
   );
 }

@@ -161,6 +161,8 @@ export interface AgentEvent {
   parentToolId?: string;
   /** A message to Chief from a bot, not the user: the bot's name. */
   from?: string;
+  /** The user invoked this playbook with /name. */
+  playbook?: string;
 }
 
 /** A saved playbook: how a kind of job was done well. The steps live in its file. */

@@ -52,7 +52,7 @@ export function App() {
   return (
     <div className={`shell tab-${tab}`}>
       <Sidebar app={app} projectId={projectId} onProject={pickProject} onSettings={() => setSettings(true)} onPlaybooks={() => setPlaybooks(true)} />
-      <Chat app={app} onOpenAgent={setAgentId} onSettings={() => setSettings(true)} />
+      <Chat app={app} onOpenAgent={setAgentId} onSettings={() => setSettings(true)} onPlaybooks={() => setPlaybooks(true)} />
       <Mission app={app} projectId={projectId} onProject={setProjectId} onOpenAgent={setAgentId} activeAgent={agentId} />
       {agentId && <AgentDrawer app={app} agentId={agentId} onClose={() => setAgentId(null)} />}
       {settings && <SettingsModal app={app} onClose={() => setSettings(false)} />}
