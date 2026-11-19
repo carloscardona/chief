@@ -29,6 +29,8 @@ const TOKEN = 'good-token';
 const sessions = new Set<string>();
 let polls = 0;
 let sse = false;
+let execStyle: '' | 'plain' | 'typed' = '';
+const execCalls: any[] = [];
 const created: any[] = [];
 const updated: string[] = [];
 const published: string[] = [];
@@ -63,6 +65,13 @@ const tool = (name: string, a: any) => {
       return { workflow: { id: a.workflowId, active: true, nodes: [{ name: 'Webhook', type: 'n8n-nodes-base.webhook' }, { name: 'Slack', type: 'n8n-nodes-base.slack' }] }, triggerInfo: 'POST a JSON body with "text"' };
     case 'execute_workflow':
       if (a.executionMode !== 'production') return { executionId: null, status: 'error', error: 'wrong mode' };
+      if (execStyle) {
+        const inp = a.inputs;
+        execCalls.push(inp);
+        if (execStyle === 'plain' && inp && ('type' in inp || 'method' in (inp.webhookData ?? {}))) return { __mcpError: `Input validation error: Invalid arguments for tool execute_workflow: inputs: Unrecognized key(s) in object: '${'type' in inp ? 'type' : 'method'}'` };
+        if (execStyle === 'typed' && inp && !('type' in inp)) return { __mcpError: 'Input validation error: inputs.type: Invalid discriminator value. Expected chat | form | webhook' };
+        if (!inp?.webhookData) return { executionId: null, status: 'error', error: 'Trigger node "Webhook" requires inputs matching { webhookData: { headers?, query?, body? } }.' };
+      }
       if (a.workflowId === 'w1' && a.inputs?.webhookData?.body?.text === 'fail') return { executionId: null, status: 'error', error: 'Workflow has multiple triggers' };
       polls = 0;
       return { executionId: 'e1', status: 'started' };
@@ -103,7 +112,11 @@ const server = http.createServer((req, res) => {
       return void res.end(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { tools: names.map((name) => ({ name, description: name, inputSchema: { type: 'object' } })) } }));
     }
     const out = tool(msg.params?.name, msg.params?.arguments ?? {});
-    const reply = { jsonrpc: '2.0', id: msg.id, result: out ? { content: [{ type: 'text', text: JSON.stringify(out) }] } : { content: [{ type: 'text', text: 'unknown tool' }], isError: true } };
+    const reply = {
+      jsonrpc: '2.0',
+      id: msg.id,
+      result: out?.__mcpError ? { content: [{ type: 'text', text: out.__mcpError }], isError: true } : out ? { content: [{ type: 'text', text: JSON.stringify(out) }] } : { content: [{ type: 'text', text: 'unknown tool' }], isError: true },
+    };
     if (sse) {
       res.writeHead(200, { 'Content-Type': 'text/event-stream' });
       res.end(`event: message\ndata: ${JSON.stringify(reply)}\n\n`);
@@ -162,6 +175,23 @@ t('a run is followed until it finishes', run.status === 'success' && run.executi
 t('the output is the last node’s items', run.output?.includes('"ts": "123.45"') ?? false, run.output);
 const bad = await n8n.runWorkflow(found, { workflow: 'w1', body: { text: 'fail' } });
 t('n8n refusing to start it is an error result', bad.status === 'error' && /multiple triggers/.test(bad.error ?? ''), bad.error);
+
+// ---- input shapes: n8n 2.48 (no type, no method) and the documented one (with type)
+execStyle = 'plain';
+const plainRun = await n8n.runWorkflow(found, { workflow: 'w1' });
+t('a webhook run with no input is retried with empty webhookData', plainRun.status === 'success' && execCalls.length === 2 && JSON.stringify(execCalls[1]) === '{"webhookData":{}}', execCalls);
+execCalls.length = 0;
+const bodyRun = await n8n.runWorkflow(found, { workflow: 'w1', body: { text: 'hi' } });
+t('the plain shape is sent: no type, no method', bodyRun.status === 'success' && execCalls.length === 1 && !('type' in execCalls[0]) && !('method' in execCalls[0].webhookData), execCalls);
+execStyle = 'typed';
+execCalls.length = 0;
+const typedRun = await n8n.runWorkflow(found, { workflow: 'w1', body: { text: 'hi' } });
+t('an n8n that wants `type` gets it after its error', typedRun.status === 'success' && execCalls.at(-1)?.type === 'webhook', execCalls);
+execStyle = 'plain';
+execCalls.length = 0;
+const backRun = await n8n.runWorkflow(found, { workflow: 'w1', body: { text: 'hi' } });
+t('and back again if it complains about `type`', backRun.status === 'success' && !('type' in (execCalls.at(-1) ?? {})), execCalls);
+execStyle = '';
 
 // ---- SSE replies and an expired session
 sse = true;

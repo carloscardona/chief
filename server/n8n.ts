@@ -278,12 +278,31 @@ export interface RunArgs {
   method?: string;
 }
 
-function inputsFor(a: RunArgs) {
-  const type = a.input_type ?? (a.chat_input != null ? 'chat' : a.form_data ? 'form' : a.body || a.query ? 'webhook' : undefined);
+type InputKind = 'chat' | 'form' | 'webhook';
+/** How this n8n wants execute_workflow's inputs. n8n's docs show a `type` field and a webhook
+ *  `method`; n8n 2.48 rejects both. Chief starts with the plain shape and learns from n8n's errors. */
+const shape = { type: false, method: false };
+
+function inputsFor(a: RunArgs, kind?: InputKind) {
+  const type = kind ?? a.input_type ?? (a.chat_input != null ? 'chat' : a.form_data ? 'form' : a.body || a.query ? 'webhook' : undefined);
   if (!type) return undefined;
-  if (type === 'chat') return { type, chatInput: String(a.chat_input ?? '') };
-  if (type === 'form') return { type, formData: a.form_data ?? {} };
-  return { type: 'webhook', webhookData: { method: (a.method ?? (a.body ? 'POST' : 'GET')).toUpperCase(), ...(a.query ? { query: a.query } : {}), ...(a.body ? { body: a.body } : {}) } };
+  const t = shape.type ? { type } : {};
+  if (type === 'chat') return { ...t, chatInput: String(a.chat_input ?? '') };
+  if (type === 'form') return { ...t, formData: a.form_data ?? {} };
+  const method = (a.method ?? (a.body ? 'POST' : 'GET')).toUpperCase();
+  return { ...t, webhookData: { ...(shape.method ? { method } : {}), ...(a.query ? { query: a.query } : {}), ...(a.body ? { body: a.body } : {}) } };
+}
+
+/** Read n8n's complaint about the inputs and adjust. False when there's nothing to change. */
+function learn(error: string, state: { kind?: InputKind }): boolean {
+  const KEY: Record<string, InputKind> = { webhookData: 'webhook', chatInput: 'chat', formData: 'form' };
+  const needs = /requires inputs matching \{\s*(webhookData|chatInput|formData)/i.exec(error);
+  if (needs && !state.kind) return void (state.kind = KEY[needs[1]]), true;
+  if (/unrecognized key\(s\)[^']*'type'/i.test(error) && shape.type) return void (shape.type = false), true;
+  if (/unrecognized key\(s\)[^']*'method'/i.test(error) && shape.method) return void (shape.method = false), true;
+  if (/\btype\b[^.]*(required|invalid discriminator)/i.test(error) && !shape.type) return void (shape.type = true), true;
+  if (/\bmethod\b[^.]*required/i.test(error) && !shape.method) return void (shape.method = true), true;
+  return false;
 }
 
 const clip = (s: string, n = MAX_OUTPUT) => (s.length > n ? `${s.slice(0, n)}\n… (${s.length - n} more characters)` : s);
@@ -315,9 +334,22 @@ const RUNNING = new Set(['new', 'running', 'unknown']);
 /** Start a workflow (its published version) and follow it until it finishes. */
 export async function runWorkflow(w: { id: string; name: string }, a: RunArgs): Promise<RunResult> {
   const started = Date.now();
-  const inputs = inputsFor(a);
-  const r = await call('execute_workflow', { workflowId: w.id, executionMode: 'production', ...(a.trigger ? { triggerNodeName: a.trigger } : {}), ...(inputs ? { inputs } : {}) });
   const secs = () => Math.round((Date.now() - started) / 100) / 10;
+  const tried: { kind?: InputKind } = {};
+  let r: any;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const inputs = inputsFor(a, tried.kind);
+    let error = '';
+    try {
+      r = await call('execute_workflow', { workflowId: w.id, executionMode: 'production', ...(a.trigger ? { triggerNodeName: a.trigger } : {}), ...(inputs ? { inputs } : {}) });
+      if (r?.status !== 'error') break;
+      error = String(r?.error ?? '');
+    } catch (e: any) {
+      error = String(e?.message ?? e);
+      r = { status: 'error', error };
+    }
+    if (!learn(error, tried)) break;
+  }
   if (r?.status === 'error' || !r?.executionId) return { workflow: w.name, status: 'error', seconds: secs(), error: String(r?.error ?? 'n8n didn’t start it') };
   const executionId = String(r.executionId);
   while (Date.now() - started < RUN_LIMIT_MS) {
