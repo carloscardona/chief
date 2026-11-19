@@ -11,7 +11,7 @@ const PHONE_NOTIFY: { id: Settings['phoneNotifications']; title: string; body: s
   { id: 'off', title: 'Off', body: 'No phone notifications.' },
 ];
 
-export function PhoneSettings({ app }: { app: AppState }) {
+export function PhoneSettings({ app, phoneNotifications, onPhoneNotifications }: { app: AppState; phoneNotifications: AppState['settings']['phoneNotifications']; onPhoneNotifications: (v: AppState['settings']['phoneNotifications']) => void }) {
   const r = app.remote;
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
@@ -152,7 +152,7 @@ export function PhoneSettings({ app }: { app: AppState }) {
           </button>
           <div className="choices phone-choices">
             {PHONE_NOTIFY.map((n) => (
-              <button key={n.id} className={`choice ${app.settings.phoneNotifications === n.id ? 'on' : ''}`} onClick={() => api('POST', '/settings', { phoneNotifications: n.id })}>
+              <button key={n.id} className={`choice ${phoneNotifications === n.id ? 'on' : ''}`} onClick={() => onPhoneNotifications(n.id)}>
                 <b>{n.title}</b>
                 <span>{n.body}</span>
               </button>

@@ -2558,3 +2558,116 @@ p {
   font-size: 12px;
   vertical-align: 1px;
 }
+
+/* Settings: sections and Save */
+.modal.settings {
+  width: min(900px, calc(100vw - 32px));
+  height: min(760px, calc(100vh - 64px));
+}
+.settings-layout {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 200px 1fr;
+}
+.settings-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 10px;
+  border-right: 1px solid var(--line);
+  overflow-y: auto;
+}
+.settings-tab {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text-2);
+  font-size: 13.5px;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.settings-tab:hover {
+  background: var(--raised);
+  color: var(--text);
+}
+.settings-tab.on {
+  background: var(--raised-2);
+  color: var(--text);
+}
+.settings-tab span {
+  flex: 1;
+}
+.dirty-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex: none;
+}
+.settings-body {
+  min-height: 0;
+}
+.settings-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--line);
+  font-size: 12.5px;
+}
+.settings-foot.dirty {
+  background: var(--accent-soft);
+}
+.settings-changes {
+  min-width: 0;
+  max-height: 84px;
+  overflow-y: auto;
+}
+.settings-changes ul {
+  margin: 2px 0 0;
+  padding-left: 16px;
+}
+.settings-changes .err {
+  color: var(--red);
+}
+.linkish {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.linkish:hover {
+  text-decoration: underline;
+}
+@media (max-width: 720px) {
+  .modal.settings {
+    width: 100vw;
+    height: 100dvh;
+  }
+  .settings-layout {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto 1fr;
+  }
+  .settings-nav {
+    flex-direction: row;
+    overflow-x: auto;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+    padding: 8px 10px;
+  }
+  .settings-tab {
+    flex: none;
+  }
+  .settings-foot {
+    padding-bottom: calc(10px + env(safe-area-inset-bottom));
+  }
+}

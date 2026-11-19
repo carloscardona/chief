@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { RefreshCw, Trash2, X } from 'lucide-react';
+import { Bell, Bot, Brain, Cpu, Mail, RefreshCw, ShieldCheck, Trash2, X } from 'lucide-react';
 import type { AppState, Settings } from '../shared/types';
 import { api } from './store';
 import { PhoneSettings } from './PhoneSettings';
@@ -35,21 +35,105 @@ const AUTONOMY: { id: Settings['autonomy']; title: string; body: string }[] = [
   { id: 'full', title: 'Unrestricted', body: 'All permission checks and sandboxes are off. Agents can run anything your user account can.' },
 ];
 
+type Section = 'models' | 'safety' | 'email' | 'phone' | 'bots' | 'memory';
+const SECTIONS: { id: Section; title: string; icon: typeof Cpu }[] = [
+  { id: 'models', title: 'Models', icon: Cpu },
+  { id: 'safety', title: 'Safety', icon: ShieldCheck },
+  { id: 'email', title: 'Email & calendar', icon: Mail },
+  { id: 'phone', title: 'Phone & alerts', icon: Bell },
+  { id: 'bots', title: 'Bots', icon: Bot },
+  { id: 'memory', title: 'Memory', icon: Brain },
+];
+
+/** How each setting reads in the list of unsaved changes. */
+const LABEL: Partial<Record<keyof Settings, string>> = {
+  pmProvider: 'Chief runs on',
+  defaultWorkerProvider: 'Agents run on',
+  pmModel: 'Chief’s model',
+  claudeWorkerModel: 'Claude agent model',
+  codexWorkerModel: 'Codex agent model',
+  localModel: 'Local model',
+  localBaseUrl: 'LM Studio server',
+  maxConcurrentAgents: 'Agents working at once',
+  fallback: 'When a subscription runs out',
+  autonomy: 'How much agents may do',
+  approvals: 'Ask before risky steps',
+  approvalTimeoutMin: 'Skip unanswered steps after',
+  notifications: 'Desktop notifications',
+  phoneNotifications: 'Phone notifications',
+};
+const SECTION_OF: Partial<Record<keyof Settings, Section>> = {
+  pmProvider: 'models', defaultWorkerProvider: 'models', pmModel: 'models', claudeWorkerModel: 'models', codexWorkerModel: 'models',
+  localModel: 'models', localBaseUrl: 'models', maxConcurrentAgents: 'models', fallback: 'models',
+  autonomy: 'safety', approvals: 'safety', approvalTimeoutMin: 'safety',
+  connectors: 'email', notifications: 'phone', phoneNotifications: 'phone',
+};
+function show(k: keyof Settings, v: unknown): string {
+  if (v === '' || v == null) return k === 'localModel' ? 'Auto' : 'CLI default';
+  const named: Record<string, string> = {
+    claude: 'Claude', codex: 'Codex', local: 'Local', cloud: 'Switch to the other one', any: 'Also use the local model', off: 'Off',
+    edits: 'Careful', auto: 'Balanced', full: 'Unrestricted', risky: 'Ask me', all: 'Everything', scheduled: 'Scheduled',
+  };
+  if (k === 'fallback' && v === 'off') return 'Wait for the reset';
+  if (k === 'approvals' && v === 'off') return 'Don’t ask';
+  if (k === 'approvalTimeoutMin') return Number(v) >= 60 ? `${Number(v) / 60} hour${Number(v) > 60 ? 's' : ''}` : `${v} min`;
+  return named[String(v)] ?? String(v);
+}
+
 export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => void }) {
-  const s = app.settings;
-  const [checking, setChecking] = useState(false);
-  const save = (patch: Partial<Settings>) => api('POST', '/settings', patch);
   // Opened on the phone (through the Tailscale address): what matters there comes first.
   const onPhone = !!app.remote.host && location.hostname === app.remote.host;
+  const [section, setSection] = useState<Section>(onPhone ? 'phone' : 'models');
+  const [checking, setChecking] = useState(false);
+  // Changes wait here until Save, so you see exactly what you're saving.
+  const [draft, setDraft] = useState<Partial<Settings>>({});
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
+  const [saved, setSaved] = useState('');
+  const s: Settings = { ...app.settings, ...draft, connectors: { ...app.settings.connectors, ...(draft.connectors ?? {}) } };
+  const save = (patch: Partial<Settings>) => {
+    setSaved('');
+    setSaveError('');
+    setDraft((d) => ({ ...d, ...patch }));
+  };
+  const changes: { key: string; section: Section; text: string }[] = [];
+  for (const [k, v] of Object.entries(draft) as [keyof Settings, any][]) {
+    const was = app.settings[k] as any;
+    if (k === 'connectors') {
+      for (const c of ['email', 'calendar'] as const)
+        if (v?.[c] !== undefined && v[c] !== was[c]) changes.push({ key: `connectors.${c}`, section: 'email', text: `${c === 'email' ? 'Gmail' : 'Google Calendar'}: ${v[c] ? 'on' : 'off'}` });
+      continue;
+    }
+    if (v === was) continue;
+    changes.push({ key: k, section: SECTION_OF[k] ?? 'models', text: `${LABEL[k] ?? k}: ${show(k, was)} → ${show(k, v)}` });
+  }
+  const dirty = (id: Section) => changes.some((c) => c.section === id);
+  const commit = async () => {
+    setSaving(true);
+    setSaveError('');
+    try {
+      await api('POST', '/settings', draft);
+      setSaved(`Saved ${changes.length} change${changes.length === 1 ? '' : 's'}.`);
+      setDraft({});
+    } catch (e: any) {
+      setSaveError(e.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+  const close = () => {
+    if (changes.length && !confirm(`You have ${changes.length} unsaved change${changes.length === 1 ? '' : 's'}. Close without saving?`)) return;
+    onClose();
+  };
   // Same rule as the server: the loaded model, else the one used last, else the first.
   const lh = app.health.local;
   const autoLocal = lh.loaded?.[0] || (s.lastLocalModel && lh.models?.includes(s.lastLocalModel) ? s.lastLocalModel : '') || lh.models?.[0] || '';
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close();
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  });
 
   const recheck = async () => {
     setChecking(true);
@@ -62,17 +146,27 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
 
   return (
     <>
-      <div className="scrim strong" onClick={onClose} />
-      <section className="modal" role="dialog" aria-label="Settings">
+      <div className="scrim strong" onClick={close} />
+      <section className="modal settings" role="dialog" aria-label="Settings">
         <header>
           <h2>Settings</h2>
-          <button className="icon-btn ghost" onClick={onClose}>
+          <button className="icon-btn ghost" onClick={close}>
             <X size={17} />
           </button>
         </header>
 
-        <div className="modal-body">
-          {onPhone && <PhoneSettings app={app} />}
+        <div className="settings-layout">
+        <nav className="settings-nav">
+          {SECTIONS.filter((x) => !app.mock || (x.id !== 'bots' && x.id !== 'models')).map((x) => (
+            <button key={x.id} className={`settings-tab ${section === x.id ? 'on' : ''}`} onClick={() => setSection(x.id)}>
+              <x.icon size={15} />
+              <span>{x.title}</span>
+              {dirty(x.id) && <i className="dirty-dot" title="Unsaved changes" />}
+            </button>
+          ))}
+        </nav>
+        <div className="modal-body settings-body">
+          {section === 'models' && (<>
           <h3>
             Subscriptions
             <button className="btn ghost small" onClick={recheck} disabled={checking}>
@@ -170,6 +264,9 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
             </>
           )}
 
+          </>)}
+
+          {section === 'safety' && (<>
           <h3>How much agents may do on their own</h3>
           <div className="choices">
             {AUTONOMY.map((a) => (
@@ -209,9 +306,11 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
             </Field>
           )}
           <p className="hint">Codex agents can’t pause to ask, so Chief uses Claude agents for work that may need a risky step.</p>
+          </>)}
 
-          {!app.mock && <BotSettings app={app} />}
+          {section === 'bots' && !app.mock && <BotSettings app={app} />}
 
+          {section === 'email' && (<>
           <h3>Email and calendar</h3>
           <p className="hint">
             From the connectors in your Claude account. Chief can read them and save Gmail drafts; it can’t send, delete or change
@@ -239,7 +338,10 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
             })}
           </div>
 
-          {!onPhone && <PhoneSettings app={app} />}
+          </>)}
+
+          {section === 'phone' && (<>
+          <PhoneSettings app={app} phoneNotifications={s.phoneNotifications} onPhoneNotifications={(v) => save({ phoneNotifications: v })} />
 
           <h3>Desktop notifications</h3>
           <div className="choices">
@@ -251,6 +353,9 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
             ))}
           </div>
 
+          </>)}
+
+          {section === 'memory' && (<>
           <h3>What Chief remembers about you</h3>
           {app.memory.length === 0 ? (
             <p className="hint">Nothing yet. Chief saves durable facts and preferences here as it learns them; you can also just tell it to remember something.</p>
@@ -266,7 +371,41 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
               ))}
             </ul>
           )}
+          <p className="hint">Forgetting something takes effect right away.</p>
+          </>)}
         </div>
+        </div>
+
+        <footer className={`settings-foot ${changes.length ? 'dirty' : ''}`}>
+          <div className="grow settings-changes">
+            {saveError ? (
+              <span className="err">{saveError}</span>
+            ) : changes.length ? (
+              <>
+                <b>
+                  {changes.length} unsaved change{changes.length === 1 ? '' : 's'}
+                </b>
+                <ul>
+                  {changes.map((c) => (
+                    <li key={c.key}>
+                      <button className="linkish" onClick={() => setSection(c.section)}>
+                        {c.text}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              <span className="muted">{saved || 'Nothing changes until you press Save.'}</span>
+            )}
+          </div>
+          <button className="btn ghost" disabled={!changes.length || saving} onClick={() => (setDraft({}), setSaveError(''))}>
+            Discard
+          </button>
+          <button className="btn primary" disabled={!changes.length || saving} onClick={commit}>
+            {saving ? 'Saving…' : 'Save'}
+          </button>
+        </footer>
       </section>
     </>
   );
@@ -303,16 +442,5 @@ function Seg({ value, onChange, options }: { value: string; onChange: (v: string
 }
 
 function Text({ value, placeholder, onSave }: { value: string; placeholder: string; onSave: (v: string) => void }) {
-  const [v, setV] = useState(value);
-  useEffect(() => setV(value), [value]);
-  return (
-    <input
-      value={v}
-      placeholder={placeholder}
-      spellCheck={false}
-      onChange={(e) => setV(e.target.value)}
-      onBlur={() => v !== value && onSave(v)}
-      onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-    />
-  );
+  return <input value={value} placeholder={placeholder} spellCheck={false} onChange={(e) => onSave(e.target.value)} />;
 }
