@@ -192,7 +192,8 @@ export async function listWorkflows(force = false, c = config): Promise<N8nWorkf
   if (!force && c === config && Date.now() - listedAt < LIST_TTL_MS) return workflows;
   try {
     const r = await call('search_workflows', { limit: 200, sortBy: 'name:asc' }, c);
-    const data: any[] = Array.isArray(r?.data) ? r.data : Array.isArray(r) ? r : [];
+    const data: any[] = Array.isArray(r?.data) ? r.data : Array.isArray(r?.workflows) ? r.workflows : Array.isArray(r?.items) ? r.items : Array.isArray(r) ? r : [];
+    if (c === config) console.log(`[chief] n8n: ${data.length} workflow${data.length === 1 ? '' : 's'} seen, ${data.filter((w) => w?.availableInMCP !== false).length} available to MCP${data.length ? '' : ` (reply keys: ${r && typeof r === 'object' ? Object.keys(r).join(', ') || 'none' : typeof r})`}`);
     const list = data
       .filter((w) => w && w.id && w.availableInMCP !== false)
       .map((w) => ({ id: String(w.id), name: String(w.name ?? `Workflow ${w.id}`), description: w.description ? String(w.description).slice(0, 400) : undefined, active: !!w.active, mode: 'ask' as N8nMode }));
