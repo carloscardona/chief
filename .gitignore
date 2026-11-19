@@ -4,3 +4,5 @@ dist
 *.log
 .chief-demo
 .claude/settings.local.json
+mac/.build
+mac/build

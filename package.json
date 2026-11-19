@@ -13,7 +13,8 @@
     "autostart": "scripts/autostart.sh install",
     "autostart:remove": "scripts/autostart.sh remove",
     "autostart:status": "scripts/autostart.sh status",
-    "logs": "scripts/autostart.sh logs"
+    "logs": "scripts/autostart.sh logs",
+    "mac": "scripts/build-mac.sh"
   },
   "dependencies": {
     "express": "^4.21.2",

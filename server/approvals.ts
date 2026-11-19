@@ -109,7 +109,7 @@ export async function gate(agent: Agent, args: any): Promise<{ allow: boolean; m
   addEvent(agent.id, { kind: 'notice', text: `Asked you: ${a.summary}` });
   changed();
   const project = state.projects.find((p) => p.id === agent.projectId);
-  notify({ title: 'Chief needs your OK', body: `${a.summary} (${agent.name}${project ? `, ${project.name}` : ''}). ${a.reason}.`, reason: 'approval', url: '/?approvals' });
+  notify({ title: 'Chief needs your OK', body: `${a.summary} (${agent.name}${project ? `, ${project.name}` : ''}). ${a.reason}.`, reason: 'approval', url: '/?approvals', approvalId: a.id });
 
   let resolve!: Waiter['resolve'];
   const promise = new Promise<{ allow: boolean; message?: string }>((r) => (resolve = r));

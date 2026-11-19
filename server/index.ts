@@ -9,6 +9,7 @@ import { botRoutes, newKey, turnOff } from './bot.ts';
 import { removeWebhook, saveWebhook, testWebhook } from './webhook.ts';
 import { deletePlaybook, playbookFile, writePlaybookFile } from './playbooks.ts';
 import { nextCheckin, runCheckin, startCheckins } from './checkins.ts';
+import { setMacAppCheck } from './notify.ts';
 import { connectTools, deleteAgent, messageAgent, pm, redoAgent, resetPM, retryLimited, stopAgent, undoAgent, userMessage } from './agents.ts';
 import { fileDiff } from './checkpoints.ts';
 import { callTool, mcpHandler, toolsVersion, workerMcpHandler } from './tools.ts';
@@ -170,12 +171,45 @@ const wrap = (fn: (req: express.Request) => unknown) => async (req: express.Requ
 
 app.get('/api/state', (_req, res) => void res.json(state));
 
+/** Mac app windows listening right now: while one is, it shows notifications instead of osascript. */
+let macClients = 0;
+setMacAppCheck(() => macClients > 0);
+
 app.get('/api/agents/:id/events', (req, res) => void res.json(readEvents(req.params.id)));
 
 app.get('/api/stream', (req, res) => {
   res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
   res.flushHeaders();
   const send = (event: string, data: unknown) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+  // The Mac app (its menu bar and notifications) only needs a short summary and the notices.
+  if (req.query.client === 'mac') {
+    // Only an app that shows notifications itself silences the osascript banners.
+    const notifies = req.query.notify === '1';
+    if (notifies) macClients++;
+    const summary = () => ({
+      working: state.agents.filter((a) => a.role === 'worker' && a.status === 'running').length,
+      chiefBusy: state.agents.some((a) => a.role === 'pm' && a.status === 'running'),
+      approvals: state.approvals.filter((a) => a.status === 'pending').map((a) => ({ id: a.id, summary: a.summary, agent: state.agents.find((x) => x.id === a.agentId)?.name ?? '' })),
+    });
+    let last = '';
+    const push = () => {
+      const s = JSON.stringify(summary());
+      if (s !== last) res.write(`event: summary\ndata: ${(last = s)}\n\n`);
+    };
+    push();
+    let t: NodeJS.Timeout | null = null;
+    const onState = () => void (t ??= setTimeout(() => ((t = null), push()), 300));
+    const onNotify = (n: unknown) => send('notify', n);
+    bus.on('state', onState).on('notify', onNotify);
+    const beat = setInterval(() => res.write(': ping\n\n'), 25_000);
+    req.on('close', () => {
+      if (notifies) macClients--;
+      clearInterval(beat);
+      if (t) clearTimeout(t);
+      bus.off('state', onState).off('notify', onNotify);
+    });
+    return;
+  }
   send('state', state);
 
   let pending: NodeJS.Timeout | null = null;

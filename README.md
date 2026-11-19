@@ -95,6 +95,19 @@ Codex agents can't pause to ask, so Chief prefers Claude agents for risky work.
 `send_email` or `edit_calendar` access, and each send, reply, forward or calendar change waits
 for your yes, showing the recipients, subject and text. These can't be "always allowed".
 
+## Mac app
+
+`npm run mac` builds Chief.app (Swift, no Xcode needed) and installs it to `~/Applications/Chief.app`. The app:
+- **Runs Chief's server itself.** It starts it with your PATH, restarts it if it crashes, and stops it cleanly when you quit. It replaces the old start-at-login service; that service's plist is kept as `~/.chief/local.chief.plist.backup`.
+- **Shows Chief in its own window.** Closing the window keeps Chief running in the menu bar. **Quit** (⌘Q) stops Chief, schedules and check-ins included, and asks first.
+- **Has a menu-bar icon** that fills in while agents work and shows a red count when steps wait for your OK. Its menu has:
+  - Approve / Decline for each waiting step;
+  - Check In Now, Restart Chief and Open Logs;
+  - Start at Login.
+- **Shows Mac notifications** while it runs, instead of the old banners. Approval notifications have **Approve** and **Decline** buttons.
+
+The app is signed for this Mac only. If you don't use the app, `npm run autostart` still installs the old background service. Don't run both.
+
 ## Check-ins
 
 Every morning at 8:00 by default (Settings › Phone & alerts › Check-ins: off, morning, or morning and evening, at times you pick), Chief looks over everything:

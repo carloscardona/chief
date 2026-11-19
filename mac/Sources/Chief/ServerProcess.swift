@@ -1,0 +1,245 @@
+import Foundation
+
+/// Runs Chief's server (`node … tsx server/index.ts` in the project folder), restarts it if it
+/// stops on its own, and stops it cleanly when the app quits.
+final class ServerProcess {
+    enum Mode { case starting, running, adopted, stopped, failed(String) }
+
+    private(set) var mode: Mode = .stopped { didSet { onChange?() } }
+    var onChange: (() -> Void)?
+
+    private var process: Process?
+    private var stopping = false
+    private var startedAt = Date()
+    private var backoff: TimeInterval = 2
+    private var log: FileHandle?
+    /// A Chief server already running from this project when the app started (e.g. left over after
+    /// the app was force-quit): the app takes it over instead of starting a second one.
+    private var adoptedPid: pid_t?
+
+    /// The PATH from Carlos's login shell, so the server finds node, claude, codex and lms.
+    private lazy var loginPath: String = {
+        // A login shell's PATH (an interactive one can hang without a terminal), plus the PATH the
+        // old start-at-login service had saved from Terminal, plus the usual places.
+        let home = NSHomeDirectory()
+        var parts: [String] = []
+        for source in [shellPath("-lc") ?? "", savedServicePath() ?? "", "\(home)/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"] {
+            for dir in source.split(separator: ":").map(String.init) where !dir.isEmpty && !parts.contains(dir) { parts.append(dir) }
+        }
+        return parts.joined(separator: ":")
+    }()
+
+    private func savedServicePath() -> String? {
+        for f in [Config.launchdPlist, Config.home + "/local.chief.plist.backup"] {
+            if let d = NSDictionary(contentsOfFile: f), let env = d["EnvironmentVariables"] as? [String: Any], let p = env["PATH"] as? String { return p }
+        }
+        return nil
+    }
+
+    private func shellPath(_ flags: String) -> String? {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/zsh")
+        p.arguments = [flags, "print -r -- $PATH"]
+        let out = Pipe()
+        p.standardOutput = out
+        p.standardError = FileHandle.nullDevice
+        // With input left open, an interactive shell waits for it forever.
+        p.standardInput = FileHandle.nullDevice
+        guard (try? p.run()) != nil else { return nil }
+        let deadline = Date().addingTimeInterval(8)
+        while p.isRunning && Date() < deadline { usleep(50_000) }
+        if p.isRunning { kill(p.processIdentifier, SIGKILL); return nil }
+        let text = String(data: out.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        return text.split(separator: "\n").last.map(String.init)?.trimmingCharacters(in: .whitespaces)
+    }
+
+    private func which(_ name: String) -> String? {
+        for dir in loginPath.split(separator: ":") {
+            let f = "\(dir)/\(name)"
+            if FileManager.default.isExecutableFile(atPath: f) { return f }
+        }
+        return nil
+    }
+
+    /// The app replaces the old start-at-login service. Its plist is kept as a backup in ~/.chief.
+    func retireLaunchdService() -> Bool {
+        guard FileManager.default.fileExists(atPath: Config.launchdPlist) else { return false }
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/launchctl")
+        p.arguments = ["bootout", "gui/\(getuid())/\(Config.launchdLabel)"]
+        try? p.run()
+        p.waitUntilExit()
+        let backup = Config.home + "/local.chief.plist.backup"
+        try? FileManager.default.removeItem(atPath: backup)
+        try? FileManager.default.moveItem(atPath: Config.launchdPlist, toPath: backup)
+        return true
+    }
+
+    /// Start the server, unless one is already answering (then the app just uses it).
+    func ensureRunning(waitForPortFree: Bool = false) {
+        if case .running = mode { return }
+        mode = .starting
+        API.isUp { [weak self] up in
+            guard let self else { return }
+            if up && !waitForPortFree {
+                self.adoptedPid = self.listenerPid()
+                self.mode = self.adoptedPid != nil ? .running : .adopted
+                self.watchAdopted()
+                return
+            }
+            if up {
+                // The old service is still letting go of the port.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.ensureRunning(waitForPortFree: true) }
+                return
+            }
+            self.launch()
+        }
+    }
+
+    private func launch() {
+        // tsx loaded into node itself, so the server is one process the app can watch and stop.
+        let cli = Config.projectDir + "/node_modules/tsx/dist/esm/index.mjs"
+        guard let node = which("node") else { mode = .failed("Couldn’t find node on your PATH."); return }
+        guard FileManager.default.fileExists(atPath: cli) else { mode = .failed("Couldn’t find Chief in \(Config.projectDir). Run npm install there."); return }
+
+        try? FileManager.default.createDirectory(atPath: Config.home + "/logs", withIntermediateDirectories: true)
+        if !FileManager.default.fileExists(atPath: Config.logFile) { FileManager.default.createFile(atPath: Config.logFile, contents: nil) }
+        log = FileHandle(forWritingAtPath: Config.logFile)
+        log?.seekToEndOfFile()
+
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: node)
+        p.arguments = ["--import", URL(fileURLWithPath: cli).absoluteString, "server/index.ts"]
+        p.currentDirectoryURL = URL(fileURLWithPath: Config.projectDir)
+        var env = ProcessInfo.processInfo.environment
+        env["PATH"] = loginPath
+        env["HOME"] = NSHomeDirectory()
+        env["PORT"] = String(Config.port)
+        p.environment = env
+        p.standardOutput = log
+        p.standardError = log
+        p.terminationHandler = { [weak self] proc in
+            DispatchQueue.main.async { self?.ended(proc) }
+        }
+        do {
+            try p.run()
+        } catch {
+            mode = .failed("Couldn’t start Chief: \(error.localizedDescription)")
+            return
+        }
+        process = p
+        startedAt = Date()
+        stopping = false
+        waitUntilUp(tries: 60)
+    }
+
+    private func waitUntilUp(tries: Int) {
+        API.isUp { [weak self] up in
+            guard let self, self.process?.isRunning == true else { return }
+            if up {
+                self.mode = .running
+            } else if tries > 0 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.waitUntilUp(tries: tries - 1) }
+            }
+        }
+    }
+
+    private func ended(_ p: Process) {
+        guard p === process else { return }
+        process = nil
+        try? log?.close()
+        log = nil
+        if stopping { mode = .stopped; return }
+        // It stopped by itself: start it again, waiting longer each time it keeps failing.
+        if Date().timeIntervalSince(startedAt) > 60 { backoff = 2 }
+        mode = .failed("Chief stopped (exit \(p.terminationStatus)); starting it again…")
+        let wait = backoff
+        backoff = min(backoff * 2, 60)
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in self?.ensureRunning() }
+    }
+
+    /// A taken-over server isn't the app's child, so check on it: if it goes, start our own.
+    private func watchAdopted() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+            guard let self else { return }
+            if let pid = self.adoptedPid {
+                if kill(pid, 0) == 0 { return self.watchAdopted() }
+                self.adoptedPid = nil
+                self.mode = .stopped
+                self.ensureRunning()
+            } else if case .adopted = self.mode {
+                API.isUp { up in
+                    if up { self.watchAdopted() } else { self.mode = .stopped; self.ensureRunning() }
+                }
+            }
+        }
+    }
+
+    /// The process listening on Chief's port, if it's this project's server.
+    private func listenerPid() -> pid_t? {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/sbin/lsof")
+        p.arguments = ["-nP", "-iTCP:\(Config.port)", "-sTCP:LISTEN", "-t"]
+        let out = Pipe()
+        p.standardOutput = out
+        p.standardError = FileHandle.nullDevice
+        guard (try? p.run()) != nil else { return nil }
+        p.waitUntilExit()
+        let text = String(data: out.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        guard let pid = text.split(separator: "\n").first.flatMap({ pid_t($0) }) else { return nil }
+        // Only take over our own server, never something else on the port.
+        let ps = Process()
+        ps.executableURL = URL(fileURLWithPath: "/bin/ps")
+        ps.arguments = ["-o", "command=", "-p", String(pid)]
+        let o2 = Pipe()
+        ps.standardOutput = o2
+        try? ps.run()
+        ps.waitUntilExit()
+        let cmd = String(data: o2.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        let cwd = Process()
+        cwd.executableURL = URL(fileURLWithPath: "/usr/sbin/lsof")
+        cwd.arguments = ["-a", "-p", String(pid), "-d", "cwd", "-Fn"]
+        let o3 = Pipe()
+        cwd.standardOutput = o3
+        cwd.standardError = FileHandle.nullDevice
+        try? cwd.run()
+        cwd.waitUntilExit()
+        let dir = String(data: o3.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        return cmd.contains("server/index.ts") && dir.contains("n\(Config.projectDir)") ? pid : nil
+    }
+
+    /// Stop the server and wait for it (agents it started are stopped by the server itself).
+    func stop(then done: @escaping () -> Void) {
+        if process == nil, let pid = adoptedPid {
+            adoptedPid = nil
+            kill(pid, SIGTERM)
+            DispatchQueue.global().async {
+                let deadline = Date().addingTimeInterval(8)
+                while kill(pid, 0) == 0 && Date() < deadline { usleep(100_000) }
+                if kill(pid, 0) == 0 { kill(pid, SIGKILL) }
+                DispatchQueue.main.async { self.mode = .stopped; done() }
+            }
+            return
+        }
+        guard let p = process, p.isRunning else { mode = .stopped; done(); return }
+        stopping = true
+        p.terminate()
+        let pid = p.processIdentifier
+        DispatchQueue.global().async {
+            let deadline = Date().addingTimeInterval(8)
+            while p.isRunning && Date() < deadline { usleep(100_000) }
+            if p.isRunning { kill(pid, SIGKILL) }
+            DispatchQueue.main.async { done() }
+        }
+    }
+
+    func restart() {
+        if case .adopted = mode { return }
+        stop { [weak self] in
+            self?.mode = .stopped
+            self?.ensureRunning()
+        }
+    }
+
+    var isOurs: Bool { process?.isRunning == true || adoptedPid != nil }
+}

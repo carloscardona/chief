@@ -10,7 +10,13 @@ export interface Notice {
   reason: 'reminder' | 'scheduled' | 'update' | 'approval' | 'limit';
   /** Where tapping the notification should open. */
   url?: string;
+  /** Approval notices: which approval, so the Mac app's Approve/Decline buttons can answer it. */
+  approvalId?: string;
 }
+
+let macApp = () => false;
+/** The Mac app shows notifications itself while it's connected. */
+export const setMacAppCheck = (fn: () => boolean) => (macApp = fn);
 
 const plain = (s: string) =>
   s
@@ -27,9 +33,11 @@ export const wanted = (mode: 'all' | 'scheduled' | 'off', reason: Notice['reason
 export function notify(n: Notice) {
   const body = plain(n.body);
   const clipped = body.length > 240 ? body.slice(0, 239) + '…' : body;
+  // Whether this Mac shows it, by the desktop notification setting (the Mac app goes by this too).
+  const desktop = n.reason === 'approval' ? state.settings.notifications !== 'off' : wanted(state.settings.notifications, n.reason);
   // Every channel gets it; each applies its own setting.
-  bus.emit('notify', { ...n, body: clipped });
-  if (!(n.reason === 'approval' ? state.settings.notifications !== 'off' : wanted(state.settings.notifications, n.reason)) || process.platform !== 'darwin' || state.mock) return;
+  bus.emit('notify', { ...n, body: clipped, desktop });
+  if (!desktop || process.platform !== 'darwin' || state.mock || macApp()) return;
   // Pass the text as arguments, never inside the script, so nothing in it can be read as AppleScript.
   execFile(
     'osascript',
