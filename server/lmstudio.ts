@@ -96,3 +96,15 @@ async function prepare(base: string, wanted: string, onStep: (s: string) => void
   if (!after?.loaded) throw new Error(`LM Studio didn't finish loading ${m.id}.`);
   return m.id;
 }
+
+/** Free the memory LM Studio is using for Chief: unload every model and stop its server.
+ *  (LM Studio itself stays open.) The next local job starts and loads it again. */
+export async function stopLocal(base: string): Promise<void> {
+  if (!isLocalLmStudio(base)) throw new Error('Chief can only stop LM Studio on this Mac.');
+  pending = null;
+  await lms(['unload', '--all'], 60_000).catch((e) => {
+    // Nothing loaded is fine.
+    if (!/no models|not loaded|nothing/i.test(String(e?.message))) throw e;
+  });
+  await lms(['server', 'stop'], 30_000).catch(() => {});
+}

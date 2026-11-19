@@ -10,6 +10,7 @@ import { removeWebhook, saveWebhook, testWebhook } from './webhook.ts';
 import { deletePlaybook, playbookFile, writePlaybookFile } from './playbooks.ts';
 import { nextCheckin, runCheckin, startCheckins } from './checkins.ts';
 import { setMacAppCheck } from './notify.ts';
+import { stopLocal } from './lmstudio.ts';
 import { connectTools, deleteAgent, messageAgent, pm, redoAgent, resetPM, retryLimited, stopAgent, undoAgent, userMessage } from './agents.ts';
 import { fileDiff } from './checkpoints.ts';
 import { callTool, mcpHandler, toolsVersion, workerMcpHandler } from './tools.ts';
@@ -367,6 +368,19 @@ app.post('/api/settings', wrap((req) => {
     setImmediate(() => retryLimited());
   }
   changed();
+}));
+
+// Stop the local model: pause it, stop local agents, unload it and stop LM Studio's server.
+app.post('/api/local/stop', wrap(async () => {
+  const pmOnLocal = state.agents.some((a) => a.role === 'pm' && a.status === 'running' && a.provider === 'local');
+  if (pmOnLocal) throw new Error('Chief is answering on the local model right now. Try again when it has finished.');
+  state.settings.paused.local = true;
+  const stopped = state.agents.filter((a) => a.role === 'worker' && a.provider === 'local' && (a.status === 'running' || a.status === 'queued'));
+  for (const a of stopped) stopAgent(a.id);
+  changed();
+  await stopLocal(state.settings.localBaseUrl);
+  await refreshHealth();
+  return { stoppedAgents: stopped.length };
 }));
 
 // Bot inbox key: shown once when made; only its hash is kept.

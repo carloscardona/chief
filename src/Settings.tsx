@@ -211,7 +211,7 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
                   <div className="grow">
                     <b>
                       {k === 'claude' ? 'Claude (Claude Code)' : k === 'codex' ? 'OpenAI (Codex)' : 'Local models (LM Studio)'}
-                      {s.paused?.[k] && <span className="paused-tag">Paused</span>}
+                      {s.paused?.[k] && <span className="paused-tag">{k === 'local' && !(h.loaded?.length ?? 0) ? 'Stopped' : 'Paused'}</span>}
                     </b>
                     <span>{h.version || '—'}</span>
                   </div>
@@ -222,6 +222,23 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
                   >
                     {s.paused?.[k] ? 'Resume' : 'Pause'}
                   </button>
+                  {k === 'local' && (h.loaded?.length ?? 0) > 0 && (
+                    <button
+                      className="btn ghost small"
+                      title="Pause it, stop local agents, unload the model and stop LM Studio’s server to free memory"
+                      onClick={async () => {
+                        const running = app.agents.filter((a) => a.role === 'worker' && a.provider === 'local' && (a.status === 'running' || a.status === 'queued')).length;
+                        if (!confirm(`Stop the local model? Chief pauses it, ${running ? `stops ${running} local agent${running > 1 ? 's' : ''}, ` : ''}unloads ${h.loaded!.join(', ')} from LM Studio and stops LM Studio’s server to free memory. Resume loads it again when it’s next needed.`)) return;
+                        try {
+                          await api('POST', '/local/stop', {});
+                        } catch (e: any) {
+                          alert(e.message);
+                        }
+                      }}
+                    >
+                      Stop
+                    </button>
+                  )}
                   {limited ? (
                     <span className="provider-limit" title={lim.message}>
                       Usage limit reached · {lim.known ? 'resets' : 'tries again'} {fmtTime(lim.until)}

@@ -156,6 +156,8 @@ Settings › Models has a **Pause** button on each provider (Claude, Codex, loca
 - **Local model paused:** local agents wait and quick jobs are off. If Chief runs on the local model, it moves to Claude or Codex.
 - **Everything paused:** Chief waits and answers when you resume one.
 
+The local model also has **Stop**. It pauses the model, stops any local agents, unloads the model from LM Studio and stops LM Studio's server, which frees about 6 GB of memory. LM Studio itself stays open. After **Resume**, the next local job starts the server and loads the model again (about 30–45 s).
+
 **Resume** picks everything back up. The sidebar shows "Paused" while it's paused.
 
 ## When a subscription runs out
