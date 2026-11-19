@@ -29,6 +29,9 @@ const TOKEN = 'good-token';
 const sessions = new Set<string>();
 let polls = 0;
 let sse = false;
+const created: any[] = [];
+const updated: string[] = [];
+const published: string[] = [];
 const hits: { headers: http.IncomingHttpHeaders; body: any }[] = [];
 let webhookReplies: number[] = [];
 const workflows = [
@@ -40,7 +43,23 @@ const tool = (name: string, a: any) => {
   switch (name) {
     case 'search_workflows':
       return { data: workflows, count: workflows.length };
+    case 'create_workflow_from_code':
+      created.push(a);
+      return { workflowId: 'new1', name: a.name ?? 'Time webhook' };
+    case 'update_workflow':
+      updated.push(a.workflowId);
+      return { success: true };
+    case 'publish_workflow':
+      published.push(a.workflowId);
+      return { success: true };
+    case 'test_workflow':
+      return { executionId: 't1', status: 'success' };
+    case 'list_credentials':
+      return { data: [{ id: 'c1', name: 'Slack account', type: 'slackApi' }] };
+    case 'update_credential_description':
+      return { success: true };
     case 'get_workflow_details':
+      if (a.workflowId === 'new1') return { workflow: { id: 'new1', name: 'Time webhook', active: published.includes('new1') } };
       return { workflow: { id: a.workflowId, active: true, nodes: [{ name: 'Webhook', type: 'n8n-nodes-base.webhook' }, { name: 'Slack', type: 'n8n-nodes-base.slack' }] }, triggerInfo: 'POST a JSON body with "text"' };
     case 'execute_workflow':
       if (a.executionMode !== 'production') return { executionId: null, status: 'error', error: 'wrong mode' };
@@ -78,6 +97,11 @@ const server = http.createServer((req, res) => {
     }
     if (!sid || !sessions.has(sid)) return void res.writeHead(404).end('{"error":"session not found"}');
     if (msg.id === undefined) return void res.writeHead(202).end();
+    if (msg.method === 'tools/list') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      const names = ['search_workflows', 'get_workflow_details', 'execute_workflow', 'create_workflow_from_code', 'update_workflow', 'publish_workflow', 'test_workflow', 'list_credentials', 'update_credential_description', 'create_agent', 'get_workflow_sdk_reference'];
+      return void res.end(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { tools: names.map((name) => ({ name, description: name, inputSchema: { type: 'object' } })) } }));
+    }
     const out = tool(msg.params?.name, msg.params?.arguments ?? {});
     const reply = { jsonrpc: '2.0', id: msg.id, result: out ? { content: [{ type: 'text', text: JSON.stringify(out) }] } : { content: [{ type: 'text', text: 'unknown tool' }], isError: true } };
     if (sse) {
@@ -180,6 +204,70 @@ t('a 4xx is not retried and shows as failed', rem?.status === 'failed' && state.
 n8n.saveEvents({ on: ['checkin'] });
 n8n.emit('limit', { title: 'Codex usage limit reached' });
 t('events Carlos unticked are not queued', state.n8nOutbox.filter((x) => x.event === 'limit').length === 1);
+
+// ---- the agents' n8n proxy (building and fixing)
+const { proxyRpc } = await import('./n8nproxy.ts');
+const { decide } = await import('./approvals.ts');
+const agent: any = { id: 'ag_builder', role: 'worker', name: 'n8n builder', n8n: true, projectId: undefined, activity: '' };
+const plain: any = { ...agent, id: 'ag_plain', n8n: false };
+const rpc = (a: any, method: string, params?: any) => proxyRpc(a, { jsonrpc: '2.0', id: 1, method, params }) as Promise<any>;
+const callP = (a: any, name: string, args: any) => rpc(a, 'tools/call', { name, arguments: args }).then((r) => r.result);
+const pending = () => state.approvals.filter((x) => x.status === 'pending');
+const answerNext = async (d: 'approve' | 'deny') => {
+  for (let i = 0; i < 100 && !pending().length; i++) await sleep(10);
+  const a = pending()[0];
+  if (a) decide(a.id, d);
+  return a;
+};
+
+let off = await callP(agent, 'list_credentials', {});
+t('with building off, the proxy refuses', off.isError && /switched off/.test(off.content[0].text));
+n8n.setBuild(true);
+const listed = (await rpc(agent, 'tools/list')).result.tools.map((x: any) => x.name);
+t('tools/list leaves out credential changes and agent tools', listed.includes('create_workflow_from_code') && !listed.includes('update_credential_description') && !listed.includes('create_agent'), listed);
+t('an agent without n8n access gets no tools', (await rpc(plain, 'tools/list')).result.tools.length === 0);
+const creds = await callP(agent, 'list_credentials', {});
+t('reading tools pass straight through', !creds.isError && creds.content[0].text.includes('Slack account'));
+const blocked = await callP(agent, 'update_credential_description', { credentialId: 'c1', description: 'x' });
+t('credential changes are blocked', blocked.isError && created.length === 0);
+const made = await callP(agent, 'create_workflow_from_code', { code: 'workflow(...)', name: 'Time webhook' });
+t('creating a workflow needs no OK, and is recorded as built by Chief', !made.isError && n8n.isBuilt('new1') && pending().length === 0);
+await callP(agent, 'update_workflow', { workflowId: 'new1', operations: [{ op: 'x' }] });
+t('editing an unpublished workflow Chief built needs no OK', updated.includes('new1') && pending().length === 0);
+const upd = callP(agent, 'update_workflow', { workflowId: 'w1', operations: [{ op: 'a' }, { op: 'b' }] });
+const ap1 = await answerNext('deny');
+const updR = await upd;
+t('editing one of Carlos’s workflows asks first; declined means not changed', ap1?.summary === 'Change n8n workflow “Post to Slack” (2 edits)' && updR.isError && !updated.includes('w1'), ap1?.summary);
+const pub = callP(agent, 'publish_workflow', { workflowId: 'new1' });
+const ap2 = await answerNext('approve');
+await pub;
+t('publishing asks first, and runs after Approve', ap2?.tool === 'n8n-build:publish_workflow' && published.includes('new1'), ap2?.summary);
+try {
+  const tst = callP(agent, 'test_workflow', { workflowId: 'new1', pinData: {} });
+  const ap3 = await answerNext('approve');
+  t('a test run asks first', ap3?.summary.startsWith('Test-run') ?? false, ap3?.summary);
+  await tst;
+} catch (e: any) {
+  t('a test run asks first', false, e.message);
+}
+const upd2 = callP(agent, 'update_workflow', { workflowId: 'new1', operations: [{ op: 'y' }] });
+const ap4 = await answerNext('approve');
+await upd2;
+t('once Chief’s workflow is published, edits ask too', !!ap4 && ap4.summary.startsWith('Change'), ap4?.summary);
+const always = callP(agent, 'publish_workflow', { workflowId: 'new1' });
+const ap5 = await (async () => {
+  for (let i = 0; i < 100 && !pending().length; i++) await sleep(10);
+  return pending()[0];
+})();
+let refused = false;
+try {
+  decide(ap5.id, 'approve', true);
+} catch {
+  refused = true;
+}
+decide(ap5.id, 'deny');
+await always;
+t('“always allow” is refused for building steps', refused);
 
 n8n.removeN8n();
 t('disconnecting n8n keeps the events part', !state.n8n.configured && state.n8n.events.configured);

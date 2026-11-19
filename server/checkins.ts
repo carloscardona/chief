@@ -1,7 +1,7 @@
 // Check-ins: once or twice a day, Chief looks over everything and tells Carlos only what needs him.
 // The review itself is plain code and costs nothing; Chief (a model) is woken only when it finds
 // something, to handle the routine follow-ups and write the note.
-import { emit } from './n8n.ts';
+import { emit, recentFailures } from './n8n.ts';
 import type { CheckinRun } from '../shared/types.ts';
 import { changed, state } from './store.ts';
 import { notify } from './notify.ts';
@@ -80,6 +80,16 @@ export function review(now = Date.now()): { section: string; items: string[] }[]
     state.schedules
       .filter((s) => s.status === 'active' && s.nextRun && localDate(s.nextRun) === today && s.nextRun > now)
       .map((s) => `${new Date(s.nextRun).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} ${s.kind}: ${s.title}`),
+  );
+  // n8n runs that failed since the last check-in (only while Chief may fix workflows).
+  const last = state.checkins.at(-1)?.at ?? now - DAY;
+  const n8nFailed = recentFailures(last);
+  add(
+    'n8n workflows that failed',
+    [...new Set(n8nFailed.map((f) => f.workflowId))].map((id) => {
+      const runs = n8nFailed.filter((f) => f.workflowId === id);
+      return `"${runs[0].name}" (workflow ${id}) failed ${runs.length} time${runs.length > 1 ? 's' : ''}, latest execution ${runs.at(-1)!.executionId}; offer the user a fix (an agent with n8n access), don't start one unasked`;
+    }),
   );
   return out;
 }

@@ -9,7 +9,8 @@ import { botRoutes, newKey, turnOff } from './bot.ts';
 import { removeWebhook, saveWebhook, testWebhook } from './webhook.ts';
 import { deletePlaybook, playbookFile, writePlaybookFile } from './playbooks.ts';
 import { nextCheckin, runCheckin, startCheckins } from './checkins.ts';
-import { emit as emitN8n, refreshN8n, removeEvents, removeN8n, saveEvents, saveN8n, setChiefUrl, setMode, startN8n, testEvents } from './n8n.ts';
+import { proxyRpc } from './n8nproxy.ts';
+import { emit as emitN8n, setBuild, refreshN8n, removeEvents, removeN8n, saveEvents, saveN8n, setChiefUrl, setMode, startN8n, testEvents } from './n8n.ts';
 import { setMacAppCheck } from './notify.ts';
 import { stopLocal } from './lmstudio.ts';
 import { connectTools, deleteAgent, messageAgent, pm, redoAgent, resetPM, retryLimited, stopAgent, undoAgent, userMessage } from './agents.ts';
@@ -172,6 +173,14 @@ app.all('/mcp/gate/:token', async (req, res) => {
   if (!agent) return void res.status(404).end();
   if (req.method !== 'POST') return void res.status(405).set('Allow', 'POST').end();
   const out = await gateRpc(agent, req.body ?? {});
+  return void (out ? res.json(out) : res.status(202).end());
+});
+
+app.all('/mcp/n8n/:token', async (req, res) => {
+  const agent = agentForToken(req.params.token);
+  if (!agent || !agent.n8n) return void res.status(404).end();
+  if (req.method !== 'POST') return void res.status(405).set('Allow', 'POST').end();
+  const out = await proxyRpc(agent, req.body ?? {});
   return void (out ? res.json(out) : res.status(202).end());
 });
 
@@ -410,6 +419,7 @@ app.post('/api/n8n', wrap(async (req) => {
   const b = req.body ?? {};
   if (b.action === 'off') return removeN8n();
   if (b.action === 'refresh') return refreshN8n();
+  if (b.action === 'build') return setBuild(!!b.on);
   return saveN8n(b);
 }));
 app.post('/api/n8n/workflows/:id', wrap((req) => setMode(req.params.id, req.body?.mode)));

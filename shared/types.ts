@@ -128,6 +128,8 @@ export interface Agent {
   /** PM only: the version of Chief's tools it last saw, to notice when they changed. */
   toolsVersion?: string;
   /** Connectors this agent may read, granted by Chief for its task. */
+  /** May build, change and fix n8n workflows (through Chief's n8n proxy). */
+  n8n?: boolean;
   access?: Access[];
   createdAt: number;
   updatedAt: number;
@@ -326,6 +328,7 @@ export interface N8nWorkflow {
   /** Published in n8n (only published workflows can run). */
   active: boolean;
   mode: N8nMode;
+  builtByChief?: boolean;
 }
 /** n8n as Chief sees it. The access token and the events secret are never sent here. */
 export interface N8nInfo {
@@ -335,6 +338,11 @@ export interface N8nInfo {
   checkedAt?: number;
   error?: string;
   events: { configured: boolean; host?: string; on: N8nEvent[]; failed?: number; lastError?: string };
+  /** Chief's agents may build, change and fix workflows. */
+  build: boolean;
+  built?: { id: string; name: string; at: number }[];
+  /** Recent failed runs of workflows Chief knows. */
+  failures?: { workflowId: string; name: string; executionId: string; at: number }[];
 }
 export interface N8nDelivery {
   id: string;

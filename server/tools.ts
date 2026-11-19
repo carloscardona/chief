@@ -11,7 +11,7 @@ import { gatherInputs } from './quick.ts';
 import { getPlaybook, listPlaybooks, savePlaybook } from './playbooks.ts';
 import { fetchUrl } from './web.ts';
 import { askUser } from './approvals.ts';
-import { findWorkflow, runWorkflow, workflowDetails, workflowsForPM, type RunArgs, type RunResult } from './n8n.ts';
+import { buildEnabled, findWorkflow, runWorkflow, workflowDetails, workflowsForPM, type RunArgs, type RunResult } from './n8n.ts';
 import { grantable } from './connectors.ts';
 import { createSchedule, describeSchedule, parseRepeat, parseWhen, updateSchedule } from './schedules.ts';
 
@@ -204,9 +204,14 @@ export const tools: Record<string, Tool> = {
         description:
           'Connector access, only when the task needs it; Claude agents only; agents get none otherwise. "email": read Gmail and save drafts. "calendar": read Google Calendar. "send_email": also send, reply and forward. "edit_calendar": also create, change, delete and answer events. Every send or change waits for the user’s yes.',
       },
+      n8n: {
+        type: 'boolean',
+        description:
+          'Give the agent n8n tools to build, change, test or fix the user’s n8n workflows (Claude agents only). It can create new workflows as unpublished drafts freely; changing the user’s workflows, test runs and publishing each wait for the user’s yes.',
+      },
     },
     required: ['name', 'prompt'],
-    run: ({ project_id, task_id, name, prompt, provider, model, access }) => {
+    run: ({ project_id, task_id, name, prompt, provider, model, access, n8n }) => {
       if (project_id) needProject(project_id);
       if (task_id && !state.tasks.some((t) => t.id === task_id)) throw new Error(`No task with id ${task_id}`);
       const p = availableProvider(provider);
@@ -221,8 +226,15 @@ export const tools: Record<string, Tool> = {
         throw new Error(
           `${missing.join(' and ')} access isn’t available: it is switched off in Chief’s Settings, not connected in the user’s Claude account${missing.some((m) => m.startsWith('send') || m.startsWith('edit')) ? ', or approvals are off (sending and changing events need them)' : ''}.`,
         );
-      const a = createWorker({ projectId: project_id, taskId: task_id, name, prompt, provider: p, model, access: want });
-      return { agent_id: a.id, status: a.status, provider: a.provider, access: want.length ? want : undefined, note: 'Running in the background. You will get an update when it finishes.' };
+      if (n8n === true) {
+        if (inBotTurn()) throw new Error('A bot asked for this, so the agent can’t get n8n access. Ask the user if it should.');
+        if (!state.n8n.configured) throw new Error('n8n isn’t connected. The user can connect it in Settings › n8n.');
+        if (!buildEnabled()) throw new Error('Building and fixing n8n workflows is switched off. The user can turn it on in Settings › n8n.');
+        if (state.settings.approvals === 'off') throw new Error('n8n access needs approvals on (publishing and changing workflows wait for the user’s yes), and they are off in Settings.');
+        if (p !== 'claude' && p !== 'mock') throw new Error('Only Claude agents can be given n8n access. Use provider "claude".');
+      }
+      const a = createWorker({ projectId: project_id, taskId: task_id, name, prompt, provider: p, model, access: want, n8n: n8n === true });
+      return { agent_id: a.id, status: a.status, provider: a.provider, access: want.length ? want : undefined, n8n: n8n === true || undefined, note: 'Running in the background. You will get an update when it finishes.' };
     },
   },
   run_quick: {

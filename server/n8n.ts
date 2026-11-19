@@ -31,6 +31,10 @@ interface Config {
   eventsUrl?: string;
   eventsSecret?: string;
   events?: N8nEvent[];
+  /** Let Chief's agents build, change and fix workflows (off until Carlos turns it on). */
+  build?: boolean;
+  /** Workflows Chief's agents created. */
+  built?: { id: string; name: string; at: number; agentId: string }[];
 }
 
 function read(): Config | null {
@@ -45,6 +49,8 @@ let config = read();
 let workflows: N8nWorkflow[] = [];
 let listedAt = 0;
 let lastError: string | undefined;
+/** Recent failed runs of workflows Chief knows (for check-ins), refreshed in the background. */
+let failures: { workflowId: string; name: string; executionId: string; at: number }[] = [];
 
 function write() {
   if (!config) return void fs.rmSync(FILE, { force: true });
@@ -58,7 +64,10 @@ function publish() {
   state.n8n = {
     configured: !!config?.url && !!config.token,
     url: config?.url,
-    workflows: workflows.map((w) => ({ ...w, mode: modeOf(w.id) })),
+    workflows: workflows.map((w) => ({ ...w, mode: modeOf(w.id), builtByChief: isBuilt(w.id) || undefined })),
+    build: !!config?.build,
+    built: config?.built?.length ? config.built.map(({ id, name, at }) => ({ id, name, at })) : undefined,
+    failures: failures.length ? failures : undefined,
     checkedAt: listedAt || undefined,
     error: lastError,
     events: config?.eventsUrl
@@ -69,6 +78,8 @@ function publish() {
 publish();
 
 const modeOf = (id: string): N8nMode => config?.modes?.[id] ?? 'ask';
+export const isBuilt = (id: string) => !!config?.built?.some((b) => b.id === id);
+export const buildEnabled = () => !!(config?.url && config.token && config.build);
 
 /** n8n's address: this Mac or the tailnet over http, anywhere else only over https. */
 function checkN8nUrl(raw: string) {
@@ -150,8 +161,8 @@ async function rpc(c: { url: string; token: string }, method: string, params: un
 
 const textOf = (r: any) => (Array.isArray(r?.content) ? r.content.filter((b: any) => b?.type === 'text').map((b: any) => b.text).join('\n') : '');
 
-/** Call one of n8n's MCP tools. Starts (or restarts) the MCP session as needed. */
-async function call(name: string, args: Record<string, unknown>, c = config): Promise<any> {
+/** One MCP request inside a session. Starts (or restarts, once, after n8n restarted) the session as needed. */
+async function inSession(method: string, params: unknown, c = config): Promise<any> {
   if (!c?.url || !c.token) throw new Error('n8n isn’t connected. Set it up in Settings › n8n.');
   for (let attempt = 0; ; attempt++) {
     try {
@@ -161,22 +172,31 @@ async function call(name: string, args: Record<string, unknown>, c = config): Pr
         await rpc(c, 'notifications/initialized', {}, true);
         ready = true;
       }
-      const r = await rpc(c, 'tools/call', { name, arguments: args });
-      const text = textOf(r);
-      if (r?.isError) throw new Error(`n8n: ${text.slice(0, 600) || 'the tool failed'}`);
-      if (r?.structuredContent) return r.structuredContent;
-      try {
-        return JSON.parse(text);
-      } catch {
-        return text;
-      }
+      return await rpc(c, method, params);
     } catch (e) {
-      // The session ran out (n8n restarted): start a new one, once.
       const expired = e instanceof McpHttpError && (e.status === 404 || e.status === 400) && ready;
       ready = false;
       if (expired && attempt === 0) continue;
       throw e;
     }
+  }
+}
+
+/** n8n's own tool result, as is (for the agents' proxy). */
+export const callRaw = (name: string, args: Record<string, unknown>) => inSession('tools/call', { name, arguments: args });
+/** n8n's own tool list. */
+export const listTools = async (): Promise<any[]> => (await inSession('tools/list', {}))?.tools ?? [];
+
+/** Call one of n8n's MCP tools and unwrap its answer. */
+export async function call(name: string, args: Record<string, unknown>, c = config): Promise<any> {
+  const r = await inSession('tools/call', { name, arguments: args }, c);
+  const text = textOf(r);
+  if (r?.isError) throw new Error(`n8n: ${text.slice(0, 600) || 'the tool failed'}`);
+  if (r?.structuredContent) return r.structuredContent;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
   }
 }
 
@@ -367,6 +387,55 @@ export function setMode(id: string, mode: unknown) {
   changed();
 }
 
+/** Settings › n8n › Let Chief build and fix workflows. */
+export function setBuild(on: boolean) {
+  if (!config?.url) throw new Error('Connect n8n first.');
+  config.build = on;
+  write();
+  publish();
+  changed();
+  if (on) void logBuildTools();
+}
+
+/** A workflow an agent created: Chief may keep changing it freely until it's published. */
+export function recordBuilt(id: string, name: string, agentId: string) {
+  if (!config || isBuilt(id)) return;
+  config.built = [...(config.built ?? []), { id, name, at: Date.now(), agentId }].slice(-200);
+  write();
+  listedAt = 0;
+  publish();
+  changed();
+}
+
+/** Which of the building tools this n8n has (they arrived over several n8n versions). */
+async function logBuildTools() {
+  try {
+    const names = new Set((await listTools()).map((t) => t?.name));
+    const want = ['get_workflow_sdk_reference', 'search_nodes', 'validate_workflow', 'create_workflow_from_code', 'update_workflow', 'test_workflow', 'publish_workflow', 'search_workflow_executions'];
+    const missing = want.filter((w) => !names.has(w));
+    console.log(`[chief] n8n: ${names.size} MCP tools${missing.length ? `; missing for building: ${missing.join(', ')}` : '; all building tools present'}`);
+  } catch (e: any) {
+    console.log(`[chief] n8n: couldn’t list tools (${e.message})`);
+  }
+}
+
+let failuresAt = 0;
+/** Failed runs since the last day, of workflows available to Chief or built by it. */
+export async function refreshFailures() {
+  if (!buildEnabled()) return void (failures = []);
+  const since = new Date(Date.now() - 36 * 3600_000).toISOString();
+  const r = await call('search_workflow_executions', { status: ['error', 'crashed'], startedAfter: since, limit: 50 });
+  const list: any[] = Array.isArray(r?.data) ? r.data : [];
+  const known = new Map([...workflows.map((w) => [w.id, w.name] as const), ...(config?.built ?? []).map((b) => [b.id, b.name] as const)]);
+  failures = list
+    .filter((e) => known.has(String(e.workflowId)))
+    .map((e) => ({ workflowId: String(e.workflowId), name: known.get(String(e.workflowId))!, executionId: String(e.id), at: Date.parse(e.startedAt ?? e.stoppedAt ?? '') || Date.now() }));
+  failuresAt = Date.now();
+  publish();
+  changed();
+}
+export const recentFailures = (since: number) => failures.filter((f) => f.at > since);
+
 /** Where Chief's events go. A secret is made the first time and shown once. */
 export function saveEvents(b: { url?: unknown; on?: unknown; newSecret?: unknown }) {
   const url = typeof b.url === 'string' && b.url.trim() ? checkUrl(b.url).toString() : config?.eventsUrl;
@@ -471,6 +540,10 @@ export async function testEvents() {
 
 export function startN8n() {
   setInterval(() => void deliver(), 3000).unref();
+  // Failed runs, for check-ins: every 20 minutes while building is on.
+  setInterval(() => {
+    if (buildEnabled() && Date.now() - failuresAt > 20 * 60_000) refreshFailures().catch(() => {});
+  }, 60_000).unref();
   // Learn the workflow list at start, quietly.
-  if (config?.url && config.token) listWorkflows(true).catch(() => {});
+  if (config?.url && config.token) listWorkflows(true).then(() => (config?.build ? logBuildTools() : undefined)).catch(() => {});
 }

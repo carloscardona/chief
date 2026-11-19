@@ -2446,6 +2446,14 @@ p {
 .n8n-row select {
   width: auto;
 }
+.n8n-switch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.n8n-switch input {
+  width: auto;
+}
 .n8n-events {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));

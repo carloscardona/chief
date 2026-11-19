@@ -18,7 +18,32 @@
 ### Asking Chief
 Just say it: "Post the trip summary to Slack" or "Add Dana to the CRM". Chief picks the workflow, says which one it's running, and, for **Asks first** workflows, waits for your OK in the approvals inbox. Its answer then tells you what the workflow returned.
 
-## 2. Send Chief's events to n8n
+## 2. Let Chief build and fix workflows
+
+Turn on **Let Chief build and fix workflows** in Settings › n8n. It needs approvals on, which is the default. Then just ask:
+
+- *"Build an n8n workflow that every Monday at 8am posts my open GitHub issues to Slack #dev."*
+- *"My Daily AI headline digest failed this morning. Find out why and fix it."*
+
+Chief gives the job to a Claude agent with n8n's building tools. The agent:
+1. Reads n8n's workflow SDK reference and best practices, and looks up the nodes it needs.
+2. Checks which credentials you have. It sees names and types only, never secrets, and it can't create credentials. If one is missing, it tells you to add it in n8n.
+3. Writes the workflow, validates it, and creates it as an **unpublished draft**. It shows up in n8n and in Settings with a *built by Chief* tag.
+4. Tests or publishes it only if you asked. **Each test run and each publish waits for your OK**, because test runs really execute the nodes.
+
+To fix a workflow, the agent:
+1. Reads the failed executions and finds the failing node and its error.
+2. Explains the cause.
+3. Proposes one change. **Changing your workflow waits for your OK**, and the approval's Details show the exact edits.
+4. If you asked, tests it, which also asks first.
+
+n8n keeps every version, so you can roll a change back in n8n (or ask Chief, which asks first).
+
+Check-ins mention n8n workflows that failed since the last check-in, so Chief can offer to fix them.
+
+Once a new workflow is published, turn on **Available in MCP** on it if you want Chief to be able to run it.
+
+## 3. Send Chief's events to n8n
 
 1. **Add a Webhook node** to a new workflow in n8n:
    - **HTTP Method:** POST

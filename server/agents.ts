@@ -11,7 +11,7 @@ import { notify } from './notify.ts';
 import { changes, restore, snapshot } from './checkpoints.ts';
 import { ensureLocal, isLocalLmStudio } from './lmstudio.ts';
 import { localHealth } from './providers.ts';
-import { cancelFor, gateFor, onPMNote } from './approvals.ts';
+import { cancelFor, gateFor, n8nProxyFor, onPMNote } from './approvals.ts';
 import { grantable } from './connectors.ts';
 import { answerBot, onBotBusy, onBotMessage } from './bot.ts';
 import { PROVIDER_NAME, clearLimit, fallbackFor, fmtTime, isLimitText, isLimited, limitFor, markLimited, resumesWhen, usedUp, waitingFor, whenReset } from './limits.ts';
@@ -165,6 +165,8 @@ export function createWorker(opts: {
   provider?: Provider;
   model?: string;
   access?: Access[];
+  /** May build, change and fix n8n workflows. */
+  n8n?: boolean;
   /** A quick job; `prompt` already holds its inputs, `shown` is what the transcript shows instead. */
   quick?: { json: boolean; inputs: string[]; shown: string };
 }): Agent {
@@ -180,6 +182,7 @@ export function createWorker(opts: {
     provider,
     model: model || undefined,
     access: opts.access?.length ? opts.access : undefined,
+    n8n: opts.n8n || undefined,
     quick: opts.quick ? { json: opts.quick.json, inputs: opts.quick.inputs } : undefined,
     // Started while Chief works for a bot message (its own turn, or handling a linked agent's report).
     botMessageIds: pmLinks.length ? [...pmLinks] : undefined,
@@ -557,6 +560,7 @@ function startTurn(agent: Agent, message: string, retried = false) {
     localBaseUrl: state.settings.localBaseUrl,
     // Chief reads email and calendar itself; a worker only gets what it was granted, and only on Claude.
     gate: agent.provider === 'codex' || agent.quick ? null : gateFor(agent),
+    n8nUrl: agent.provider === 'claude' ? n8nProxyFor(agent) : null,
     quick: agent.quick ? { json: agent.quick.json } : undefined,
     // Claude Code gives up on a tool call after a minute unless told otherwise; approvals wait longer.
     approvalWaitMs: (Math.max(1, state.settings.approvalTimeoutMin) + 5) * 60_000,

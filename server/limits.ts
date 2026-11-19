@@ -110,8 +110,8 @@ export function fallbackFor(agent: Agent, from: Provider = agent.provider): Real
   const s = state.settings;
   // A pause is on purpose and doesn't end by itself, so work moves even when fallback is set to wait.
   if ((s.fallback === 'off' && !isPaused(from)) || !real(from)) return null;
-  // Email and calendar access only exists on Claude; that work waits for Claude.
-  if (agent.role === 'worker' && agent.access?.length) return null;
+  // Email, calendar and n8n access only exist on Claude; that work waits for Claude.
+  if (agent.role === 'worker' && (agent.access?.length || agent.n8n)) return null;
   // Chief itself must always have somewhere to run; local agents wait rather than move to a paid model.
   const order: RealProvider[] = from === 'claude' ? ['codex', 'local'] : from === 'codex' ? ['claude', 'local'] : agent.role === 'pm' ? ['claude', 'codex'] : [];
   for (const p of order) {

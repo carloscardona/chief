@@ -162,6 +162,15 @@ Settings › n8n connects n8n, the automation app on this Mac (default `http://l
 - **Bots:** in a bot's turn, only *Runs without asking* workflows run.
 - **Where the token is kept:** only in Chief's server, in `~/.chief/n8n.json` (mode 600). Agents never see it, and n8n can't reach back into Chief.
 
+**Building and fixing workflows.**
+- **Turning it on:** use *Let Chief build and fix workflows* in Settings › n8n (off by default; needs approvals on).
+- **How it works:** when you ask for a workflow, or for a fix, Chief hands the job to a Claude agent with n8n's building tools: the SDK reference, node search, validation, create and update, test, publish, and execution history. The tools come through Chief's own proxy (`server/n8nproxy.ts`, at `/mcp/n8n/<agent token>`), so the agent never sees the token.
+- **What needs your OK:**
+  - **No OK needed:** reading and checking; creating a new workflow, which starts unpublished; editing an unpublished workflow Chief built.
+  - **Each time:** changing your own workflows or any published one; test runs, because their nodes really run; publishing, unpublishing, restoring and archiving. "Always allow" isn't offered for these.
+  - **Never possible:** changing credentials, and n8n's agent tools.
+- **Check-ins:** they list n8n workflows that failed since the last check-in, so Chief can offer a fix.
+
 **Events to n8n.**
 - **Set up in n8n:**
   - Add a Webhook node (POST, Header Auth) to a workflow, paste its production URL into Chief, and publish the workflow.
@@ -297,6 +306,7 @@ Push keys and the devices list live in `~/.chief/push.json`.
 | `server/connectors.ts` | Which connectors each agent gets (none unless granted, then read-only) |
 | `server/lmstudio.ts` | Starts LM Studio's server and loads the model before local agents run |
 | `server/n8n.ts` | n8n: running workflows over its MCP server, and Chief's events to a Webhook node |
+| `server/n8nproxy.ts` | The n8n tools agents get for building and fixing workflows, with the OK rules |
 | `server/checkpoints.ts` | Folder snapshots for listing and undoing agents' changes |
 | `public/sw.js` | Service worker that shows phone notifications |
 | `src/` | The React UI |

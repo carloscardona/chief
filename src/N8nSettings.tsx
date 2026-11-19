@@ -32,6 +32,7 @@ export function N8nSettings({ app }: { app: AppState }) {
   const [evOn, setEvOn] = useState<N8nEvent[] | null>(null);
   const [evNote, setEvNote] = useState('');
   const [secret, setSecret] = useState('');
+  const [buildNote, setBuildNote] = useState('');
   const on = evOn ?? n.events.on;
 
   const run = async (path: string, body: object, done: (r: any) => string, setMsg: (s: string) => void) => {
@@ -109,6 +110,7 @@ export function N8nSettings({ app }: { app: AppState }) {
                 <div className="grow">
                   <span>{w.name}</span>
                   {!w.active && <small className="tag">not published</small>}
+                  {w.builtByChief && <small className="tag">built by Chief</small>}
                   {w.description && <small className="muted n8n-desc">{w.description}</small>}
                 </div>
                 <select value={w.mode} disabled={busy} onChange={(e) => setMode(w.id, e.target.value as N8nMode)}>
@@ -123,6 +125,26 @@ export function N8nSettings({ app }: { app: AppState }) {
           </div>
         )}
       </div>
+
+      {n.configured && (
+        <div className="bot-hook">
+          <label className="n8n-switch">
+            <input type="checkbox" checked={n.build} disabled={busy} onChange={(e) => run('/n8n', { action: 'build', on: e.target.checked }, () => '', setBuildNote)} />
+            <b>Let Chief build and fix workflows</b>
+          </label>
+          <p className="hint">
+            Chief hands the job to a Claude agent with n8n tools. It can create new workflows as unpublished drafts and keep refining them. Changing your existing workflows, test runs (their nodes really run) and publishing each wait for your OK. It can use your n8n credentials but never sees or creates them, and check-ins tell you about workflows that failed.
+            {app.settings.approvals === 'off' && ' Needs approvals on (Settings › Safety).'}
+          </p>
+          {buildNote && <span className="muted">{buildNote}</span>}
+          {n.built?.length ? (
+            <p className="hint">
+              Built so far: {n.built.slice(-6).map((b) => b.name).join(', ')}
+              {n.built.length > 6 ? ` and ${n.built.length - 6} more` : ''}.
+            </p>
+          ) : null}
+        </div>
+      )}
 
       <div className="bot-hook">
         <b>Send Chief’s events to n8n</b>

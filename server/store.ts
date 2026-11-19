@@ -61,7 +61,7 @@ function load(): AppState {
     limits: saved.limits ?? {},
     bot: { enabled: false },
     botWebhook: { configured: false },
-    n8n: { configured: false, workflows: [], events: { configured: false, on: [] } },
+    n8n: { configured: false, workflows: [], events: { configured: false, on: [] }, build: false },
     n8nOutbox: saved.n8nOutbox ?? [],
     playbooks: [],
     botMessages: saved.botMessages ?? [],

@@ -28,6 +28,12 @@ function tokenFor(agentId: string) {
 }
 export const agentForToken = (t: string) => getAgent(byToken.get(t) ?? '');
 
+/** The n8n tools for a worker Chief let build or fix workflows (served by Chief, see n8nproxy.ts). */
+export function n8nProxyFor(agent: Agent): string | null {
+  if (!agent.n8n || agent.role !== 'worker' || !base || state.settings.approvals === 'off') return null;
+  return `${base}/mcp/n8n/${tokenFor(agent.id)}`;
+}
+
 /** What a worker needs to route permission requests to Chief. Empty when approvals are off. */
 export function gateFor(agent: Agent): { gateUrl: string; hookCommand: string } | null {
   if (state.settings.approvals === 'off' || !base || agent.role !== 'worker') return null;
@@ -166,6 +172,7 @@ export function decide(id: string, decision: 'approve' | 'deny', always = false,
   if (!a) throw new Error('No such approval');
   if (a.status !== 'pending') throw new Error(`Already ${a.status}`);
   if (decision === 'approve' && always && a.tool.startsWith('mcp__claude_ai_')) throw new Error('Each email and calendar change needs its own OK; “always allow” isn’t available for them.');
+  if (decision === 'approve' && always && a.tool.startsWith('n8n-build:')) throw new Error('Building and changing n8n workflows needs your OK each time.');
   if (decision === 'approve' && always && a.tool.startsWith('n8n:')) {
     // For an n8n workflow, "always" means: this workflow runs without asking from now on.
     const id = (a.input as any)?.workflow_id;

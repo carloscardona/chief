@@ -44,6 +44,8 @@ export interface TurnOpts {
   access?: Access[];
   /** Workers: route permission requests to Chief's approval inbox. */
   gate?: { gateUrl: string; hookCommand: string } | null;
+  /** Chief's n8n tools, for a worker allowed to build or fix workflows. */
+  n8nUrl?: string | null;
   /** How long Claude Code waits on Chief's approval tool before giving up. */
   approvalWaitMs?: number;
   /** A quick job: straight to the local model's chat API, no agent. */
@@ -115,9 +117,11 @@ function claudeArgs(o: TurnOpts): string[] {
       : ['--setting-sources', ''];
     args.push('--include-partial-messages', ...settings, ...c.args, '--tools', pmTools, '--allowedTools', ['mcp__chief', pmTools, ...c.allowed].join(','));
   } else if (!local) {
-    const c = claudeConnectorArgs(gateServer, o.access ?? []);
+    const own = { ...gateServer, ...(o.n8nUrl ? { n8n: { type: 'http', url: o.n8nUrl } } : {}) };
+    const c = claudeConnectorArgs(own, o.access ?? []);
     args.push(...c.args);
-    if (c.allowed.length) args.push('--allowedTools', c.allowed.join(','));
+    const allowed = [...c.allowed, ...(o.n8nUrl ? ['mcp__n8n'] : [])];
+    if (allowed.length) args.push('--allowedTools', allowed.join(','));
   }
   if (o.role === 'pm') {
     /* permissions: --allowedTools above */
