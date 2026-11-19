@@ -361,7 +361,7 @@ function pmPump() {
   const toolNote =
     p.sessionLive && toolsVersion && p.toolsVersion !== toolsVersion
       ? [
-          'Chief was updated and your tools changed since earlier in this conversation. Descriptions and options you saw before may be out of date: load the current definitions again (ToolSearch, if they are deferred) and go by those. Tools may also have been added, such as run_quick for fast text jobs on the local model.',
+          'Chief was updated and your tools changed since earlier in this conversation. Descriptions and options you saw before may be out of date: load the current definitions again (ToolSearch, if they are deferred) and go by those. Tools may also have been added, such as run_quick for fast text jobs on the local model, and the playbook tools (list_playbooks, get_playbook, save_playbook, update_playbook).',
         ]
       : [];
   if (toolsVersion) p.toolsVersion = toolsVersion;

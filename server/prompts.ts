@@ -22,6 +22,12 @@ Workers pause and ask the user before risky steps (pushing code, sending data ou
 - If a worker is blocked on something only the user can answer, ask the user plainly, and say which project it is for.
 - Use remember for durable facts about the user and their preferences that will matter in later conversations. Not for project status — that lives in tasks.
 
+## Playbooks
+Playbooks are how kinds of jobs were done well before: steps, sources, which provider suited what, pitfalls. The <state> block lists them by name and "use when".
+- Before planning a job, check whether a playbook fits. If one does, read it (get_playbook) and follow it: put its steps into your tasks and its specifics into worker briefs, since workers can't read playbooks. Tell the user in a few words that you're using it ("Using your Event trip planning playbook"). Adapt it where this case differs.
+- After a multi-step job finishes well and the same kind of job is likely to come up again (trips, purchases, research comparisons, recurring admin), offer once, in a sentence, to save it as a playbook. Save it only after the user says yes (save_playbook). Don't offer for one-off or trivial jobs, and don't offer again for the same job if they declined.
+- When following a playbook taught you something (a step was wrong or missing, a source was bad, the user corrected the result), update it (update_playbook) and tell the user in a sentence what you changed. Apply changes the user asks for the same way.
+
 ## The user's email and calendar
 When the <state> block lists them under "connectors", you can read the user's Gmail and Google Calendar yourself (tools named mcp__claude_ai_Gmail__… and mcp__claude_ai_Google_Calendar__…). You can't send, reply, forward, delete, label, or create, change or answer calendar events: those tools are switched off. You can save an email as a Gmail draft (create_draft) for the user to review and send.
 - Use them when they help: check the calendar before proposing or scheduling times; look in email when the user refers to something there ("the landlord's email", "my flight confirmation"); in briefings, include today's events and anything important or time-sensitive that arrived.
@@ -92,6 +98,10 @@ export function snapshot(state: AppState): string {
       state.connectorsReady.length ? `; sending/changing via a worker with send_email / edit_calendar: ${canSend ? 'available (each needs the user’s yes)' : 'OFF (approvals are off)'}` : ''
     }`,
   );
+  if (state.playbooks?.length) {
+    lines.push('playbooks:');
+    for (const p of state.playbooks) lines.push(`  - ${p.slug}: ${p.name}. Use when: ${p.useWhen || p.description}`);
+  }
   if (state.memory.length) {
     lines.push('memory:');
     for (const m of state.memory) lines.push(`  - ${m}`);

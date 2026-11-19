@@ -7,6 +7,7 @@ import type { AgentEvent } from '../shared/types.ts';
 import { bus, changed, flush, readEvents, state, HOME } from './store.ts';
 import { botRoutes, newKey, turnOff } from './bot.ts';
 import { removeWebhook, saveWebhook, testWebhook } from './webhook.ts';
+import { deletePlaybook, playbookFile, writePlaybookFile } from './playbooks.ts';
 import { connectTools, deleteAgent, messageAgent, pm, redoAgent, resetPM, retryLimited, stopAgent, undoAgent, userMessage } from './agents.ts';
 import { fileDiff } from './checkpoints.ts';
 import { callTool, mcpHandler, toolsVersion, workerMcpHandler } from './tools.ts';
@@ -284,6 +285,11 @@ app.post('/api/settings', wrap((req) => {
 }));
 
 // Bot inbox key: shown once when made; only its hash is kept.
+// Playbooks: the file as it is, for reading and editing in the app.
+app.get('/api/playbooks/:slug', wrap((req) => ({ text: playbookFile(req.params.slug) })));
+app.post('/api/playbooks/:slug', wrap((req) => writePlaybookFile(req.params.slug, String(req.body?.text ?? ''))));
+app.delete('/api/playbooks/:slug', wrap((req) => deletePlaybook(req.params.slug)));
+
 // Bot webhook: where finished bot work is reported. Set only here, by the owner, never by a bot.
 app.post('/api/botwebhook', wrap(async (req) => {
   const b = req.body ?? {};

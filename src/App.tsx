@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Bot, FolderKanban, LayoutGrid, MessageCircle, Settings as Cog, Trash2 } from 'lucide-react';
+import { BookOpen, Bot, FolderKanban, LayoutGrid, MessageCircle, Settings as Cog, Trash2 } from 'lucide-react';
 import type { AppState } from '../shared/types';
 import { api, connect, useStore } from './store';
 import { Logo, providerName } from './bits';
@@ -7,6 +7,7 @@ import { Chat } from './Chat';
 import { Mission } from './Mission';
 import { AgentDrawer } from './AgentDrawer';
 import { SettingsModal } from './Settings';
+import { PlaybooksModal } from './Playbooks';
 
 export function App() {
   const app = useStore((s) => s.app);
@@ -14,6 +15,7 @@ export function App() {
   const [projectId, setProjectId] = useState<string | null>(null);
   const [agentId, setAgentId] = useState<string | null>(null);
   const [settings, setSettings] = useState(false);
+  const [playbooks, setPlaybooks] = useState(false);
   /** Phone layout: which of the three panes is on screen. */
   const [tab, setTab] = useState<'chat' | 'mission' | 'projects'>('chat');
 
@@ -49,11 +51,12 @@ export function App() {
 
   return (
     <div className={`shell tab-${tab}`}>
-      <Sidebar app={app} projectId={projectId} onProject={pickProject} onSettings={() => setSettings(true)} />
+      <Sidebar app={app} projectId={projectId} onProject={pickProject} onSettings={() => setSettings(true)} onPlaybooks={() => setPlaybooks(true)} />
       <Chat app={app} onOpenAgent={setAgentId} onSettings={() => setSettings(true)} />
       <Mission app={app} projectId={projectId} onProject={setProjectId} onOpenAgent={setAgentId} activeAgent={agentId} />
       {agentId && <AgentDrawer app={app} agentId={agentId} onClose={() => setAgentId(null)} />}
       {settings && <SettingsModal app={app} onClose={() => setSettings(false)} />}
+      {playbooks && <PlaybooksModal app={app} onClose={() => setPlaybooks(false)} />}
       <nav className="tabbar">
         <button className={tab === 'chat' ? 'on' : ''} onClick={() => setTab('chat')}>
           <MessageCircle size={20} />
@@ -83,11 +86,13 @@ function Sidebar({
   projectId,
   onProject,
   onSettings,
+  onPlaybooks,
 }: {
   app: AppState;
   projectId: string | null;
   onProject: (id: string | null) => void;
   onSettings: () => void;
+  onPlaybooks: () => void;
 }) {
   const workers = app.agents.filter((a) => a.role === 'worker');
   const running = workers.filter((a) => a.status === 'running').length;
@@ -153,6 +158,11 @@ function Sidebar({
             </button>
           );
         })}
+        <button className="nav-item" onClick={onPlaybooks}>
+          <BookOpen size={15} />
+          <span className="grow">Playbooks</span>
+          {app.playbooks.length > 0 && <span className="muted">{app.playbooks.length}</span>}
+        </button>
         <button className="nav-item" onClick={onSettings}>
           <Cog size={15} />
           <span className="grow">Settings</span>

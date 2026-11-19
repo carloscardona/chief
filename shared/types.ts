@@ -163,6 +163,18 @@ export interface AgentEvent {
   from?: string;
 }
 
+/** A saved playbook: how a kind of job was done well. The steps live in its file. */
+export interface PlaybookInfo {
+  slug: string;
+  name: string;
+  description: string;
+  /** When Chief should reach for it. */
+  useWhen: string;
+  uses: number;
+  lastUsed?: number;
+  updatedAt: number;
+}
+
 /** A message a bot sent Chief through the bot inbox, and Chief's reply to it. */
 export interface BotMessage {
   id: string;
@@ -298,6 +310,8 @@ export interface AppState {
   /** Bot inbox: whether a key is set (the key itself is never sent), and recent messages. */
   bot: { enabled: boolean; createdAt?: number; tail?: string };
   botMessages: BotMessage[];
+  /** Playbooks in ~/.chief/playbooks (read from disk; not saved in state.json). */
+  playbooks: PlaybookInfo[];
   /** The webhook bots are told about finished work on. The key itself is never sent here. */
   botWebhook: { configured: boolean; host?: string; keyHeader?: string; hasKey?: boolean };
   /** Providers whose usage limit is used up right now. */

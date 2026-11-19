@@ -8,6 +8,7 @@ import type { Access, Provider, TaskStatus } from '../shared/types.ts';
 import { WORKSPACES, changed, getAgent, slugify, state, uid } from './store.ts';
 import { agentBrief, awaitAgent, createWorker, inBotTurn, messageAgent, stopAgent } from './agents.ts';
 import { gatherInputs } from './quick.ts';
+import { getPlaybook, listPlaybooks, savePlaybook } from './playbooks.ts';
 import { fetchUrl } from './web.ts';
 import { grantable } from './connectors.ts';
 import { createSchedule, describeSchedule, parseRepeat, parseWhen, updateSchedule } from './schedules.ts';
@@ -361,6 +362,54 @@ export const tools: Record<string, Tool> = {
       state.schedules = state.schedules.filter((x) => x.id !== schedule_id);
       changed();
       return { ok: true };
+    },
+  },
+  list_playbooks: {
+    description: 'List the saved playbooks: how kinds of jobs were done well before. Each has a name, a description and when to use it.',
+    schema: {},
+    run: () => listPlaybooks().map((p) => ({ name: p.slug, title: p.name, description: p.description, use_when: p.useWhen, uses: p.uses })),
+  },
+  get_playbook: {
+    description: 'Read a playbook in full before planning a job it fits, then follow it: its steps, sources, provider choices and pitfalls go into your tasks and worker briefs (workers can’t read playbooks themselves). Counts as a use.',
+    schema: { name: str('The playbook’s name, from list_playbooks or the <state> block') },
+    required: ['name'],
+    run: ({ name }) => {
+      const p = getPlaybook(String(name), true);
+      return { name: p.slug, title: p.name, description: p.description, use_when: p.useWhen, uses: p.uses, steps: p.body };
+    },
+  },
+  save_playbook: {
+    description:
+      'Save a new playbook from a job that went well and is likely to come up again, after the user agrees. Write it so it stands alone next time: the steps in order (which ones can run in parallel), which provider or model suited each step, good sources, what the user wanted in the result, and pitfalls to avoid. General, not tied to this one case: put the specifics (dates, names) as examples.',
+    schema: {
+      title: str('Short name, e.g. "Event trip planning"'),
+      description: str('One line: what the playbook does'),
+      use_when: str('One line: the kind of request it fits'),
+      steps: str('The playbook in Markdown: ## Steps, ## What worked, ## Pitfalls (and anything else useful)'),
+    },
+    required: ['title', 'description', 'use_when', 'steps'],
+    run: ({ title, description, use_when, steps }) => {
+      if (inBotTurn()) throw new Error('A bot asked for this; playbooks change how you work, so only the user can have them saved.');
+      const slug = savePlaybook({ name: title, description, useWhen: use_when, body: steps }, 'create');
+      return { ok: true, name: slug, file: `~/.chief/playbooks/${slug}.md` };
+    },
+  },
+  update_playbook: {
+    description:
+      'Improve a playbook after using it: fix a step that was wrong, add a better source or a pitfall you hit, or apply the user’s changes. Pass the whole new text of what you change; omitted fields stay as they are. Tell the user what you changed.',
+    schema: {
+      name: str('The playbook’s name'),
+      title: str('New short name (optional)'),
+      description: str('New one-line description (optional)'),
+      use_when: str('New one-line “use when” (optional)'),
+      steps: str('The full new Markdown text (optional)'),
+    },
+    required: ['name'],
+    run: ({ name, title, description, use_when, steps }) => {
+      if (inBotTurn()) throw new Error('A bot asked for this; playbooks change how you work, so only the user can have them changed.');
+      const old = getPlaybook(String(name));
+      savePlaybook({ slug: old.slug, name: title ?? old.name, description: description ?? old.description, useWhen: use_when ?? old.useWhen, body: steps ?? old.body }, 'update');
+      return { ok: true, name: old.slug };
     },
   },
   remember: {

@@ -95,6 +95,16 @@ Codex agents can't pause to ask, so Chief prefers Claude agents for risky work.
 `send_email` or `edit_calendar` access, and each send, reply, forward or calendar change waits
 for your yes, showing the recipients, subject and text. These can't be "always allowed".
 
+## Playbooks
+
+A playbook is how a kind of job was done well, saved so Chief does it the same way next time. Each one is a Markdown file in `~/.chief/playbooks/`: a short header (name, description, use when, uses), then steps, good sources, what you wanted in the result, and pitfalls.
+
+- After a multi-step job goes well and is likely to come up again, Chief offers once to save it. You can also just say "save that as a playbook".
+- Before planning a job, Chief checks the list (it's in every message Chief gets). When one fits, it reads it, follows it in its tasks and worker briefs, and tells you it's using it.
+- When you correct the result, or Chief learns something while following one, it updates the playbook and says what changed.
+- **Playbooks** in the sidebar shows them: read, edit the file, or delete. Edits made in any other editor show up too.
+- Bots can't create or change playbooks.
+
 ## Quick jobs on the local model
 
 For small text jobs (summarize these files, sort these emails, pull fields out as JSON, rewrite a paragraph), Chief uses `run_quick` instead of a full agent. It sends one request straight to LM Studio's chat API: no tools, no Claude Code, so it finishes in seconds (about 5 s on Qwen 3.5 9B with the model loaded) instead of minutes, and costs nothing.
