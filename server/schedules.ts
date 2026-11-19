@@ -1,5 +1,6 @@
 // Reminders, recurring jobs and follow-ups. A timer checks what is due; reminders go straight to
 // the user, everything else wakes Chief with the instructions it left itself.
+import { emit } from './n8n.ts';
 import type { Repeat, Schedule } from '../shared/types.ts';
 import { describeRepeat, fmtWhen } from '../shared/describe.ts';
 import { addEvent, changed, state, uid } from './store.ts';
@@ -174,6 +175,7 @@ export function fire(s: Schedule, due = Date.now(), byHand = false) {
   if (s.kind === 'reminder') {
     addEvent('pm', { kind: 'reminder', text: `**${s.title}**${s.text && s.text !== s.title ? `\n\n${s.text}` : ''}${late && !byHand ? `\n\n_${lateNote.trim()}_` : ''}` });
     notify({ title: `Reminder: ${s.title}`, body: s.text || s.title, reason: 'reminder' });
+    emit('reminder', { title: `Reminder: ${s.title}`, text: s.text || s.title, path: '/' });
   } else {
     wakePM(
       `Schedule ${s.id} "${s.title}" is ${byHand ? 'being run now' : 'due now'}${project ? ` (project ${project.id} "${project.name}")` : ''}. It ${describeRepeat(s.repeat, s.startAt) === 'once' ? 'runs once' : `repeats ${describeRepeat(s.repeat, s.startAt)}`}; this is run ${s.runs + 1}.${lateNote}${

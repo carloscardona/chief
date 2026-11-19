@@ -146,6 +146,38 @@ Settings › Bots gives another program (a bot of yours, a script) its own key. 
 
 Bot messages get turns of their own, shown in the chat as "From <bot>". In those turns Chief has no email or calendar, can't grant that access to agents, keeps private details out of replies, and asks you before anything outward-facing.
 
+## n8n
+
+Settings › n8n connects n8n, the automation app on this Mac (default `http://localhost:5678`). There are two parts, and each works without the other.
+
+**Workflows Chief can run.**
+- **Set up in n8n:**
+  - Under Settings › Instance-level MCP, turn it on and copy the access token. Paste the token into Chief.
+  - On each workflow Chief may use, turn on *Available in MCP* and publish the workflow.
+- **What Chief can do with them:** list them, read how one starts (its triggers and inputs), and run it. Chief runs the published version, follows the run until it finishes, and reads the last node's output.
+- **Each workflow has a mode:**
+  - *Asks first* (the default): every run waits for your OK in the approvals inbox, and Chief gets the result in a later message.
+  - *Runs without asking*: use this for lookups that change nothing.
+  - *Off*: Chief never sees the workflow.
+- **Bots:** in a bot's turn, only *Runs without asking* workflows run.
+- **Where the token is kept:** only in Chief's server, in `~/.chief/n8n.json` (mode 600). Agents never see it, and n8n can't reach back into Chief.
+
+**Events to n8n.**
+- **Set up in n8n:**
+  - Add a Webhook node (POST, Header Auth) to a workflow, paste its production URL into Chief, and publish the workflow.
+  - Chief makes a secret and shows it once. In n8n, make a Header Auth credential named `X-Chief-Secret` with that value.
+- **Which events:** tick the ones you want:
+  - an agent finished (off by default);
+  - an agent failed;
+  - a step needs your OK;
+  - check-ins;
+  - a usage limit was reached;
+  - reminders;
+  - a bot's message failed.
+- **Delivery:** retries work the same as for the bot webhook. Events wait in `state.json`, so they still go out after a restart.
+
+See [docs/n8n.md](docs/n8n.md) for the payload and a sample workflow.
+
 ## Pausing a model
 
 Settings › Models has a **Pause** button on each provider (Claude, Codex, local). Pausing doesn't sign anything out. Chief just stops giving it new work:
@@ -264,6 +296,7 @@ Push keys and the devices list live in `~/.chief/push.json`.
 | `server/policy.ts` | Which steps need your yes (with `policy.test.ts`) |
 | `server/connectors.ts` | Which connectors each agent gets (none unless granted, then read-only) |
 | `server/lmstudio.ts` | Starts LM Studio's server and loads the model before local agents run |
+| `server/n8n.ts` | n8n: running workflows over its MCP server, and Chief's events to a Webhook node |
 | `server/checkpoints.ts` | Folder snapshots for listing and undoing agents' changes |
 | `public/sw.js` | Service worker that shows phone notifications |
 | `src/` | The React UI |

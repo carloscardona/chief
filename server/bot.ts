@@ -1,6 +1,7 @@
 // The bot inbox: another program (a bot on Carlos's tailnet, a script on this Mac) can send Chief
 // a message, read Chief's reply to it, and see a trimmed status. That's all its key allows. It
 // can't open the app, stop or undo anything, approve steps, or change settings.
+import { emit } from './n8n.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
@@ -115,6 +116,7 @@ function finish(m: BotMessage) {
   m.finalReply = clip(m.finalReply.trim(), FINAL_MAX);
   m.finishedAt = Date.now();
   queueDelivery(m);
+  if (m.status === 'failed') emit('bot.failed', { title: `A message from ${m.from} failed`, text: `${m.text.slice(0, 300)}\n\n${m.finalReply}`, path: '/' });
   changed();
 }
 

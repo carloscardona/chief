@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Bell, Bot, Brain, Cpu, Mail, RefreshCw, ShieldCheck, Trash2, X } from 'lucide-react';
+import { Bell, Bot, Brain, Cpu, Mail, RefreshCw, ShieldCheck, Trash2, Workflow, X } from 'lucide-react';
 import type { AppState, Settings } from '../shared/types';
 import { api } from './store';
 import { PhoneSettings } from './PhoneSettings';
 import { BotSettings } from './BotSettings';
+import { N8nSettings } from './N8nSettings';
 
 const PROVIDERS: [string, string][] = [
   ['claude', 'Claude'],
@@ -35,13 +36,14 @@ const AUTONOMY: { id: Settings['autonomy']; title: string; body: string }[] = [
   { id: 'full', title: 'Unrestricted', body: 'All permission checks and sandboxes are off. Agents can run anything your user account can.' },
 ];
 
-type Section = 'models' | 'safety' | 'email' | 'phone' | 'bots' | 'memory';
+type Section = 'models' | 'safety' | 'email' | 'phone' | 'bots' | 'n8n' | 'memory';
 const SECTIONS: { id: Section; title: string; icon: typeof Cpu }[] = [
   { id: 'models', title: 'Models', icon: Cpu },
   { id: 'safety', title: 'Safety', icon: ShieldCheck },
   { id: 'email', title: 'Email & calendar', icon: Mail },
   { id: 'phone', title: 'Phone & alerts', icon: Bell },
   { id: 'bots', title: 'Bots', icon: Bot },
+  { id: 'n8n', title: 'n8n', icon: Workflow },
   { id: 'memory', title: 'Memory', icon: Brain },
 ];
 
@@ -180,7 +182,7 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
 
         <div className="settings-layout">
         <nav className="settings-nav">
-          {SECTIONS.filter((x) => !app.mock || (x.id !== 'bots' && x.id !== 'models')).map((x) => (
+          {SECTIONS.filter((x) => !app.mock || (x.id !== 'bots' && x.id !== 'n8n' && x.id !== 'models')).map((x) => (
             <button key={x.id} className={`settings-tab ${section === x.id ? 'on' : ''}`} onClick={() => setSection(x.id)}>
               <x.icon size={15} />
               <span>{x.title}</span>
@@ -359,6 +361,7 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
           </>)}
 
           {section === 'bots' && !app.mock && <BotSettings app={app} />}
+          {section === 'n8n' && !app.mock && <N8nSettings app={app} />}
 
           {section === 'email' && (<>
           <h3>Email and calendar</h3>
@@ -501,7 +504,7 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
                 </ul>
               </>
             ) : (
-              <span className="muted">{saved || 'Nothing changes until you press Save.'}</span>
+              <span className="muted">{saved || (section === 'bots' || section === 'n8n' ? 'Buttons in this section take effect right away.' : 'Nothing changes until you press Save.')}</span>
             )}
           </div>
           <button className="btn ghost" disabled={!changes.length || saving} onClick={() => (setDraft({}), setSaveError(''))}>

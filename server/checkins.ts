@@ -1,6 +1,7 @@
 // Check-ins: once or twice a day, Chief looks over everything and tells Carlos only what needs him.
 // The review itself is plain code and costs nothing; Chief (a model) is woken only when it finds
 // something, to handle the routine follow-ups and write the note.
+import { emit } from './n8n.ts';
 import type { CheckinRun } from '../shared/types.ts';
 import { changed, state } from './store.ts';
 import { notify } from './notify.ts';
@@ -97,9 +98,11 @@ export function runCheckin(why: 'scheduled' | 'now', slot?: string): CheckinRun 
   const found = review(now);
   const count = found.reduce((n, g) => n + g.items.length, 0);
   const run: CheckinRun = { at: now, slot, items: count, woke: false };
+  const sendEvent = () => emit('checkin', { title: 'Chief check-in', text: [run.summary, ...found.map((g) => `${g.section}:\n${g.items.map((i) => `- ${i}`).join('\n')}`)].join('\n\n'), path: '/' });
   if (!needsChief(found)) {
     run.summary = count ? `Nothing needs you. ${count} thing${count > 1 ? 's' : ''} coming up today.` : 'All clear: nothing needs you.';
     record(run);
+    sendEvent();
     // Quiet by default: an all-clear only goes out if asked for (or when you pressed "Check in now").
     if (why === 'now' || state.settings.checkins.allClear)
       notify({ title: 'Chief check-in', body: [run.summary, ...found.flatMap((g) => g.items)].join(' '), reason: 'scheduled' });
@@ -108,6 +111,7 @@ export function runCheckin(why: 'scheduled' | 'now', slot?: string): CheckinRun 
   run.woke = true;
   run.summary = `${count} item${count > 1 ? 's' : ''} for Chief to look at.`;
   record(run);
+  sendEvent();
   const list = found.map((g) => `${g.section}:\n${g.items.map((i) => `- ${i}`).join('\n')}`).join('\n\n');
   wakePM(
     `Check-in (${why === 'now' ? 'the user asked for one now' : `the ${new Date(now).getHours() < 14 ? 'morning' : 'evening'} check-in`}). Chief's review found these:\n\n${list}\n\n` +

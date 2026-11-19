@@ -1,3 +1,4 @@
+import { emit } from './n8n.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -144,6 +145,7 @@ function limitHit(agent: Agent, info: { resetsAt?: number; kind?: string; text: 
       : `Work on ${PROVIDER_NAME[p]} waits until ${fmtTime(l.until)}${state.settings.fallback === 'off' ? ' (fallback is off in Settings)' : ''}, then carries on.`,
     reason: 'limit',
   });
+  emit('limit', { title: `${PROVIDER_NAME[p]} usage limit reached`, text: `${usedUp(p)}.${to ? ` Work moves to ${PROVIDER_NAME[to]}.` : ' Work waits for the reset.'}`, path: '/' });
 }
 
 function schedule() {
@@ -288,6 +290,9 @@ function notifyPM(text: string, label: string, links?: string[]) {
       pmPump();
     }, 1200);
 }
+
+/** Tell Chief something and start a turn for it (e.g. an n8n run that finished). */
+export const tellPM = (text: string, label: string) => notifyPM(text, label);
 
 /** A schedule came due: hand Chief its instructions. */
 export function wakePM(text: string, label: string) {
@@ -673,6 +678,7 @@ function startTurn(agent: Agent, message: string, retried = false) {
       inbox.delete(agent.id);
       return startTurn(agent, pending.join('\n\n'));
     }
+    if (!wasStopped) emitAgent(agent);
     // Chief is waiting on this quick job in its run_quick call: the answer goes back there.
     const waiter = quickWaiters.get(agent.id);
     if (waiter) {
@@ -694,6 +700,18 @@ function startTurn(agent: Agent, message: string, retried = false) {
   }
 }
 
+/** A worker finished or failed: tell n8n, if Carlos wants that. */
+function emitAgent(agent: Agent) {
+  const project = state.projects.find((p) => p.id === agent.projectId);
+  const ok = agent.status === 'done';
+  emit(ok ? 'agent.finished' : 'agent.failed', {
+    title: `${agent.name} ${ok ? 'finished' : 'failed'}${project ? ` (${project.name})` : ''}`,
+    text: ok ? agent.result : agent.error,
+    path: `/?agent=${agent.id}`,
+    agent: { id: agent.id, name: agent.name, status: agent.status, provider: agent.provider, project: project?.name },
+  });
+}
+
 /** The agent couldn't even start (e.g. LM Studio wouldn't load). Report it like any failure. */
 function failBeforeStart(agent: Agent, error: string) {
   agent.status = 'failed';
@@ -708,6 +726,7 @@ function failBeforeStart(agent: Agent, error: string) {
     pmLinks = [];
     return pmPump();
   }
+  emitAgent(agent);
   const waiter = quickWaiters.get(agent.id);
   if (waiter) {
     quickWaiters.delete(agent.id);

@@ -9,6 +9,7 @@ import { botRoutes, newKey, turnOff } from './bot.ts';
 import { removeWebhook, saveWebhook, testWebhook } from './webhook.ts';
 import { deletePlaybook, playbookFile, writePlaybookFile } from './playbooks.ts';
 import { nextCheckin, runCheckin, startCheckins } from './checkins.ts';
+import { emit as emitN8n, refreshN8n, removeEvents, removeN8n, saveEvents, saveN8n, setChiefUrl, setMode, startN8n, testEvents } from './n8n.ts';
 import { setMacAppCheck } from './notify.ts';
 import { stopLocal } from './lmstudio.ts';
 import { connectTools, deleteAgent, messageAgent, pm, redoAgent, resetPM, retryLimited, stopAgent, undoAgent, userMessage } from './agents.ts';
@@ -20,7 +21,7 @@ import { fire, startScheduler, updateSchedule } from './schedules.ts';
 import { fromOwner, isOwner, refreshTailnet, selfId, setServing, tailnet, whois, type Who } from './tailnet.ts';
 import { notify } from './notify.ts';
 import { addDevice, publicKey, pushTest, removeDevice, startPush } from './push.ts';
-import { agentForToken, decide, gateRpc, hookDecision, setBase } from './approvals.ts';
+import { agentForToken, decide, gateRpc, hookDecision, onApprovalAsked, setBase } from './approvals.ts';
 
 const PORT = Number(process.env.PORT) || 4477;
 const HOST = '127.0.0.1';
@@ -35,6 +36,18 @@ connectTools(`http://${HOST}:${PORT}/mcp/${mcpToken}`, callTool, `http://${HOST}
 pm();
 startScheduler();
 startCheckins();
+startN8n();
+setChiefUrl(`http://${HOST}:${PORT}`);
+onApprovalAsked((a, agent) => {
+  const project = state.projects.find((p) => p.id === agent.projectId);
+  emitN8n('approval.waiting', {
+    title: 'Chief needs your OK',
+    text: `${a.summary} (${agent.role === 'pm' ? 'Chief' : agent.name}${project ? `, ${project.name}` : ''}). ${a.reason}.`,
+    path: '/?approvals',
+    approval: { id: a.id, summary: a.summary },
+    agent: agent.role === 'worker' ? { id: agent.id, name: agent.name, status: agent.status, provider: agent.provider, project: project?.name } : undefined,
+  });
+});
 state.nextCheckin = nextCheckin();
 // Keep "next check-in" current as days roll over.
 setInterval(() => {
@@ -391,6 +404,21 @@ app.post('/api/checkin', wrap(() => runCheckin('now')));
 app.get('/api/playbooks/:slug', wrap((req) => ({ text: playbookFile(req.params.slug) })));
 app.post('/api/playbooks/:slug', wrap((req) => writePlaybookFile(req.params.slug, String(req.body?.text ?? ''))));
 app.delete('/api/playbooks/:slug', wrap((req) => deletePlaybook(req.params.slug)));
+
+// n8n: Chief runs Carlos's workflows, and sends its events to a Webhook node. Owner-only, like the bot settings.
+app.post('/api/n8n', wrap(async (req) => {
+  const b = req.body ?? {};
+  if (b.action === 'off') return removeN8n();
+  if (b.action === 'refresh') return refreshN8n();
+  return saveN8n(b);
+}));
+app.post('/api/n8n/workflows/:id', wrap((req) => setMode(req.params.id, req.body?.mode)));
+app.post('/api/n8n/events', wrap(async (req) => {
+  const b = req.body ?? {};
+  if (b.action === 'off') return removeEvents();
+  if (b.action === 'test') return testEvents();
+  return saveEvents(b);
+}));
 
 // Bot webhook: where finished bot work is reported. Set only here, by the owner, never by a bot.
 app.post('/api/botwebhook', wrap(async (req) => {

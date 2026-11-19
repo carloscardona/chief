@@ -61,6 +61,8 @@ function load(): AppState {
     limits: saved.limits ?? {},
     bot: { enabled: false },
     botWebhook: { configured: false },
+    n8n: { configured: false, workflows: [], events: { configured: false, on: [] } },
+    n8nOutbox: saved.n8nOutbox ?? [],
     playbooks: [],
     botMessages: saved.botMessages ?? [],
     checkins: saved.checkins ?? [],
@@ -96,7 +98,7 @@ bus.setMaxListeners(200);
 let saveTimer: NodeJS.Timeout | null = null;
 function writeState() {
   saveTimer = null;
-  const { health: _h, mock: _m, remote: _r, pushDevices: _p, connectorsReady: _c, deviceRequests: _d, thisDevice: _t, bot: _b, botWebhook: _w, playbooks: _pb, nextCheckin: _nc, ...persisted } = state;
+  const { health: _h, mock: _m, remote: _r, pushDevices: _p, connectorsReady: _c, deviceRequests: _d, thisDevice: _t, bot: _b, botWebhook: _w, n8n: _n8, playbooks: _pb, nextCheckin: _nc, ...persisted } = state;
   const tmp = STATE_FILE + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify(persisted, null, 2));
   fs.renameSync(tmp, STATE_FILE);

@@ -23,10 +23,17 @@ export function App() {
   // Opened from an approval notification: go straight to what's waiting.
   useEffect(() => {
     const go = (url: string) => {
-      if (new URL(url, location.href).searchParams.has('approvals')) {
+      const q = new URL(url, location.href).searchParams;
+      if (q.has('approvals')) {
         setTab('mission');
         setProjectId(null);
         setAgentId(null);
+      }
+      // Links in Chief's events (n8n, notifications) can open one agent.
+      const agent = q.get('agent');
+      if (agent && /^[\w-]{1,40}$/.test(agent)) {
+        setTab('mission');
+        setAgentId(agent);
       }
     };
     go(location.href);

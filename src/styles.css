@@ -2409,6 +2409,60 @@ p {
   color: var(--accent);
 }
 
+/* n8n */
+.n8n-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 4px;
+}
+.n8n-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 2px;
+  border-top: 1px solid var(--line);
+}
+.n8n-row .grow {
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+}
+.n8n-row .tag {
+  font-size: 11px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--muted);
+}
+.n8n-desc {
+  flex-basis: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.n8n-row select {
+  width: auto;
+}
+.n8n-events {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 4px 12px;
+}
+.n8n-events label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.n8n-events input {
+  width: auto;
+}
+.hint.warn {
+  color: var(--amber, #d4a72c);
+}
+
 /* Playbooks */
 .modal.playbooks {
   width: min(980px, calc(100vw - 32px));

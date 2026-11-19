@@ -315,6 +315,38 @@ export interface RemoteInfo {
   detail: string;
 }
 
+/** How Chief may use an n8n workflow: ask Carlos first (default), run on its own, or not at all. */
+export type N8nMode = 'ask' | 'auto' | 'off';
+export const N8N_EVENTS = ['agent.finished', 'agent.failed', 'approval.waiting', 'checkin', 'limit', 'reminder', 'bot.failed'] as const;
+export type N8nEvent = (typeof N8N_EVENTS)[number];
+export interface N8nWorkflow {
+  id: string;
+  name: string;
+  description?: string;
+  /** Published in n8n (only published workflows can run). */
+  active: boolean;
+  mode: N8nMode;
+}
+/** n8n as Chief sees it. The access token and the events secret are never sent here. */
+export interface N8nInfo {
+  configured: boolean;
+  url?: string;
+  workflows: N8nWorkflow[];
+  checkedAt?: number;
+  error?: string;
+  events: { configured: boolean; host?: string; on: N8nEvent[]; failed?: number; lastError?: string };
+}
+export interface N8nDelivery {
+  id: string;
+  event: N8nEvent;
+  at: number;
+  payload: unknown;
+  attempts: number;
+  nextAt?: number;
+  status: 'pending' | 'sent' | 'failed';
+  lastError?: string;
+}
+
 export interface AppState {
   projects: Project[];
   tasks: Task[];
@@ -334,6 +366,9 @@ export interface AppState {
   playbooks: PlaybookInfo[];
   /** The webhook bots are told about finished work on. The key itself is never sent here. */
   botWebhook: { configured: boolean; host?: string; keyHeader?: string; hasKey?: boolean };
+  n8n: N8nInfo;
+  /** Chief's events waiting to go to n8n, and the most recent sent ones. */
+  n8nOutbox: N8nDelivery[];
   /** Providers whose usage limit is used up right now. */
   limits: Partial<Record<RealProvider, ProviderLimit>>;
   memory: string[];

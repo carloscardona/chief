@@ -88,28 +88,43 @@ export async function gate(agent: Agent, args: any): Promise<{ allow: boolean; m
   const dup = toolUseId && byToolUse.get(toolUseId);
   if (dup && waiters.has(dup)) return waiters.get(dup)!.promise;
 
+  return askUser(agent, { tool, summary: v.summary, reason: v.reason || 'Claude Code’s own safety check wants your OK', input, toolUseId });
+}
+
+let onAsk: ((a: Approval, agent: Agent) => void) | null = null;
+/** Told about every new approval (Chief's events to n8n). */
+export const onApprovalAsked = (fn: (a: Approval, agent: Agent) => void) => (onAsk = fn);
+
+/** Put a step in the approval inbox and wait for Carlos's answer (or the timeout). */
+export async function askUser(agent: Agent, q: { tool: string; summary: string; reason: string; input: unknown; toolUseId?: string }): Promise<{ allow: boolean; message?: string }> {
   const now = Date.now();
   const timeoutMs = Math.max(1, state.settings.approvalTimeoutMin) * 60_000;
   const a: Approval = {
     id: uid('ap'),
     agentId: agent.id,
     projectId: agent.projectId,
-    tool,
-    summary: v.summary,
-    reason: v.reason || 'Claude Code’s own safety check wants your OK',
-    input,
+    tool: q.tool,
+    summary: q.summary,
+    reason: q.reason,
+    input: q.input,
     status: 'pending',
     createdAt: now,
     expiresAt: now + timeoutMs,
   };
   state.approvals.push(a);
-  if (toolUseId) byToolUse.set(toolUseId, a.id);
+  if (q.toolUseId) byToolUse.set(q.toolUseId, a.id);
   const before = agent.activity;
-  agent.activity = `Waiting for your OK: ${a.summary}`;
+  if (agent.role === 'worker') agent.activity = `Waiting for your OK: ${a.summary}`;
   addEvent(agent.id, { kind: 'notice', text: `Asked you: ${a.summary}` });
   changed();
   const project = state.projects.find((p) => p.id === agent.projectId);
-  notify({ title: 'Chief needs your OK', body: `${a.summary} (${agent.name}${project ? `, ${project.name}` : ''}). ${a.reason}.`, reason: 'approval', url: '/?approvals', approvalId: a.id });
+  const who = agent.role === 'pm' ? 'Chief' : agent.name;
+  notify({ title: 'Chief needs your OK', body: `${a.summary} (${who}${project ? `, ${project.name}` : ''}). ${a.reason}.`, reason: 'approval', url: '/?approvals', approvalId: a.id });
+  try {
+    onAsk?.(a, agent);
+  } catch {
+    /* events are best effort */
+  }
 
   let resolve!: Waiter['resolve'];
   const promise = new Promise<{ allow: boolean; message?: string }>((r) => (resolve = r));
@@ -138,7 +153,7 @@ function finish(id: string, status: 'approved' | 'denied' | 'expired', by: Appro
       ? `Carlos declined this step${note ? ` (“${note}”)` : ''}. Don't try it another way. Skip it, carry on with the rest, and say in your report that it was skipped.`
       : `No answer from Carlos in time, so this step was not done. Don't try it another way. Skip it, carry on with the rest, and say in your report that it was skipped and still needs his OK.`;
   w?.resolve(status === 'approved' ? { allow: true } : { allow: false, message: skip });
-  if (status !== 'approved' && agent && by !== 'stopped')
+  if (status !== 'approved' && agent && agent.role === 'worker' && by !== 'stopped')
     notePMHook?.(`${status === 'denied' ? 'The user declined' : 'Nobody approved in time'}: agent ${agent.id} "${agent.name}" wanted to ${a.summary.replace(/^Run: /, 'run ')}. It was told to skip that step. Don't mark the work done if that step mattered; ask the user if it's still needed.`);
   trim();
   changed();
@@ -150,6 +165,7 @@ export function decide(id: string, decision: 'approve' | 'deny', always = false,
   if (!a) throw new Error('No such approval');
   if (a.status !== 'pending') throw new Error(`Already ${a.status}`);
   if (decision === 'approve' && always && a.tool.startsWith('mcp__claude_ai_')) throw new Error('Each email and calendar change needs its own OK; “always allow” isn’t available for them.');
+  if (decision === 'approve' && always && a.tool.startsWith('n8n:')) throw new Error('To let an n8n workflow run without asking, set it to “Runs without asking” in Settings › n8n.');
   if (decision === 'approve' && always) {
     const p = state.projects.find((p) => p.id === a.projectId);
     if (!p) throw new Error('“Always allow” needs a project; this agent has none. Approve it once instead.');

@@ -5,11 +5,13 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Request, Response } from 'express';
 import type { Access, Provider, TaskStatus } from '../shared/types.ts';
-import { WORKSPACES, changed, getAgent, slugify, state, uid } from './store.ts';
-import { agentBrief, awaitAgent, createWorker, inBotTurn, messageAgent, stopAgent } from './agents.ts';
+import { WORKSPACES, addEvent, changed, getAgent, slugify, state, uid } from './store.ts';
+import { agentBrief, awaitAgent, createWorker, inBotTurn, messageAgent, pm, stopAgent, tellPM } from './agents.ts';
 import { gatherInputs } from './quick.ts';
 import { getPlaybook, listPlaybooks, savePlaybook } from './playbooks.ts';
 import { fetchUrl } from './web.ts';
+import { askUser } from './approvals.ts';
+import { findWorkflow, runWorkflow, workflowDetails, workflowsForPM, type RunArgs, type RunResult } from './n8n.ts';
 import { grantable } from './connectors.ts';
 import { createSchedule, describeSchedule, parseRepeat, parseWhen, updateSchedule } from './schedules.ts';
 
@@ -413,6 +415,34 @@ export const tools: Record<string, Tool> = {
       return { ok: true, name: old.slug };
     },
   },
+  list_n8n_workflows: {
+    description: 'List the user’s n8n workflows you may run (n8n is their automation app, connected to Slack, Sheets, CRMs and many other services). needs_ok means each run waits for the user’s yes.',
+    schema: {},
+    run: () => workflowsForPM(),
+  },
+  get_n8n_workflow: {
+    description: 'How to start one n8n workflow: its triggers and what input it expects (chat message, form fields or webhook body). Read this before the first run of a workflow.',
+    schema: { workflow: str('Workflow name or id, from list_n8n_workflows') },
+    required: ['workflow'],
+    run: ({ workflow }) => workflowDetails(String(workflow)),
+  },
+  run_n8n_workflow: {
+    description:
+      'Run one of the user’s n8n workflows (its published version) and get what it produced. Give input the way get_n8n_workflow says: chat_input for a Chat trigger, form_data for a Form trigger, body/query for a Webhook trigger; set trigger to the trigger node’s name when it has more than one or takes input. Workflows that need the user’s OK return waiting_for_ok and report back later.',
+    schema: {
+      workflow: str('Workflow name or id'),
+      why: str('One line for the user on why you’re running it (shown when asking for their OK)'),
+      trigger: str('Trigger node name, from get_n8n_workflow'),
+      input_type: { type: 'string', enum: ['chat', 'form', 'webhook'], description: 'Which kind of input (usually inferred)' },
+      chat_input: str('Message for a Chat trigger'),
+      form_data: { type: 'object', description: 'Field values for a Form trigger' },
+      body: { type: 'object', description: 'JSON body for a Webhook trigger' },
+      query: { type: 'object', description: 'Query parameters for a Webhook trigger' },
+      method: str('HTTP method for a Webhook trigger (default POST with a body, else GET)'),
+    },
+    required: ['workflow', 'why'],
+    run: (a) => runN8n(a),
+  },
   remember: {
     description: 'Save a durable fact about the user or their preferences. It is shown to you at the start of every later message.',
     schema: { note: str('One self-contained sentence') },
@@ -424,6 +454,41 @@ export const tools: Record<string, Tool> = {
     },
   },
 };
+
+const sleep = (ms: number) => new Promise<null>((r) => setTimeout(() => r(null), ms));
+const short = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
+
+/** Run an n8n workflow for Chief: at once, or after Carlos's OK. Long or approved runs report back later. */
+async function runN8n(a: RunArgs & { why?: string }) {
+  const w = await findWorkflow(String(a.workflow ?? ''));
+  if (!w.active) throw new Error(`"${w.name}" isn't published in n8n, so it can't run. Ask the user to publish it in n8n.`);
+  if (w.mode === 'ask' && inBotTurn()) throw new Error(`A bot asked for this, and "${w.name}" needs the user's OK. Tell the bot the user has to ask for it (or set the workflow to run without asking in Settings › n8n).`);
+  const label = `n8n “${w.name}”`;
+  const go = async (): Promise<RunResult> => {
+    addEvent('pm', { kind: 'notice', text: `Running ${label}…` });
+    const r = await runWorkflow(w, a).catch((e: any): RunResult => ({ workflow: w.name, status: 'error', seconds: 0, error: e.message }));
+    addEvent('pm', { kind: 'notice', text: `Ran ${label}: ${r.status}${r.seconds ? `, ${r.seconds} s` : ''}${r.error ? ` (${short(r.error, 140)})` : ''}` });
+    return r;
+  };
+  const later = (p: Promise<RunResult>, intro: string) =>
+    void p.then((r) => tellPM(`${intro}\n${JSON.stringify(r, null, 1)}\nTell the user what came of it if it matters to them.`, `${label}: ${r.status}`));
+  const input = { trigger: a.trigger, input_type: a.input_type, chat_input: a.chat_input, form_data: a.form_data, body: a.body, query: a.query };
+  if (w.mode === 'ask') {
+    void (async () => {
+      const ok = await askUser(pm(), { tool: `n8n:${w.name}`, summary: `Run n8n workflow “${w.name}”`, reason: a.why ? short(String(a.why), 240) : 'It runs in n8n and can change things in other apps', input });
+      if (!ok.allow) {
+        return tellPM(`n8n workflow "${w.name}" was NOT run: the user ${/declined/.test(ok.message ?? '') ? 'declined it' : 'didn’t answer in time'}. Don't try another way; tell the user if it mattered.`, `${label} not run`);
+      }
+      later(go(), `n8n workflow "${w.name}" ran after the user approved it. Result:`);
+    })();
+    return { status: 'waiting_for_ok', message: `The user was asked to approve running "${w.name}". It runs once they say yes, and you'll get the result in a later message. Tell the user it's waiting for their OK in the approvals inbox.` };
+  }
+  const p = go();
+  const r = await Promise.race([p, sleep(100_000)]);
+  if (r) return r;
+  later(p, `n8n workflow "${w.name}" finished. Result:`);
+  return { status: 'still_running', message: 'It is taking a while. You will get the result in a later message; carry on meanwhile.' };
+}
 
 /** Tools served to local-model workers, which have no web access of their own. */
 export const workerTools: Record<string, Tool> = {
