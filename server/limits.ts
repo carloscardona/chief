@@ -112,9 +112,12 @@ export function fallbackFor(agent: Agent, from: Provider = agent.provider): Real
   if ((s.fallback === 'off' && !isPaused(from)) || !real(from)) return null;
   // Email and calendar access only exists on Claude; that work waits for Claude.
   if (agent.role === 'worker' && agent.access?.length) return null;
-  const order: RealProvider[] = from === 'claude' ? ['codex', 'local'] : from === 'codex' ? ['claude', 'local'] : [];
+  // Chief itself must always have somewhere to run; local agents wait rather than move to a paid model.
+  const order: RealProvider[] = from === 'claude' ? ['codex', 'local'] : from === 'codex' ? ['claude', 'local'] : agent.role === 'pm' ? ['claude', 'codex'] : [];
   for (const p of order) {
-    if (p === 'local' && s.fallback !== 'any') continue;
+    // The local model takes over from a cloud one only if fallback allows it, or if Carlos paused
+    // the cloud one himself (then any ready model is better than nothing running).
+    if (p === 'local' && s.fallback !== 'any' && !isPaused(from)) continue;
     if (p === 'local' && isPaused('local')) continue;
     // Codex can't pause for approvals; with everything else unrestricted it would skip the checks.
     if (p === 'codex' && agent.role === 'worker' && s.autonomy === 'full' && s.approvals !== 'off') continue;

@@ -152,7 +152,9 @@ Settings › Models has a **Pause** button on each provider (Claude, Codex, loca
 - **Agents already running on it** finish their current step.
 - **New work, and follow-ups** for its agents, go to the other cloud provider. This happens even if fallback is set to "wait", since a pause doesn't end by itself.
 - **If Chief itself runs on it,** Chief moves too, taking the recent chat.
-- **Local model paused:** local agents wait, and quick jobs are off.
+- **If both Claude and Codex are paused,** Chief and new work use the local model, whatever the fallback setting.
+- **Local model paused:** local agents wait and quick jobs are off. If Chief runs on the local model, it moves to Claude or Codex.
+- **Everything paused:** Chief waits and answers when you resume one.
 
 **Resume** picks everything back up. The sidebar shows "Paused" while it's paused.
 
