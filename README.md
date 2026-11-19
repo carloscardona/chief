@@ -146,6 +146,16 @@ Settings › Bots gives another program (a bot of yours, a script) its own key. 
 
 Bot messages get turns of their own, shown in the chat as "From <bot>". In those turns Chief has no email or calendar, can't grant that access to agents, keeps private details out of replies, and asks you before anything outward-facing.
 
+## Pausing a model
+
+Settings › Models has a **Pause** button on each provider (Claude, Codex, local). Pausing doesn't sign anything out. Chief just stops giving it new work:
+- **Agents already running on it** finish their current step.
+- **New work, and follow-ups** for its agents, go to the other cloud provider. This happens even if fallback is set to "wait", since a pause doesn't end by itself.
+- **If Chief itself runs on it,** Chief moves too, taking the recent chat.
+- **Local model paused:** local agents wait, and quick jobs are off.
+
+**Resume** picks everything back up. The sidebar shows "Paused" while it's paused.
+
 ## When a subscription runs out
 
 Claude and Codex subscriptions have usage limits (Claude's 5-hour and weekly windows, Codex's plan limits). Chief notices when either says its limit is used up, remembers when it resets, and by default moves the work to the other one:

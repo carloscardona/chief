@@ -80,6 +80,7 @@ export function snapshot(state: AppState): string {
   const h = state.health;
   const ready = (p: 'claude' | 'codex' | 'local') => {
     if (!h[p].installed || !h[p].loggedIn) return 'UNAVAILABLE';
+    if (state.settings.paused?.[p]) return 'PAUSED by the user (don’t pick it; work for it is moved or waits)';
     const l = state.limits?.[p];
     return l && l.until > Date.now() ? `USAGE LIMIT REACHED until ${new Date(l.until).toLocaleString()}` : 'ready';
   };

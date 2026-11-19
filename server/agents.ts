@@ -13,7 +13,7 @@ import { localHealth } from './providers.ts';
 import { cancelFor, gateFor, onPMNote } from './approvals.ts';
 import { grantable } from './connectors.ts';
 import { answerBot, onBotBusy, onBotMessage } from './bot.ts';
-import { PROVIDER_NAME, clearLimit, fallbackFor, fmtTime, isLimitText, isLimited, limitFor, markLimited, usedUp, waitingFor, whenReset } from './limits.ts';
+import { PROVIDER_NAME, clearLimit, fallbackFor, fmtTime, isLimitText, isLimited, limitFor, markLimited, resumesWhen, usedUp, waitingFor, whenReset } from './limits.ts';
 
 const handles = new Map<string, TurnHandle>();
 /** Follow-ups that arrived while a worker was mid-turn. */
@@ -211,7 +211,7 @@ export function messageAgent(id: string, text: string, from: 'user' | 'manager')
   }
   if (!routeAround(agent)) {
     inbox.set(id, [...(inbox.get(id) ?? []), text]);
-    return `queued: ${usedUp(agent.provider)} and no other provider can take over; the agent starts again when it resets`;
+    return `queued: ${usedUp(agent.provider)} and no other provider can take over; the agent starts again ${resumesWhen(agent.provider)}`;
   }
   if (!canStart(agent)) {
     inbox.set(id, [...(inbox.get(id) ?? []), text]);
@@ -311,7 +311,7 @@ function pmPump() {
   if (isLimited(want)) {
     if (!pmHeldSince) {
       pmHeldSince = Date.now();
-      addEvent('pm', { kind: 'notice', text: `${usedUp(want)}${state.settings.fallback === 'off' ? '' : ' and no other provider can take over'}. Chief will answer when it resets.` });
+      addEvent('pm', { kind: 'notice', text: `${usedUp(want)}${state.settings.fallback === 'off' ? '' : ' and no other provider can take over'}. Chief will answer ${resumesWhen(want)}.` });
       changed();
     }
     return;

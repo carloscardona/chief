@@ -231,6 +231,8 @@ export interface Settings {
   /** When Claude or Codex hits its usage limit. cloud: move the work to the other one.
    *  any: also to the local model. off: wait for the limit to reset. */
   fallback: 'cloud' | 'any' | 'off';
+  /** Providers Carlos paused: no new work goes to them until he unpauses. */
+  paused: Partial<Record<RealProvider, boolean>>;
   /** Daily check-ins: Chief reviews everything and tells you what needs you. Times are HH:MM, local. */
   checkins: { mode: 'off' | 'morning' | 'twice'; morning: string; evening: string; allClear: boolean };
 }

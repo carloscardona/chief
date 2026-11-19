@@ -355,6 +355,12 @@ app.post('/api/settings', wrap((req) => {
     if (typeof c.allClear === 'boolean') s.checkins.allClear = c.allClear;
     state.nextCheckin = nextCheckin();
   }
+  if (b.paused && typeof b.paused === 'object') {
+    for (const k of ['claude', 'codex', 'local'] as const) if (typeof b.paused[k] === 'boolean') s.paused[k] = b.paused[k];
+    if (!s.paused.claude && !s.paused.codex && !s.paused.local) s.paused = {};
+    // Work held for a provider that's back can go; work for one just paused moves on its next start.
+    setImmediate(() => retryLimited());
+  }
   if (['cloud', 'any', 'off'].includes(b.fallback) && b.fallback !== s.fallback) {
     s.fallback = b.fallback;
     // Held work may be able to move now.

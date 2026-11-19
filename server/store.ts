@@ -32,6 +32,7 @@ const defaultSettings: Settings = {
   approvals: 'risky',
   approvalTimeoutMin: 30,
   fallback: 'cloud',
+  paused: {},
   checkins: { mode: 'morning', morning: '08:00', evening: '18:00', allClear: false },
 };
 
@@ -55,6 +56,7 @@ function load(): AppState {
       ...(saved.settings ?? {}),
       connectors: { ...defaultSettings.connectors, ...(saved.settings?.connectors ?? {}) },
       checkins: { ...defaultSettings.checkins, ...(saved.settings?.checkins ?? {}) },
+      paused: { ...(saved.settings?.paused ?? {}) },
     },
     limits: saved.limits ?? {},
     bot: { enabled: false },

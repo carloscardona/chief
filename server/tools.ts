@@ -248,6 +248,7 @@ export const tools: Record<string, Tool> = {
       const project = project_id ? needProject(project_id) : undefined;
       if (task_id && !state.tasks.some((t) => t.id === task_id)) throw new Error(`No task with id ${task_id}`);
       availableProvider('local');
+      if (state.settings.paused?.local) throw new Error('The local model is paused in Settings, so quick jobs are off. Do it yourself or with a worker, or ask the user to unpause it.');
       const root = project?.path ?? path.join(WORKSPACES, '_scratch');
       fs.mkdirSync(root, { recursive: true });
       const got = await gatherInputs(inputs ?? {}, root);

@@ -55,7 +55,12 @@ export function limitFor(p: Provider): ProviderLimit | undefined {
   const l = state.limits[p];
   return l && l.until > Date.now() ? l : undefined;
 }
-export const isLimited = (p: Provider) => !!limitFor(p);
+/** Paused by Carlos in Settings: no new work goes to it until he unpauses it. */
+export const isPaused = (p: Provider) => real(p) && !!state.settings.paused?.[p];
+/** Can't take work now: paused, or its usage limit is used up. */
+export const isLimited = (p: Provider) => isPaused(p) || !!limitFor(p);
+/** When held work for this provider will go again. */
+export const resumesWhen = (p: Provider) => (isPaused(p) ? 'when you unpause it' : 'when the limit resets');
 
 export function markLimited(p: Provider, info: { resetsAt?: number; kind?: string; text: string }) {
   if (!real(p)) return;
@@ -86,6 +91,7 @@ const kindName = (l: ProviderLimit) => (l.kind === 'five_hour' ? '5-hour limit' 
 
 /** "Claude's 5-hour limit is used up (resets 12:30am)". */
 export function usedUp(p: Provider) {
+  if (isPaused(p)) return `${PROVIDER_NAME[p][0].toUpperCase()}${PROVIDER_NAME[p].slice(1)} is paused in Settings`;
   const l = limitFor(p);
   if (!l) return `${PROVIDER_NAME[p]}'s usage limit is used up`;
   return `${PROVIDER_NAME[p]}'s ${kindName(l)} is used up (${l.known ? 'resets' : 'Chief tries again at'} ${fmtTime(l.until)})`;
@@ -93,6 +99,7 @@ export function usedUp(p: Provider) {
 
 /** "Waiting for Claude's 5-hour limit to reset at 12:30am". */
 export function waitingFor(p: Provider) {
+  if (isPaused(p)) return `Waiting: ${PROVIDER_NAME[p]} is paused in Settings`;
   const l = limitFor(p);
   if (!l) return 'Waiting for a free slot';
   return l.known ? `Waiting for ${PROVIDER_NAME[p]}'s ${kindName(l)} to reset at ${fmtTime(l.until)}` : `Waiting for ${PROVIDER_NAME[p]}'s usage limit; trying again at ${fmtTime(l.until)}`;
@@ -101,12 +108,14 @@ export function waitingFor(p: Provider) {
 /** Where work goes while `from` is out. Null means wait for the reset. */
 export function fallbackFor(agent: Agent, from: Provider = agent.provider): RealProvider | null {
   const s = state.settings;
-  if (s.fallback === 'off' || !real(from)) return null;
+  // A pause is on purpose and doesn't end by itself, so work moves even when fallback is set to wait.
+  if ((s.fallback === 'off' && !isPaused(from)) || !real(from)) return null;
   // Email and calendar access only exists on Claude; that work waits for Claude.
   if (agent.role === 'worker' && agent.access?.length) return null;
   const order: RealProvider[] = from === 'claude' ? ['codex', 'local'] : from === 'codex' ? ['claude', 'local'] : [];
   for (const p of order) {
     if (p === 'local' && s.fallback !== 'any') continue;
+    if (p === 'local' && isPaused('local')) continue;
     // Codex can't pause for approvals; with everything else unrestricted it would skip the checks.
     if (p === 'codex' && agent.role === 'worker' && s.autonomy === 'full' && s.approvals !== 'off') continue;
     const h = state.health[p];

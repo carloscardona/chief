@@ -96,6 +96,7 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
     ...draft,
     connectors: { ...app.settings.connectors, ...(draft.connectors ?? {}) },
     checkins: { ...app.settings.checkins, ...(draft.checkins ?? {}) },
+    paused: { ...app.settings.paused, ...(draft.paused ?? {}) },
   };
   const setCheckins = (patch: Partial<Settings['checkins']>) => save({ checkins: { ...s.checkins, ...patch } });
   const [checking2, setChecking2] = useState('');
@@ -108,6 +109,12 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
   const changes: { key: string; section: Section; text: string }[] = [];
   for (const [k, v] of Object.entries(draft) as [keyof Settings, any][]) {
     const was = app.settings[k] as any;
+    if (k === 'paused') {
+      const name: Record<string, string> = { claude: 'Claude', codex: 'Codex', local: 'Local models' };
+      for (const p of ['claude', 'codex', 'local'] as const)
+        if (!!v?.[p] !== !!was?.[p]) changes.push({ key: `paused.${p}`, section: 'models', text: `${name[p]}: ${v?.[p] ? 'pause' : 'resume'}` });
+      continue;
+    }
     if (k === 'checkins') {
       const names: Record<string, string> = { mode: 'Check-ins', morning: 'Morning check-in', evening: 'Evening check-in', allClear: 'Tell me when all is clear' };
       const showC = (f: string, x: any) => (f === 'mode' ? ({ off: 'Off', morning: 'Every morning', twice: 'Morning and evening' } as any)[x] : f === 'allClear' ? (x ? 'yes' : 'no') : x);
@@ -190,7 +197,7 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
             </button>
           </h3>
           <p className="hint">
-            Chief runs agents through the Claude Code and Codex command-line tools, so usage counts against the subscription each one is signed in with. No API keys. Local models run on this computer through LM Studio and cost nothing.
+            Chief runs agents through the Claude Code and Codex command-line tools, so usage counts against the subscription each one is signed in with. No API keys. Local models run on this computer through LM Studio and cost nothing. <b>Pause</b> stops Chief from giving one new work, without signing out: agents already running on it finish their step, new work goes to another (or waits, for the local model), and Resume picks it all up again.
           </p>
           <div className="providers">
             {(['claude', 'codex', 'local'] as const).map((k) => {
@@ -202,9 +209,19 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
                 <div key={k} className="provider-row">
                   <i className={`dot ${limited ? 'dot-warn' : ok ? 'dot-ok' : 'dot-off'}`} />
                   <div className="grow">
-                    <b>{k === 'claude' ? 'Claude (Claude Code)' : k === 'codex' ? 'OpenAI (Codex)' : 'Local models (LM Studio)'}</b>
+                    <b>
+                      {k === 'claude' ? 'Claude (Claude Code)' : k === 'codex' ? 'OpenAI (Codex)' : 'Local models (LM Studio)'}
+                      {s.paused?.[k] && <span className="paused-tag">Paused</span>}
+                    </b>
                     <span>{h.version || '—'}</span>
                   </div>
+                  <button
+                    className={`btn small ${s.paused?.[k] ? 'primary' : 'ghost'}`}
+                    title={s.paused?.[k] ? 'Let Chief use it again' : 'Stop giving it new work, without disconnecting it'}
+                    onClick={() => save({ paused: { ...s.paused, [k]: !s.paused?.[k] } })}
+                  >
+                    {s.paused?.[k] ? 'Resume' : 'Pause'}
+                  </button>
                   {limited ? (
                     <span className="provider-limit" title={lim.message}>
                       Usage limit reached · {lim.known ? 'resets' : 'tries again'} {fmtTime(lim.until)}

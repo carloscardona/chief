@@ -148,12 +148,13 @@ function Sidebar({
           const ok = h.installed && h.loggedIn;
           const lim = app.limits?.[k];
           const limited = ok && !!lim && lim.until > Date.now();
+          const paused = !!app.settings.paused?.[k];
           return (
             <button key={k} className="health" onClick={onSettings} title={limited ? lim.message : h.detail.replace(/`/g, '')}>
-              <i className={`dot ${limited ? 'dot-warn' : ok ? 'dot-ok' : 'dot-off'}`} />
+              <i className={`dot ${paused ? 'dot-off' : limited ? 'dot-warn' : ok ? 'dot-ok' : 'dot-off'}`} />
               <span className="grow">{k === 'local' ? 'Local models' : providerName[k]}</span>
-              <span className={limited ? 'limit-tag' : 'muted'}>
-                {limited ? 'Limit reached' : ok ? 'Ready' : h.detail === 'checking…' ? '…' : k === 'local' ? (h.installed ? 'No models' : 'Off') : h.installed ? 'Sign in' : 'Not installed'}
+              <span className={limited && !paused ? 'limit-tag' : 'muted'}>
+                {paused ? 'Paused' : limited ? 'Limit reached' : ok ? 'Ready' : h.detail === 'checking…' ? '…' : k === 'local' ? (h.installed ? 'No models' : 'Off') : h.installed ? 'Sign in' : 'Not installed'}
               </span>
             </button>
           );
