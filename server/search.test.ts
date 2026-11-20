@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 process.env.CHIEF_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'chief-search-test-'));
+process.env.CHIEF_SEARCH_GAP_MS = '0';
 
 let fails = 0;
 const t = (label: string, good: boolean, got?: unknown) => {
@@ -71,8 +72,12 @@ t('search: text lists results and says to use fetch_url', /^1\. John Mayer/.test
 
 reply = { status: 202, body: '<html>anomaly detected</html>' };
 let msg = await fails_(() => search.searchWeb('blocked please', 5));
-t('search: a block page gives a clear error', /refusing searches/.test(msg) && /Brave/.test(msg), msg);
+t('search: a block page gives a clear error', /refusing searches/.test(msg) && /Do not call search_web again/.test(msg), msg);
 reply = { status: 200, body: ddg };
+const before = calls;
+msg = await fails_(() => search.searchWeb('another query after the block', 5));
+t('search: after a block, DuckDuckGo is left alone for a while', calls === before && /unavailable until/.test(msg) && search.searchBlockedUntil() > Date.now(), msg);
+search.resetSearch();
 
 // ---- Brave key
 state.settings.localSearch = 'brave';
@@ -113,7 +118,7 @@ if (process.env.LIVE === '1') {
 state.settings.localSearch = 'duckduckgo';
 let limited = '';
 for (let i = 0; i < 25 && !limited; i++) limited = await fails_(() => search.searchWeb(`query number ${i}`, 5));
-t('rate limit: stops after 20 a minute', /Too many searches/.test(limited), limited);
+t('rate limit: stops after 12 a minute', /Too many searches/.test(limited), limited);
 
 console.log(fails ? `\n${fails} failed` : '\nall passed');
 process.exit(fails ? 1 : 0);

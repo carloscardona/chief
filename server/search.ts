@@ -81,13 +81,33 @@ export function parseBrave(j: any): SearchResult[] {
 }
 
 // ---- searching
-const limiter = rateLimiter(20);
+const limiter = rateLimiter(12);
+/** DuckDuckGo blocks an address that searches too fast; then Chief stops asking it for a while. */
+const BLOCK_MS = 15 * 60_000;
+const DDG_GAP_MS = Number(process.env.CHIEF_SEARCH_GAP_MS ?? 2500);
+let ddgBlockedUntil = 0;
+let ddgLast = 0;
+export const searchBlockedUntil = () => (ddgBlockedUntil > Date.now() ? ddgBlockedUntil : 0);
+/** For tests. */
+export function resetSearch() {
+  ddgBlockedUntil = 0;
+  ddgLast = 0;
+  cache.clear();
+}
+const clock = (t: number) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+const blockedMsg = () =>
+  `Web search is unavailable until about ${clock(ddgBlockedUntil)} (DuckDuckGo is refusing searches from this Mac). Do not call search_web again in this task: finish with what you already found, and say in your report what you couldn’t look up. (A Brave key in Chief’s Settings › Models avoids this.)`;
 const cache = new Map<string, { at: number; results: SearchResult[] }>();
 
 /** Swappable in tests. */
 export const net = { fetch: (url: string, init?: RequestInit) => fetch(url, init) };
 
 async function duckDuckGo(query: string): Promise<SearchResult[]> {
+  if (searchBlockedUntil()) throw new Error(blockedMsg());
+  // Space searches out: a burst is what gets an address blocked.
+  const wait = ddgLast + DDG_GAP_MS - Date.now();
+  if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+  ddgLast = Date.now();
   const res = await net.fetch('https://html.duckduckgo.com/html/', {
     method: 'POST',
     headers: { 'User-Agent': UA, 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'text/html', 'Accept-Language': 'en-US,en;q=0.9' },
@@ -96,8 +116,11 @@ async function duckDuckGo(query: string): Promise<SearchResult[]> {
   });
   const html = await res.text();
   const results = parseDuckDuckGo(html);
-  if (!results.length && (res.status !== 200 || /anomaly|captcha|challenge/i.test(html)))
-    throw new Error('DuckDuckGo is refusing searches from this Mac for now. Try again in a few minutes, or switch to Brave in Settings › Models.');
+  if (!results.length && (res.status !== 200 || /anomaly|captcha|challenge/i.test(html))) {
+    ddgBlockedUntil = Date.now() + BLOCK_MS;
+    console.log(`[chief] web search: DuckDuckGo refused a search (HTTP ${res.status}); pausing searches until ${clock(ddgBlockedUntil)}`);
+    throw new Error(blockedMsg());
+  }
   return results;
 }
 
@@ -124,7 +147,8 @@ export async function searchWeb(query: string, count = 8): Promise<SearchResult[
   const key = `${provider}|${n}|${q.toLowerCase()}`;
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.results;
-  if (limiter.over()) throw new Error('Too many searches in the last minute. Wait a minute, or work with what you already found.');
+  if (provider === 'duckduckgo' && searchBlockedUntil()) throw new Error(blockedMsg());
+  if (limiter.over()) throw new Error('Too many searches in the last minute. Make fewer, better searches: read the results you already have with fetch_url, or finish with what you found.');
   limiter.hit();
   const results = (provider === 'brave' ? await brave(q, n) : await duckDuckGo(q)).slice(0, n);
   cache.set(key, { at: Date.now(), results });
