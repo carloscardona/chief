@@ -1,3 +1,4 @@
+import { inView } from './bits';
 import { Bell, CalendarClock, Flag, Hourglass, Pause, Play, Trash2, Zap } from 'lucide-react';
 import type { AppState, Schedule, Task } from '../shared/types';
 import { describeRepeat, fmtWhen } from '../shared/describe';
@@ -21,7 +22,7 @@ export function dueLabel(due: string, now = Date.now()): { text: string; tone: '
 
 export function Upcoming({ app, projectId, onProject }: { app: AppState; projectId: string | null; onProject: (id: string) => void }) {
   const now = useNow(true, 30_000);
-  const inScope = (pid?: string) => !projectId || pid === projectId;
+  const inScope = (pid?: string) => inView(pid, projectId);
   const rows: Row[] = [
     ...app.schedules.filter((s) => s.status !== 'done' && inScope(s.projectId)).map((s): Row => ({ at: s.nextRun, schedule: s })),
     ...app.tasks.filter((t) => t.due && t.status !== 'done' && inScope(t.projectId)).map((t): Row => ({ at: new Date(`${t.due}T23:59`).getTime(), task: t })),

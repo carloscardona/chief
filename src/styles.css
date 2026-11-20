@@ -2953,3 +2953,8 @@ p {
   flex: 1;
   min-width: 180px;
 }
+
+/* Mission control › Errands */
+.errands-clear {
+  margin-top: 8px;
+}

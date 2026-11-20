@@ -293,6 +293,19 @@ app.post('/api/chat', wrap((req) => userMessage(text(req), req.body?.playbook ? 
 app.post('/api/pm/stop', wrap(() => stopAgent('pm')));
 app.post('/api/pm/reset', wrap(() => resetPM()));
 app.post('/api/agents/:id/message', wrap((req) => ({ result: messageAgent(req.params.id, text(req), 'user') })));
+// Errands: agents with no project. Remove the finished ones and their transcripts; their files stay.
+app.post('/api/agents/clear-errands', wrap(() => {
+  const done = state.agents.filter((a) => a.role === 'worker' && !a.projectId && ['done', 'failed', 'stopped'].includes(a.status));
+  // Never one with a step still waiting for an answer.
+  const waiting = new Set(state.approvals.filter((x) => x.status === 'pending').map((x) => x.agentId));
+  let cleared = 0;
+  for (const a of done) {
+    if (waiting.has(a.id)) continue;
+    deleteAgent(a.id);
+    cleared++;
+  }
+  return { cleared };
+}));
 app.post('/api/agents/:id/stop', wrap((req) => stopAgent(req.params.id)));
 app.delete('/api/agents/:id', wrap((req) => deleteAgent(req.params.id)));
 app.post('/api/agents/:id/undo', wrap((req) => undoAgent(req.params.id)));

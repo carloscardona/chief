@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { BookOpen, Bot, FolderKanban, LayoutGrid, MessageCircle, Settings as Cog, Trash2 } from 'lucide-react';
+import { BookOpen, Bot, Briefcase, FolderKanban, LayoutGrid, MessageCircle, Settings as Cog, Trash2 } from 'lucide-react';
 import type { AppState } from '../shared/types';
 import { api, connect, useStore } from './store';
-import { Logo, providerName } from './bits';
+import { ERRANDS, Logo, providerName } from './bits';
 import { Chat } from './Chat';
 import { Mission } from './Mission';
 import { AgentDrawer } from './AgentDrawer';
@@ -43,7 +43,7 @@ export function App() {
     return () => navigator.serviceWorker?.removeEventListener('message', onMsg);
   }, []);
   useEffect(() => {
-    if (app && projectId && !app.projects.some((p) => p.id === projectId)) setProjectId(null);
+    if (app && projectId && projectId !== ERRANDS && !app.projects.some((p) => p.id === projectId)) setProjectId(null);
     if (app && agentId && !app.agents.some((a) => a.id === agentId)) setAgentId(null);
   }, [app, projectId, agentId]);
 
@@ -103,6 +103,8 @@ function Sidebar({
 }) {
   const workers = app.agents.filter((a) => a.role === 'worker');
   const running = workers.filter((a) => a.status === 'running').length;
+  const errands = workers.filter((a) => !a.projectId);
+  const errandsLive = errands.filter((a) => a.status === 'running').length;
 
   return (
     <aside className="sidebar">
@@ -120,6 +122,14 @@ function Sidebar({
           <span className="grow">Everything</span>
           {running > 0 && <span className="live-count">{running}</span>}
         </button>
+
+        {(errands.length > 0 || projectId === ERRANDS) && (
+          <button className={`nav-item ${projectId === ERRANDS ? 'on' : ''}`} onClick={() => onProject(ERRANDS)} title="Agents Chief started for one-off jobs, not tied to a project">
+            <Briefcase size={15} />
+            <span className="grow">Errands</span>
+            {errandsLive > 0 ? <span className="live-count">{errandsLive}</span> : <span className="muted">{errands.length}</span>}
+          </button>
+        )}
 
         <div className="nav-label">Projects</div>
         {app.projects.length === 0 && <p className="nav-empty">Tell Chief what you’re working on and projects will appear here.</p>}

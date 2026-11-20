@@ -126,3 +126,10 @@ export function Logo({ size = 26 }: { size?: number }) {
     </svg>
   );
 }
+
+/** The sidebar's "Errands" view: agents with no project. Stands in for a project id. */
+export const ERRANDS = 'errands';
+/** Whether something with this project id belongs to the selected view (null = Everything). */
+export const inView = (pid: string | undefined, view: string | null) => (!view ? true : view === ERRANDS ? !pid : pid === view);
+/** Errand agents that have finished one way or another, so they can be cleared. */
+export const finishedErrand = (a: { role: string; projectId?: string; status: string }) => a.role === 'worker' && !a.projectId && ['done', 'failed', 'stopped'].includes(a.status);

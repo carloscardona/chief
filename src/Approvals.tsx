@@ -1,3 +1,4 @@
+import { inView } from './bits';
 import { useState } from 'react';
 import { Check, ChevronRight, ShieldAlert, X } from 'lucide-react';
 import type { AppState, Approval } from '../shared/types';
@@ -5,7 +6,7 @@ import { api, useNow } from './store';
 
 /** Agents waiting for the user's yes. */
 export function Approvals({ app, projectId, agentId, onOpenAgent }: { app: AppState; projectId?: string | null; agentId?: string; onOpenAgent?: (id: string) => void }) {
-  const pending = app.approvals.filter((a) => a.status === 'pending' && (!projectId || a.projectId === projectId) && (!agentId || a.agentId === agentId));
+  const pending = app.approvals.filter((a) => a.status === 'pending' && inView(a.projectId, projectId ?? null) && (!agentId || a.agentId === agentId));
   const now = useNow(pending.length > 0, 15_000);
   if (!pending.length) return null;
   return (

@@ -1,8 +1,9 @@
-import { ArrowRightLeft, Bot, Zap, CalendarDays, Clock, Coins, Cpu, Folder, Gauge, Mail, Split, Wrench, X } from 'lucide-react';
+import { useState } from 'react';
+import { ArrowRightLeft, Bot, Zap, CalendarDays, Clock, Coins, Cpu, Folder, Gauge, Mail, Split, Trash2, Wrench, X } from 'lucide-react';
 import type { Agent, AppState, Task } from '../shared/types';
 import { fmtDuration, fmtTokens, modelLabel } from '../shared/describe';
 import { api, useNow } from './store';
-import { ProviderMark, StatusPill, TaskIcon } from './bits';
+import { ERRANDS, ProviderMark, StatusPill, TaskIcon, finishedErrand, inView } from './bits';
 import { Upcoming, dueLabel } from './Upcoming';
 import { Approvals } from './Approvals';
 
@@ -63,10 +64,24 @@ export function Mission({
 }) {
   const project = app.projects.find((p) => p.id === projectId);
   const all = app.agents.filter((a) => a.role === 'worker');
+  const errands = projectId === ERRANDS;
   const agents = all
-    .filter((a) => !projectId || a.projectId === projectId)
+    .filter((a) => inView(a.projectId, projectId))
     .sort((a, b) => order[a.status] - order[b.status] || b.updatedAt - a.updatedAt);
-  const tasks = app.tasks.filter((t) => !projectId || t.projectId === projectId);
+  const tasks = app.tasks.filter((t) => inView(t.projectId, projectId));
+  const finished = errands ? agents.filter(finishedErrand) : [];
+  const [clearing, setClearing] = useState(false);
+  const clear = async () => {
+    if (!confirm(`Clear ${finished.length} finished errand${finished.length === 1 ? '' : 's'}? They and their transcripts are removed from Chief. Files they wrote stay in the scratch folder.`)) return;
+    setClearing(true);
+    try {
+      await api('POST', '/agents/clear-errands', {});
+    } catch (e: any) {
+      alert(e.message);
+    } finally {
+      setClearing(false);
+    }
+  };
   const running = agents.filter((a) => a.status === 'running').length;
   const queued = agents.filter((a) => a.status === 'queued').length;
   const now = useNow(running > 0);
@@ -77,8 +92,8 @@ export function Mission({
     <aside className="mission">
       <header className="mission-head">
         <div className="mission-title">
-          <h2>{project ? project.name : 'Mission control'}</h2>
-          {project && (
+          <h2>{project ? project.name : errands ? 'Errands' : 'Mission control'}</h2>
+          {(project || errands) && (
             <button className="icon-btn ghost" title="Show everything" onClick={() => onProject(null)}>
               <X size={15} />
             </button>
@@ -90,6 +105,15 @@ export function Mission({
             <p className="mission-path" title={project.path}>
               <Folder size={12} /> {project.path.replace(/^\/Users\/[^/]+/, '~')}
             </p>
+          </>
+        ) : errands ? (
+          <>
+            <p className="mission-desc">Agents Chief started for one-off jobs, not tied to a project. They work in a shared scratch folder.</p>
+            {finished.length > 0 && (
+              <button className="btn ghost small errands-clear" disabled={clearing} onClick={clear}>
+                <Trash2 size={12} /> Clear {finished.length} finished
+              </button>
+            )}
           </>
         ) : (
           <p className="mission-desc">Every agent and task across your projects.</p>
@@ -105,14 +129,14 @@ export function Mission({
       <div className="mission-scroll">
         <Limits app={app} />
         <Approvals app={app} projectId={projectId} onOpenAgent={onOpenAgent} />
-        <Upcoming app={app} projectId={projectId} onProject={onProject} />
+        {!errands && <Upcoming app={app} projectId={projectId} onProject={onProject} />}
 
         <section>
           <h3>Agents</h3>
           {agents.length === 0 ? (
             <div className="empty">
               <Bot size={20} />
-              <p>No agents yet. When Chief delegates work, each agent shows up here with what it’s doing live.</p>
+              <p>{errands ? 'No errands. Agents Chief starts for one-off jobs, outside any project, show up here.' : 'No agents yet. When Chief delegates work, each agent shows up here with what it’s doing live.'}</p>
             </div>
           ) : (
             agents.map((a) => (
@@ -121,7 +145,7 @@ export function Mission({
                 agent={a}
                 now={now}
                 active={a.id === activeAgent}
-                project={projectId ? undefined : app.projects.find((p) => p.id === a.projectId)?.name}
+                project={projectId ? undefined : app.projects.find((p) => p.id === a.projectId)?.name ?? 'Errand'}
                 task={app.tasks.find((t) => t.id === a.taskId)}
                 onOpen={() => onOpenAgent(a.id)}
               />
