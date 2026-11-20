@@ -9,7 +9,7 @@ import type { Access, Provider, TaskStatus, RealProvider } from '../shared/types
 import { WORKSPACES, addEvent, changed, getAgent, slugify, state, uid } from './store.ts';
 import { agentBrief, awaitAgent, createWorker, inBotTurn, messageAgent, pm, stopAgent, tellPM } from './agents.ts';
 import { gatherInputs } from './quick.ts';
-import { getPlaybook, listPlaybooks, savePlaybook } from './playbooks.ts';
+import { getPlaybook, listPlaybooks, savePlaybook, recordProblem } from './playbooks.ts';
 import { fetchUrl } from './web.ts';
 import { searchText } from './search.ts';
 import { askUser } from './approvals.ts';
@@ -424,6 +424,17 @@ export const tools: Record<string, Tool> = {
       if (inBotTurn()) throw new Error('A bot asked for this; playbooks change how you work, so only the user can have them saved.');
       const slug = savePlaybook({ name: title, description, useWhen: use_when, body: steps }, 'create');
       return { ok: true, name: slug, file: `~/.chief/playbooks/${slug}.md` };
+    },
+  },
+  flag_playbook: {
+    description:
+      'Record that following a playbook went wrong: a step no longer worked, a source was gone, or you had to work around it. The next check-in asks the user to look it over. Use update_playbook instead when you know the fix.',
+    schema: { name: str('The playbook’s name'), problem: str('What went wrong, in one sentence') },
+    required: ['name', 'problem'],
+    run: ({ name, problem }) => {
+      getPlaybook(String(name));
+      recordProblem(String(name), String(problem));
+      return { flagged: String(name), note: 'Recorded. The next check-in will ask the user to look it over.' };
     },
   },
   update_playbook: {

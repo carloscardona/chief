@@ -15,7 +15,28 @@ interface Playbook extends PlaybookInfo {
   body: string;
 }
 
-const HEADER_KEYS = ['name', 'description', 'use_when', 'created', 'updated', 'uses', 'last_used'] as const;
+const HEADER_KEYS = ['name', 'description', 'use_when', 'created', 'updated', 'uses', 'last_used', 'reviewed', 'last_problem', 'last_problem_note', 'flagged'] as const;
+
+const DAY = 86_400_000;
+/** Used this many times and not looked over in STALE_DAYS: worth a quick review. */
+export const STALE_USES = 3;
+export const STALE_DAYS = 60;
+/** Not used in this long: suggest deleting it. */
+export const UNUSED_DAYS = 90;
+
+/** Why a playbook needs a look now, if it does. A key changes only when the reason is new. */
+export function reviewReason(p: Omit<PlaybookInfo, 'review'> & { created?: number }, now = Date.now()): { kind: 'problem' | 'stale' | 'unused'; key: string; text: string } | null {
+  const reviewed = Math.max(p.reviewedAt ?? 0, p.created ?? 0) || p.updatedAt;
+  const days = (t: number) => Math.floor((now - t) / DAY);
+  if (p.lastProblem && p.lastProblem.at > reviewed)
+    return { kind: 'problem', key: `problem:${p.lastProblem.at}`, text: `hit a problem on its last run (${days(p.lastProblem.at) <= 0 ? 'today' : days(p.lastProblem.at) === 1 ? 'yesterday' : `${days(p.lastProblem.at)} days ago`}): ${p.lastProblem.note}` };
+  if (p.uses >= STALE_USES && now - reviewed > STALE_DAYS * DAY)
+    return { kind: 'stale', key: `stale:${reviewed}`, text: `used ${p.uses} times, and not looked over in ${days(reviewed)} days; check its steps still match how things are done` };
+  const lastTouch = Math.max(p.lastUsed ?? 0, reviewed);
+  if (now - lastTouch > UNUSED_DAYS * DAY)
+    return { kind: 'unused', key: `unused:${lastTouch}`, text: `not used in ${days(lastTouch)} days; delete it if it's no longer needed` };
+  return null;
+}
 
 function parse(slug: string, raw: string, mtime: number): Playbook {
   const m = /^---\n([\s\S]*?)\n---\n?([\s\S]*)$/.exec(raw.replace(/\r\n/g, '\n'));
@@ -32,6 +53,9 @@ function parse(slug: string, raw: string, mtime: number): Playbook {
     uses: Number(head.uses) || 0,
     lastUsed: head.last_used ? Date.parse(head.last_used) || undefined : undefined,
     updatedAt: head.updated ? Date.parse(head.updated) || mtime : mtime,
+    reviewedAt: head.reviewed ? Date.parse(head.reviewed) || undefined : undefined,
+    lastProblem: head.last_problem && Date.parse(head.last_problem) ? { at: Date.parse(head.last_problem), note: head.last_problem_note || 'no details' } : undefined,
+    flagged: head.flagged || undefined,
     body: (m ? m[2] : raw).trim(),
   };
 }
@@ -49,6 +73,10 @@ function serialize(p: Playbook, created?: string): string {
     updated: day(p.updatedAt),
     uses: p.uses,
     last_used: p.lastUsed ? day(p.lastUsed) : undefined,
+    reviewed: p.reviewedAt ? new Date(p.reviewedAt).toISOString() : undefined,
+    last_problem: p.lastProblem ? new Date(p.lastProblem.at).toISOString() : undefined,
+    last_problem_note: p.lastProblem ? oneLine(p.lastProblem.note).slice(0, 200) : undefined,
+    flagged: p.flagged,
   };
   const lines = HEADER_KEYS.filter((k) => head[k] !== undefined && head[k] !== '').map((k) => `${k}: ${head[k]}`);
   return `---\n${lines.join('\n')}\n---\n\n${p.body.trim()}\n`;
@@ -84,8 +112,9 @@ export function listPlaybooks(): PlaybookInfo[] {
       if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(slug)) return [];
       const p = read(slug);
       if (!p) return [];
-      const { body: _b, created: _c, ...info } = p;
-      return [info];
+      const { body: _b, created, ...info } = p;
+      const why = reviewReason({ ...info, created: created ? Date.parse(created) || undefined : undefined });
+      return [{ ...info, ...(why ? { review: { kind: why.kind, text: why.text } } : {}) }];
     })
     .sort((a, b) => b.updatedAt - a.updatedAt);
 }
@@ -100,6 +129,7 @@ export function getPlaybook(slug: string, use = false): Playbook {
   const p = read(slug);
   if (!p) throw new Error(`No playbook "${slug}". Call list_playbooks for the names.`);
   if (use) {
+    inTurn.add(slug);
     p.uses++;
     p.lastUsed = Date.now();
     fs.writeFileSync(fileFor(slug), serialize(p, p.created));
@@ -127,6 +157,11 @@ export function savePlaybook(input: { slug?: string; name: string; description?:
     uses: old?.uses ?? 0,
     lastUsed: old?.lastUsed,
     updatedAt: Date.now(),
+    // A new playbook is saved after Carlos said yes: that counts as looking it over. Chief changing
+    // one later doesn't, but a change made after a problem is Chief's fix for it.
+    reviewedAt: old ? old.reviewedAt : Date.now(),
+    lastProblem: undefined,
+    flagged: old?.flagged,
     body,
   };
   const text = serialize(p, old?.created);
@@ -135,6 +170,49 @@ export function savePlaybook(input: { slug?: string; name: string; description?:
   refreshPlaybooks();
   return slug;
 }
+
+/** Carlos looked it over and it's fine. */
+export function markReviewed(slug: string) {
+  const p = read(slug);
+  if (!p) throw new Error(`No playbook "${slug}".`);
+  p.reviewedAt = Date.now();
+  p.lastProblem = undefined;
+  fs.writeFileSync(fileFor(slug), serialize(p, p.created));
+  refreshPlaybooks();
+}
+
+/** Following it went wrong: an agent started for it failed, or Chief had to work around a step. */
+export function recordProblem(slug: string, note: string) {
+  const p = read(slug);
+  if (!p) return;
+  p.lastProblem = { at: Date.now(), note: oneLine(note).slice(0, 200) || 'no details' };
+  fs.writeFileSync(fileFor(slug), serialize(p, p.created));
+  refreshPlaybooks();
+}
+
+/** Note that a check-in raised this reason, so the next one doesn't repeat it. */
+export function markFlagged(slug: string, key: string) {
+  const p = read(slug);
+  if (!p || p.flagged === key) return;
+  p.flagged = key;
+  fs.writeFileSync(fileFor(slug), serialize(p, p.created));
+  refreshPlaybooks();
+}
+
+/** Playbooks a check-in should raise: they need a look, and this reason hasn't been raised yet. */
+export function playbooksToReview(now = Date.now()) {
+  return listPlaybooks().flatMap((info) => {
+    const p = read(info.slug);
+    if (!p) return [];
+    const why = reviewReason({ ...p, created: p.created ? Date.parse(p.created) || undefined : undefined }, now);
+    return why && p.flagged !== why.key ? [{ slug: p.slug, name: p.name, ...why }] : [];
+  });
+}
+
+/** Playbooks Chief read in the current turn: agents it starts in that turn follow them. */
+const inTurn = new Set<string>();
+export const turnPlaybooks = () => [...inTurn];
+export const newTurn = () => inTurn.clear();
 
 export function deletePlaybook(slug: string) {
   fs.rmSync(fileFor(slug), { force: true });
@@ -149,7 +227,15 @@ export function writePlaybookFile(slug: string, text: string) {
   if (Buffer.byteLength(text) > MAX_BYTES) throw new Error(`Playbooks can be up to ${MAX_BYTES / 1000} KB.`);
   const p = parse(slug, text, Date.now());
   if (!p.body) throw new Error('The playbook has no steps.');
-  fs.writeFileSync(fileFor(slug), text.endsWith('\n') ? text : text + '\n');
+  // Carlos edited it himself: that's a review. Keep his text, update only the header.
+  const old = read(slug);
+  p.uses = old?.uses ?? p.uses;
+  p.lastUsed = old?.lastUsed ?? p.lastUsed;
+  p.reviewedAt = Date.now();
+  p.updatedAt = Date.now();
+  p.lastProblem = undefined;
+  const out = serialize(p, old?.created ?? (/^created:\s*(.+)$/m.exec(text)?.[1]?.trim()));
+  fs.writeFileSync(fileFor(slug), out);
   refreshPlaybooks();
 }
 

@@ -1,4 +1,5 @@
 import { modelState } from '../shared/models.ts';
+import { newTurn, recordProblem, turnPlaybooks } from './playbooks.ts';
 import { emit } from './n8n.ts';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -194,6 +195,7 @@ export function createWorker(opts: {
     name: opts.name,
     provider,
     model: model || undefined,
+    playbook: turnPlaybooks().at(-1),
     modelWhy: typeof opts.modelWhy === 'string' && opts.modelWhy.trim() ? opts.modelWhy.trim().replace(/\s+/g, ' ').slice(0, 200) : undefined,
     access: opts.access?.length ? opts.access : undefined,
     n8n: opts.n8n || undefined,
@@ -357,6 +359,7 @@ function pmPump() {
   const n = pmInbox.findIndex((i) => (i.kind === 'bot') !== firstBot);
   const items = pmInbox.splice(0, n < 0 ? pmInbox.length : n);
   changed();
+  newTurn();
   pmItems = items;
   pmBotIds = items.flatMap((i) => (i.bot ? [i.bot.id] : []));
   // Follow-up work counts for the bot too, unless the user's own messages are in the same turn
@@ -740,6 +743,9 @@ function startTurn(agent: Agent, message: string, retried = false) {
 function emitAgent(agent: Agent) {
   const project = state.projects.find((p) => p.id === agent.projectId);
   const ok = agent.status === 'done';
+  // Following a playbook went wrong: its next check-in asks for a look.
+  if (agent.status === 'failed' && agent.playbook && agent.role === 'worker' && !agent.quick)
+    recordProblem(agent.playbook, `agent "${agent.name}" failed: ${(agent.error || 'no error given').replace(/\s+/g, ' ').slice(0, 150)}`);
   emit(ok ? 'agent.finished' : 'agent.failed', {
     title: `${agent.name} ${ok ? 'finished' : 'failed'}${project ? ` (${project.name})` : ''}`,
     text: ok ? agent.result : agent.error,

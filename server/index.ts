@@ -8,7 +8,7 @@ import { cleanModelPrefs, resetOffDefaults } from '../shared/models.ts';
 import { addEvent, bus, changed, flush, loadProblem, readEvents, state, HOME } from './store.ts';
 import { botRoutes, newKey, turnOff } from './bot.ts';
 import { removeWebhook, saveWebhook, testWebhook } from './webhook.ts';
-import { deletePlaybook, playbookFile, writePlaybookFile } from './playbooks.ts';
+import { deletePlaybook, markReviewed, playbookFile, writePlaybookFile } from './playbooks.ts';
 import { nextCheckin, runCheckin, startCheckins } from './checkins.ts';
 import { proxyRpc } from './n8nproxy.ts';
 import { emit as emitN8n, setBuild, refreshN8n, removeEvents, removeN8n, saveEvents, saveN8n, setChiefUrl, setMode, startN8n, testEvents } from './n8n.ts';
@@ -432,6 +432,8 @@ app.post('/api/checkin', wrap(() => runCheckin('now')));
 app.get('/api/playbooks/:slug', wrap((req) => ({ text: playbookFile(req.params.slug) })));
 app.post('/api/playbooks/:slug', wrap((req) => writePlaybookFile(req.params.slug, String(req.body?.text ?? ''))));
 app.delete('/api/playbooks/:slug', wrap((req) => deletePlaybook(req.params.slug)));
+// Carlos looked a playbook over and it's fine: no review flag until something new happens.
+app.post('/api/playbooks/:slug/reviewed', wrap((req) => markReviewed(req.params.slug)));
 
 // n8n: Chief runs Carlos's workflows, and sends its events to a Webhook node. Owner-only, like the bot settings.
 app.post('/api/n8n', wrap(async (req) => {

@@ -100,6 +100,8 @@ export interface Agent {
   activeModel?: string;
   /** Why Chief picked this provider and model, in its words. */
   modelWhy?: string;
+  /** The playbook Chief was following when it started this agent. */
+  playbook?: string;
   /** Bot messages this agent's work was started for (directly, or as follow-up work). */
   botMessageIds?: string[];
   /** A quick job: one direct request to the local model, no tools. */
@@ -179,6 +181,14 @@ export interface PlaybookInfo {
   uses: number;
   lastUsed?: number;
   updatedAt: number;
+  /** When Carlos last looked it over: made it, edited it, or pressed "Looks fine". */
+  reviewedAt?: number;
+  /** The last time following it went wrong (an agent failed, or Chief had to work around a step). */
+  lastProblem?: { at: number; note: string };
+  /** The review reason the last check-in already raised, so it isn't raised again. */
+  flagged?: string;
+  /** Why it needs a look now, if it does. */
+  review?: { kind: 'problem' | 'stale' | 'unused'; text: string };
 }
 
 /** One thing waiting for Chief's next turn. */

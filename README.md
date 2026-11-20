@@ -128,6 +128,13 @@ A playbook is how a kind of job was done well, saved so Chief does it the same w
 - **Playbooks** in the sidebar shows them: read, edit the file, or delete. Edits made in any other editor show up too.
 - Bots can't create or change playbooks.
 
+**Reviews.** A routine that worked once can keep running after the process behind it changes, so check-ins flag playbooks that need a look:
+- **Hit a problem on its last run:** an agent Chief started while following it failed, or Chief recorded a problem with `flag_playbook` because a step no longer worked.
+- **Used 3+ times and not looked over in 60 days.**
+- **Not used in 90 days:** a quiet note suggesting you delete it. This alone doesn't wake Chief.
+
+Each reason is raised once. The Playbooks screen keeps a *Needs a look* or *Not used lately* tag until you press **Looks fine** (or **Keep it**) or edit the playbook yourself. When Chief changes a playbook after a problem, that counts as its fix, but it doesn't count as your review. These are kept in the playbook's header (`reviewed`, `last_problem`, `flagged`).
+
 ### Web search for local agents
 
 Claude Code's own web search runs on Anthropic's servers, so a local model can't use it. Chief searches for local agents instead and gives them a `search_web` tool next to `fetch_url`: they search, then read the best results.

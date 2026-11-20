@@ -68,7 +68,10 @@ export function PlaybooksModal({ app, onClose }: { app: AppState; onClose: () =>
               <div className="pb-list">
                 {app.playbooks.map((p) => (
                   <button key={p.slug} className={`pb-item ${p.slug === open ? 'on' : ''}`} onClick={() => setOpen(p.slug)}>
-                    <b>{p.name}</b>
+                    <b>
+                      {p.name}
+                      {p.review && <small className={`pb-flag pb-flag-${p.review.kind}`}>{p.review.kind === 'unused' ? 'Not used lately' : 'Needs a look'}</small>}
+                    </b>
                     <span>{p.useWhen || p.description}</span>
                     <small>
                       {p.uses ? `Used ${p.uses}×${p.lastUsed ? `, last ${when(p.lastUsed)}` : ''}` : 'Not used yet'} · updated {when(p.updatedAt)}
@@ -102,6 +105,22 @@ export function PlaybooksModal({ app, onClose }: { app: AppState; onClose: () =>
                     )}
                   </div>
                   {info.description && <p className="pb-desc">{info.description}</p>}
+                  {info.review && draft === null && (
+                    <div className={`pb-review pb-review-${info.review.kind}`}>
+                      <span className="grow">
+                        {info.review.kind === 'problem' ? 'This playbook ' : 'This playbook was '}
+                        {info.review.text}.
+                        {info.review.kind !== 'unused' && ' Read it over, then edit it or ask Chief to update it.'}
+                      </span>
+                      <button
+                        className="btn small"
+                        title={info.review.kind === 'unused' ? 'Keep it: mark it as looked over' : 'Its steps are still right'}
+                        onClick={() => api('POST', `/playbooks/${info.slug}/reviewed`, {}).catch((e) => setErr(e.message))}
+                      >
+                        {info.review.kind === 'unused' ? 'Keep it' : 'Looks fine'}
+                      </button>
+                    </div>
+                  )}
                   {err && <p className="pb-err">{err}</p>}
                   {draft === null ? <MD text={body} /> : <textarea className="pb-edit" value={draft} onChange={(e) => setDraft(e.target.value)} spellCheck={false} />}
                 </div>

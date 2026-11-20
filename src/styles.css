@@ -2958,3 +2958,43 @@ p {
 .errands-clear {
   margin-top: 8px;
 }
+
+/* Playbooks: review flags */
+.pb-flag {
+  margin-left: 6px;
+  font-size: 10.5px;
+  font-weight: 500;
+  padding: 0 6px;
+  border-radius: 6px;
+  border: 1px solid var(--line-strong);
+  color: var(--text-2);
+  vertical-align: 1px;
+  white-space: nowrap;
+  display: inline-block;
+}
+.pb-flag-problem,
+.pb-flag-stale {
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  color: var(--accent);
+}
+.pb-review {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin: 8px 0 10px;
+  padding: 9px 11px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  background: var(--raised-2);
+  border: 1px solid var(--line);
+}
+.pb-review-problem,
+.pb-review-stale {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 30%, transparent);
+}
+.pb-review .grow {
+  min-width: 0;
+  flex: 1 1 200px;
+}

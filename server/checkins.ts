@@ -6,6 +6,7 @@ import type { CheckinRun } from '../shared/types.ts';
 import { changed, state } from './store.ts';
 import { notify } from './notify.ts';
 import { wakePM } from './agents.ts';
+import { markFlagged, playbooksToReview } from './playbooks.ts';
 
 const DAY = 86_400_000;
 const STALLED_DAYS = 3;
@@ -91,11 +92,21 @@ export function review(now = Date.now()): { section: string; items: string[] }[]
       return `"${runs[0].name}" (workflow ${id}) failed ${runs.length} time${runs.length > 1 ? 's' : ''}, latest execution ${runs.at(-1)!.executionId}; offer the user a fix (an agent with n8n access), don't start one unasked`;
     }),
   );
+  // Playbooks that need a look, each raised once per reason (see playbooks.ts).
+  const pb = playbooksToReview(now);
+  add(
+    'Playbooks to review',
+    pb.filter((p) => p.kind !== 'unused').map((p) => `playbook "${p.name}" (${p.slug}) ${p.text}`),
+  );
+  add(
+    'Playbooks not used in a while',
+    pb.filter((p) => p.kind === 'unused').map((p) => `playbook "${p.name}" (${p.slug}) ${p.text}`),
+  );
   return out;
 }
 
 /** Only "coming up" items: worth a mention, not a reason to wake Chief on their own. */
-const needsChief = (r: ReturnType<typeof review>) => r.some((g) => !g.section.startsWith('Coming up'));
+const needsChief = (r: ReturnType<typeof review>) => r.some((g) => !g.section.startsWith('Coming up') && g.section !== 'Playbooks not used in a while');
 
 function record(run: CheckinRun) {
   state.checkins = [...state.checkins, run].slice(-KEEP);
@@ -106,11 +117,18 @@ function record(run: CheckinRun) {
 export function runCheckin(why: 'scheduled' | 'now', slot?: string): CheckinRun {
   const now = Date.now();
   const found = review(now);
+  // Each playbook reason is raised once; the Playbooks screen keeps showing it until it's looked at.
+  for (const p of playbooksToReview(now)) markFlagged(p.slug, p.key);
   const count = found.reduce((n, g) => n + g.items.length, 0);
   const run: CheckinRun = { at: now, slot, items: count, woke: false };
   const sendEvent = () => emit('checkin', { title: 'Chief check-in', text: [run.summary, ...found.map((g) => `${g.section}:\n${g.items.map((i) => `- ${i}`).join('\n')}`)].join('\n\n'), path: '/' });
   if (!needsChief(found)) {
-    run.summary = count ? `Nothing needs you. ${count} thing${count > 1 ? 's' : ''} coming up today.` : 'All clear: nothing needs you.';
+    const coming = found.filter((g) => g.section.startsWith('Coming up')).reduce((n, g) => n + g.items.length, 0);
+    const idle = found.filter((g) => g.section === 'Playbooks not used in a while').reduce((n, g) => n + g.items.length, 0);
+    run.summary =
+      [coming ? `Nothing needs you. ${coming} thing${coming > 1 ? 's' : ''} coming up today.` : 'All clear: nothing needs you.', idle ? `${idle} playbook${idle > 1 ? 's haven’t' : ' hasn’t'} been used in a while; delete ${idle > 1 ? 'them' : 'it'} in Playbooks if no longer needed.` : '']
+        .filter(Boolean)
+        .join(' ');
     record(run);
     sendEvent();
     // Quiet by default: an all-clear only goes out if asked for (or when you pressed "Check in now").
@@ -125,6 +143,7 @@ export function runCheckin(why: 'scheduled' | 'now', slot?: string): CheckinRun 
   const list = found.map((g) => `${g.section}:\n${g.items.map((i) => `- ${i}`).join('\n')}`).join('\n\n');
   wakePM(
     `Check-in (${why === 'now' ? 'the user asked for one now' : `the ${new Date(now).getHours() < 14 ? 'morning' : 'evening'} check-in`}). Chief's review found these:\n\n${list}\n\n` +
+      'For playbooks to review: tell the user which one and why in a line, and offer to update it with them; they can also press "Looks fine" in Playbooks. Don’t change a playbook unasked. For playbooks not used in a while, just mention them once.\n' +
       'Handle what you can without the user: retry an agent once if its failure looks temporary (a timeout, a usage limit, a restart), restart stalled work that only needs a nudge, and update tasks that are actually done. Don’t start anything big, costly or outward-facing.\n' +
       'Then write the user a short check-in, the way a good assistant would: what needs them first (decisions, approvals, deadlines), then what you did about the rest, in a few lines. It is sent to their phone. No preamble, and skip anything that turned out to be fine.',
     'Check-in',
