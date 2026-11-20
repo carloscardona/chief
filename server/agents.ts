@@ -3,7 +3,7 @@ import { emit } from './n8n.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import type { Access, Agent, BotMessage, Provider, RealProvider } from '../shared/types.ts';
+import type { Access, Agent, BotMessage, PMQueued, Provider, RealProvider } from '../shared/types.ts';
 import { describeTool } from '../shared/describe.ts';
 import { HOME, WORKSPACES, addEvent, bus, changed, deleteEvents, getAgent, readEvents, state, uid } from './store.ts';
 import { runTurn, type Norm, type TurnHandle } from './providers.ts';
@@ -18,9 +18,16 @@ import { answerBot, onBotBusy, onBotMessage } from './bot.ts';
 import { PROVIDER_NAME, clearLimit, fallbackFor, fmtTime, isLimitText, isLimited, limitFor, markLimited, resumesWhen, usedUp, waitingFor, whenReset } from './limits.ts';
 
 const handles = new Map<string, TurnHandle>();
+/** Turns that have started but are still getting ready (LM Studio loading a model) before their process runs. */
+const preparing = new Set<string>();
 /** Follow-ups that arrived while a worker was mid-turn. */
 const inbox = new Map<string, string[]>();
-const pmInbox: { kind: 'user' | 'update' | 'scheduled' | 'bot'; text: string; bot?: BotMessage; links?: string[] }[] = [];
+/** Chief's waiting line. It lives in the saved state, so a restart doesn't lose it. */
+const pmInbox = state.pmInbox;
+function queuePM(item: PMQueued) {
+  pmInbox.push(item);
+  changed();
+}
 /** Bot messages the current PM turn is working for: agents it starts are linked to them. */
 let pmLinks: string[] = [];
 /** Why the PM's current turn started: decides whether its reply is worth a notification. */
@@ -267,8 +274,9 @@ export function deleteAgent(id: string) {
 /** Start the PM over with a blank conversation. Projects, tasks and memory are kept. */
 export function resetPM() {
   const p = pm();
-  if (handles.has('pm')) stopAgent('pm');
+  if (turnTaken('pm')) stopAgent('pm');
   pmInbox.length = 0;
+  changed();
   p.sessionId = undefined;
   p.sessionLive = false;
   p.turns = 0;
@@ -283,7 +291,7 @@ export function resetPM() {
 export function userMessage(text: string, playbook?: string) {
   if (playbook && !state.playbooks.some((p) => p.slug === playbook)) throw new Error(`There's no playbook called /${playbook}. Type / to see them.`);
   addEvent('pm', { kind: 'user', text, playbook });
-  pmInbox.push({
+  queuePM({
     kind: 'user',
     text: playbook ? `[The user picked the playbook "${playbook}" for this: read it with get_playbook and follow it, adapting where this case differs.]\n\n${text}` : text,
   });
@@ -292,7 +300,7 @@ export function userMessage(text: string, playbook?: string) {
 
 function notifyPM(text: string, label: string, links?: string[]) {
   addEvent('pm', { kind: 'notice', text: label });
-  pmInbox.push({ kind: 'update', text, links: links?.length ? links : undefined });
+  queuePM({ kind: 'update', text, links: links?.length ? links : undefined });
   // Agents often finish in clusters; give them a moment so the PM handles them in one turn.
   if (!pmTimer)
     pmTimer = setTimeout(() => {
@@ -301,13 +309,21 @@ function notifyPM(text: string, label: string, links?: string[]) {
     }, 1200);
 }
 
+/** After a restart: carry on with whatever was waiting for Chief. */
+export function resumePM() {
+  if (!pmInbox.length) return;
+  addEvent('pm', { kind: 'notice', text: `Picked up ${pmInbox.length} waiting message${pmInbox.length === 1 ? '' : 's'} from before Chief restarted` });
+  changed();
+  pmPump();
+}
+
 /** Tell Chief something and start a turn for it (e.g. an n8n run that finished). */
 export const tellPM = (text: string, label: string) => notifyPM(text, label);
 
 /** A schedule came due: hand Chief its instructions. */
 export function wakePM(text: string, label: string) {
   addEvent('pm', { kind: 'notice', text: label });
-  pmInbox.push({ kind: 'scheduled', text });
+  queuePM({ kind: 'scheduled', text });
   pmPump();
 }
 
@@ -317,8 +333,11 @@ let pmHeldSince = 0;
 /** Chief's last turn was cut off by a usage limit and its request is being tried again. */
 let pmRetry = false;
 
+/** A turn has started (or is getting its model ready) for this agent. */
+const turnTaken = (id: string) => handles.has(id) || preparing.has(id);
+
 function pmPump() {
-  if (handles.has('pm') || !pmInbox.length) return;
+  if (turnTaken('pm') || !pmInbox.length) return;
   const p = pm();
   const chosen = state.settings.pmProvider;
   // Chief's own provider is out of usage: run on another one for now, or wait for the reset.
@@ -337,6 +356,7 @@ function pmPump() {
   const firstBot = pmInbox[0].kind === 'bot';
   const n = pmInbox.findIndex((i) => (i.kind === 'bot') !== firstBot);
   const items = pmInbox.splice(0, n < 0 ? pmInbox.length : n);
+  changed();
   pmItems = items;
   pmBotIds = items.flatMap((i) => (i.bot ? [i.bot.id] : []));
   // Follow-up work counts for the bot too, unless the user's own messages are in the same turn
@@ -400,7 +420,7 @@ function pmPump() {
 /** A bot sent Chief a message: it shows in the chat, marked with the bot's name. */
 onBotMessage((m) => {
   addEvent('pm', { kind: 'user', text: m.text, from: m.from });
-  pmInbox.push({ kind: 'bot', text: m.text, bot: m });
+  queuePM({ kind: 'bot', text: m.text, bot: m });
   pmPump();
 });
 
@@ -540,8 +560,12 @@ function startTurn(agent: Agent, message: string, retried = false) {
     );
   }
   if (!prep.length) launch();
-  else
+  else {
+    // The turn is taken from now on, though its process starts only once the prep is done:
+    // Chief mustn't start a second turn while LM Studio loads (that can take a minute).
+    preparing.add(agent.id);
     Promise.all(prep).finally(() => {
+      preparing.delete(agent.id);
       if (stopping.delete(agent.id)) {
         agent.status = agent.role === 'pm' ? 'done' : 'stopped';
         agent.activity = '';
@@ -553,6 +577,7 @@ function startTurn(agent: Agent, message: string, retried = false) {
       if (prepError) return failBeforeStart(agent, prepError);
       launch();
     });
+  }
 
   function launch() {
   const handle = runTurn({
@@ -810,7 +835,7 @@ export async function redoAgent(id: string) {
 
 /** Tell Chief something on its next turn without starting one. */
 function notePM(text: string) {
-  pmInbox.push({ kind: 'update', text });
+  queuePM({ kind: 'update', text });
 }
 onPMNote(notePM);
 
@@ -847,7 +872,7 @@ export function agentBrief(a: Agent, tail = 12) {
   };
 }
 
-export const isBusy = (id: string) => handles.has(id);
+export const isBusy = (id: string) => handles.has(id) || preparing.has(id);
 
 const quickWaiters = new Map<string, (a: Agent) => void>();
 /** Wait for a quick job to finish, up to `ms`. Null if it's still going (Chief then gets the usual

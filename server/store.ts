@@ -65,13 +65,44 @@ const defaultSettings: Settings = {
 
 const blankHealth = { installed: false, loggedIn: false, version: '', detail: 'checking…' };
 
-function load(): AppState {
-  let saved: Partial<AppState> = {};
+/** Set when state.json couldn't be read: where the original was kept. Shown to Carlos at startup. */
+export let loadProblem = '';
+
+/** state.json as saved. A missing file is a first run. A file that can't be read or parsed is
+ *  copied aside first (its bytes untouched), so starting fresh can never overwrite the real one;
+ *  if it can't even be copied, Chief refuses to start rather than risk losing it. */
+export function readSaved(file = STATE_FILE): { saved: Partial<AppState>; problem: string } {
+  let raw: string;
   try {
-    saved = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8'));
-  } catch {
-    /* first run */
+    raw = fs.readFileSync(file, 'utf8');
+  } catch (e: any) {
+    if (e?.code === 'ENOENT') return { saved: {}, problem: '' };
+    return { saved: {}, problem: keepAside(file, `it couldn’t be read (${e?.code ?? e?.message ?? e})`) };
   }
+  try {
+    const saved = JSON.parse(raw);
+    if (!saved || typeof saved !== 'object' || Array.isArray(saved)) throw new Error('not an object');
+    return { saved, problem: '' };
+  } catch (e: any) {
+    return { saved: {}, problem: keepAside(file, `it isn’t valid (${e?.message ?? e})`) };
+  }
+}
+
+function keepAside(file: string, why: string): string {
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const copy = `${file}.broken-${stamp}`;
+  try {
+    fs.copyFileSync(file, copy, fs.constants.COPYFILE_EXCL);
+  } catch (e: any) {
+    throw new Error(`Chief's saved state (${file}) can't be loaded because ${why}, and it couldn't be copied aside (${e?.message ?? e}). Chief won't start, so the file isn't overwritten. Fix or move it, then start Chief again.`);
+  }
+  return `Chief’s saved state couldn’t be loaded because ${why}, so it started empty. The original file was kept unchanged as ${copy}.`;
+}
+
+function load(): AppState {
+  const { saved, problem } = readSaved();
+  loadProblem = problem;
+  if (problem) console.error(`[chief] ${problem}`);
   const state: AppState = {
     projects: saved.projects ?? [],
     tasks: saved.tasks ?? [],
@@ -93,6 +124,7 @@ function load(): AppState {
     n8nOutbox: saved.n8nOutbox ?? [],
     playbooks: [],
     botMessages: saved.botMessages ?? [],
+    pmInbox: (Array.isArray(saved.pmInbox) ? saved.pmInbox : []).filter((i: any) => i && i.kind !== 'bot' && ['user', 'update', 'scheduled'].includes(i.kind) && typeof i.text === 'string'),
     checkins: saved.checkins ?? [],
     memory: saved.memory ?? [],
     health: { claude: { ...blankHealth }, codex: { ...blankHealth }, local: { ...blankHealth } },
@@ -128,6 +160,8 @@ let saveTimer: NodeJS.Timeout | null = null;
 function writeState() {
   saveTimer = null;
   const { health: _h, mock: _m, remote: _r, pushDevices: _p, connectorsReady: _c, deviceRequests: _d, thisDevice: _t, bot: _b, botWebhook: _w, n8n: _n8, playbooks: _pb, nextCheckin: _nc, search: _se, ...persisted } = state;
+  // Bot messages in the queue aren't kept: on restart they're answered as failed.
+  persisted.pmInbox = state.pmInbox.filter((i) => i.kind !== 'bot');
   const tmp = STATE_FILE + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify(persisted, null, 2));
   fs.renameSync(tmp, STATE_FILE);

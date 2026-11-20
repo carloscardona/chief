@@ -181,6 +181,14 @@ export interface PlaybookInfo {
   updatedAt: number;
 }
 
+/** One thing waiting for Chief's next turn. */
+export interface PMQueued {
+  kind: 'user' | 'update' | 'scheduled' | 'bot';
+  text: string;
+  bot?: BotMessage;
+  links?: string[];
+}
+
 /** A message a bot sent Chief through the bot inbox, and Chief's reply to it. */
 export interface BotMessage {
   id: string;
@@ -375,6 +383,9 @@ export interface AppState {
   /** Bot inbox: whether a key is set (the key itself is never sent), and recent messages. */
   bot: { enabled: boolean; createdAt?: number; tail?: string };
   botMessages: BotMessage[];
+  /** What waits for Chief's next turn (your messages, agent reports, scheduled runs). Saved, so a
+   *  restart doesn't lose it; bot messages aren't kept (they're answered as failed on restart). */
+  pmInbox: PMQueued[];
   /** Recent check-ins, newest last. */
   checkins: CheckinRun[];
   /** When the next scheduled check-in is. */

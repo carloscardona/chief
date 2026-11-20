@@ -216,7 +216,14 @@ export const tools: Record<string, Tool> = {
     required: ['name', 'prompt', 'why_model'],
     run: ({ project_id, task_id, name, prompt, provider, model, why_model, access, n8n }) => {
       if (project_id) needProject(project_id);
-      if (task_id && !state.tasks.some((t) => t.id === task_id)) throw new Error(`No task with id ${task_id}`);
+      const task = task_id ? state.tasks.find((t) => t.id === task_id) : undefined;
+      if (task_id && !task) throw new Error(`No task with id ${task_id}`);
+      // The task decides the project: an agent must work in its task's folder.
+      if (task && project_id && task.projectId !== project_id) {
+        const right = state.projects.find((p) => p.id === task.projectId);
+        throw new Error(`Task ${task_id} "${task.title}" belongs to project ${task.projectId}${right ? ` "${right.name}"` : ''}, not ${project_id}. Use the task's own project, or leave project_id out.`);
+      }
+      if (task && !project_id) project_id = task.projectId;
       const p = availableProvider(provider);
       const want: Access[] = Array.isArray(access)
         ? ([...new Set(access.filter((x: unknown) => ['email', 'calendar', 'send_email', 'edit_calendar'].includes(String(x))))] as Access[])

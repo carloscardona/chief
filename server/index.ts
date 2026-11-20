@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto';
 import express from 'express';
 import type { AgentEvent } from '../shared/types.ts';
 import { cleanModelPrefs, resetOffDefaults } from '../shared/models.ts';
-import { bus, changed, flush, readEvents, state, HOME } from './store.ts';
+import { addEvent, bus, changed, flush, loadProblem, readEvents, state, HOME } from './store.ts';
 import { botRoutes, newKey, turnOff } from './bot.ts';
 import { removeWebhook, saveWebhook, testWebhook } from './webhook.ts';
 import { deletePlaybook, playbookFile, writePlaybookFile } from './playbooks.ts';
@@ -14,7 +14,7 @@ import { proxyRpc } from './n8nproxy.ts';
 import { emit as emitN8n, setBuild, refreshN8n, removeEvents, removeN8n, saveEvents, saveN8n, setChiefUrl, setMode, startN8n, testEvents } from './n8n.ts';
 import { setMacAppCheck } from './notify.ts';
 import { stopLocal } from './lmstudio.ts';
-import { connectTools, deleteAgent, messageAgent, pm, redoAgent, resetPM, retryLimited, stopAgent, undoAgent, userMessage } from './agents.ts';
+import { connectTools, deleteAgent, resumePM, messageAgent, pm, redoAgent, resetPM, retryLimited, stopAgent, undoAgent, userMessage } from './agents.ts';
 import { fileDiff } from './checkpoints.ts';
 import { callTool, mcpHandler, toolsVersion, workerMcpHandler } from './tools.ts';
 import { checkHealth, childEnv, killAll, testModel } from './providers.ts';
@@ -537,6 +537,12 @@ if (prod) {
 }
 
 server.listen(PORT, HOST, () => {
+  if (loadProblem) {
+    addEvent('pm', { kind: 'notice', text: loadProblem });
+    changed();
+  }
+  // Whatever was waiting for Chief when it stopped (saved with its state).
+  setTimeout(resumePM, 3000).unref();
   console.log(`\n  Chief is running at http://localhost:${PORT}${state.mock ? '  (mock providers)' : ''}\n  Data: ${HOME}\n`);
 });
 
