@@ -13,7 +13,7 @@ import { getPlaybook, listPlaybooks, savePlaybook, recordProblem } from './playb
 import { fetchUrl } from './web.ts';
 import { searchText } from './search.ts';
 import { askUser } from './approvals.ts';
-import { buildEnabled, findWorkflow, runWorkflow, workflowDetails, workflowsForPM, type RunArgs, type RunResult } from './n8n.ts';
+import { buildEnabled, buildSlots, connected, findWorkflow, labelOf, runWorkflow, workflowDetails, workflowsForPM, type RunArgs, type RunResult } from './n8n.ts';
 import { grantable } from './connectors.ts';
 import { createSchedule, describeSchedule, parseRepeat, parseWhen, updateSchedule } from './schedules.ts';
 
@@ -208,9 +208,10 @@ export const tools: Record<string, Tool> = {
           'Connector access, only when the task needs it; Claude agents only; agents get none otherwise. "email": read Gmail and save drafts. "calendar": read Google Calendar. "send_email": also send, reply and forward. "edit_calendar": also create, change, delete and answer events. Every send or change waits for the user’s yes.',
       },
       n8n: {
-        type: 'boolean',
+        type: 'string',
+        enum: ['local', 'cloud'],
         description:
-          'Give the agent n8n tools to build, change, test or fix the user’s n8n workflows (Claude agents only). It can create new workflows as unpublished drafts freely; changing the user’s workflows, test runs and publishing each wait for the user’s yes.',
+          'Give the agent n8n tools to build, change, test or fix the user’s n8n workflows on that instance: "local" (this Mac) or "cloud" (hosted). Claude agents only. It can create new workflows as unpublished drafts freely; changing the user’s workflows, test runs and publishing each wait for the user’s yes. It only reaches that one instance.',
       },
     },
     required: ['name', 'prompt', 'why_model'],
@@ -236,10 +237,18 @@ export const tools: Record<string, Tool> = {
         throw new Error(
           `${missing.join(' and ')} access isn’t available: it is switched off in Chief’s Settings, not connected in the user’s Claude account${missing.some((m) => m.startsWith('send') || m.startsWith('edit')) ? ', or approvals are off (sending and changing events need them)' : ''}.`,
         );
-      if (n8n === true) {
+      // Which n8n the agent works on: the one named, or the only one with building on.
+      let slot: 'local' | 'cloud' | undefined;
+      if (n8n === 'local' || n8n === 'cloud') slot = n8n;
+      else if (n8n === true || n8n === 'true') {
+        const b = buildSlots();
+        if (b.length > 1) throw new Error('Building is on for both the local and the cloud n8n: set n8n to "local" or "cloud" (the one the user named, else local).');
+        slot = b[0] ?? connected()[0] ?? 'local';
+      } else if (n8n !== undefined && n8n !== false && n8n !== '') throw new Error('n8n must be "local" or "cloud".');
+      if (slot) {
         if (inBotTurn()) throw new Error('A bot asked for this, so the agent can’t get n8n access. Ask the user if it should.');
-        if (!state.n8n.configured) throw new Error('n8n isn’t connected. The user can connect it in Settings › n8n.');
-        if (!buildEnabled()) throw new Error('Building and fixing n8n workflows is switched off. The user can turn it on in Settings › n8n.');
+        if (!connected().includes(slot)) throw new Error(`The ${slot} n8n isn’t connected. The user can connect it in Settings › n8n.`);
+        if (!buildEnabled(slot)) throw new Error(`Building and fixing workflows is switched off for the ${slot} n8n. The user can turn it on in Settings › n8n.`);
         if (state.settings.approvals === 'off') throw new Error('n8n access needs approvals on (publishing and changing workflows wait for the user’s yes), and they are off in Settings.');
         if (p !== 'claude' && p !== 'mock') throw new Error('Only Claude agents can be given n8n access. Use provider "claude".');
       }
@@ -250,8 +259,8 @@ export const tools: Record<string, Tool> = {
         if (st === 'off' || (st === 'unknown' && on.length))
           throw new Error(`Model "${model}" isn’t switched on for ${PROVIDER_LABEL[real]} in Settings › Models. On: ${on.join(', ') || 'none'}. Omit model for the default, or ask the user to switch it on.`);
       }
-      const a = createWorker({ projectId: project_id, taskId: task_id, name, prompt, provider: p, model, modelWhy: why_model, access: want, n8n: n8n === true });
-      return { agent_id: a.id, status: a.status, provider: a.provider, access: want.length ? want : undefined, n8n: n8n === true || undefined, note: 'Running in the background. You will get an update when it finishes.' };
+      const a = createWorker({ projectId: project_id, taskId: task_id, name, prompt, provider: p, model, modelWhy: why_model, access: want, n8n: slot });
+      return { agent_id: a.id, status: a.status, provider: a.provider, access: want.length ? want : undefined, n8n: slot, note: 'Running in the background. You will get an update when it finishes.' };
     },
   },
   run_quick: {
@@ -456,13 +465,13 @@ export const tools: Record<string, Tool> = {
     },
   },
   list_n8n_workflows: {
-    description: 'List the user’s n8n workflows you may run (n8n is their automation app, connected to Slack, Sheets, CRMs and many other services). needs_ok means each run waits for the user’s yes.',
+    description: 'List the user’s n8n workflows you may run (n8n is their automation app, connected to Slack, Sheets, CRMs and many other services). The user may have two n8n instances, local (this Mac) and cloud (hosted): each workflow says which, and its ref ("local:<id>" or "cloud:<id>") names it exactly. needs_ok means each run waits for the user’s yes.',
     schema: {},
     run: () => workflowsForPM(),
   },
   get_n8n_workflow: {
     description: 'How to start one n8n workflow: its triggers and what input it expects (chat message, form fields or webhook body). Read this before the first run of a workflow.',
-    schema: { workflow: str('Workflow name or id, from list_n8n_workflows') },
+    schema: { workflow: str('Workflow ref (e.g. "cloud:abc123") or name, from list_n8n_workflows') },
     required: ['workflow'],
     run: ({ workflow }) => workflowDetails(String(workflow)),
   },
@@ -470,7 +479,7 @@ export const tools: Record<string, Tool> = {
     description:
       'Run one of the user’s n8n workflows (its published version) and get what it produced. Give input the way get_n8n_workflow says: chat_input for a Chat trigger, form_data for a Form trigger, body/query for a Webhook trigger; set trigger to the trigger node’s name when it has more than one or takes input. Workflows that need the user’s OK return waiting_for_ok and report back later.',
     schema: {
-      workflow: str('Workflow name or id'),
+      workflow: str('Workflow ref (e.g. "local:abc123") or name; a name on both instances needs "(local)" or "(cloud)" after it'),
       why: str('One line for the user on why you’re running it (shown when asking for their OK)'),
       trigger: str('Trigger node name, from get_n8n_workflow'),
       input_type: { type: 'string', enum: ['chat', 'form', 'webhook'], description: 'Which kind of input (usually inferred)' },
@@ -503,7 +512,8 @@ async function runN8n(a: RunArgs & { why?: string }) {
   const w = await findWorkflow(String(a.workflow ?? ''));
   if (!w.active) throw new Error(`"${w.name}" isn't published in n8n, so it can't run. Ask the user to publish it in n8n.`);
   if (w.mode === 'ask' && inBotTurn()) throw new Error(`A bot asked for this, and "${w.name}" needs the user's OK. Tell the bot the user has to ask for it (or set the workflow to run without asking in Settings › n8n).`);
-  const label = `n8n “${w.name}”`;
+  const name = labelOf(w);
+  const label = `n8n “${name}”`;
   const go = async (): Promise<RunResult> => {
     addEvent('pm', { kind: 'notice', text: `Running ${label}…` });
     const r = await runWorkflow(w, a).catch((e: any): RunResult => ({ workflow: w.name, status: 'error', seconds: 0, error: e.message }));
@@ -512,10 +522,10 @@ async function runN8n(a: RunArgs & { why?: string }) {
   };
   const later = (p: Promise<RunResult>, intro: string) =>
     void p.then((r) => tellPM(`${intro}\n${JSON.stringify(r, null, 1)}\nTell the user what came of it if it matters to them.`, `${label}: ${r.status}`));
-  const input = { workflow_id: w.id, trigger: a.trigger, input_type: a.input_type, chat_input: a.chat_input, form_data: a.form_data, body: a.body, query: a.query };
+  const input = { workflow_id: w.ref, trigger: a.trigger, input_type: a.input_type, chat_input: a.chat_input, form_data: a.form_data, body: a.body, query: a.query };
   if (w.mode === 'ask') {
     void (async () => {
-      const ok = await askUser(pm(), { tool: `n8n:${w.name}`, summary: `Run n8n workflow “${w.name}”`, reason: a.why ? short(String(a.why), 240) : 'It runs in n8n and can change things in other apps', input });
+      const ok = await askUser(pm(), { tool: `n8n:${name}`, summary: `Run n8n workflow “${name}”`, reason: a.why ? short(String(a.why), 240) : 'It runs in n8n and can change things in other apps', input });
       if (!ok.allow) {
         return tellPM(`n8n workflow "${w.name}" was NOT run: the user ${/declined/.test(ok.message ?? '') ? 'declined it' : 'didn’t answer in time'}. Don't try another way; tell the user if it mattered.`, `${label} not run`);
       }

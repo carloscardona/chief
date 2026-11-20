@@ -164,7 +164,7 @@ Bot messages get turns of their own, shown in the chat as "From <bot>". In those
 
 ## n8n
 
-Settings › n8n connects n8n, the automation app on this Mac (default `http://localhost:5678`). There are two parts, and each works without the other.
+Settings › n8n connects n8n, the automation app: the one on this Mac (default `http://localhost:5678`), a hosted one (n8n Cloud, `https://…app.n8n.cloud`), or both. With both, each has its own workflows, modes and building switch, Chief sees names tagged *(local)* or *(cloud)*, and a building agent works on one instance only (see [docs/n8n.md](docs/n8n.md#local-and-cloud)). There are two parts, and each works without the other.
 
 **Workflows Chief can run.**
 - **Set up in n8n:**

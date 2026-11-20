@@ -1,16 +1,23 @@
-// n8n, the automation app on this Mac. Two things, both set up by Carlos in Settings › n8n:
+// n8n, the automation app. Carlos can connect two: the one on this Mac ("local") and a hosted one
+// ("cloud", e.g. yourname.app.n8n.cloud), both set up in Settings › n8n.
 // 1. Chief can run his n8n workflows (the ones he marked "Available in MCP" in n8n). Chief's server
-//    talks to n8n's instance-level MCP server itself, so the access token never reaches an agent,
-//    and a workflow set to "Asks first" only runs after his OK in the approval inbox.
+//    talks to each n8n's instance-level MCP server itself, so the access tokens never reach an
+//    agent, and a workflow set to "Asks first" only runs after his OK in the approval inbox.
 // 2. Chief sends its own events (agent finished or failed, waiting for your OK, check-ins, usage
 //    limits, reminders, failed bot messages) to an n8n Webhook node, which routes them anywhere.
 // n8n never gets a way to approve, answer or change anything in Chief.
+// The two instances can use the same workflow ids, so inside Chief a workflow is "local:<id>" or
+// "cloud:<id>" (its ref).
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { N8N_EVENTS, type N8nDelivery, type N8nEvent, type N8nMode, type N8nWorkflow } from '../shared/types.ts';
+import { N8N_EVENTS, type N8nDelivery, type N8nEvent, type N8nMode, type N8nSlot, type N8nWorkflow } from '../shared/types.ts';
 import { HOME, changed, state, uid } from './store.ts';
 import { RETRY_MS, checkUrl, postJson, rateLimiter } from './webhook.ts';
+
+export type Slot = N8nSlot;
+export const SLOTS: Slot[] = ['local', 'cloud'];
+export const SLOT_NAME: Record<Slot, string> = { local: 'local', cloud: 'cloud' };
 
 const FILE = path.join(HOME, 'n8n.json');
 /** One MCP request; execute_workflow itself returns at once, the run is followed separately. */
@@ -24,66 +31,132 @@ const KEEP_OUTBOX = 100;
 /** Off by default: every finished agent is a lot of events. */
 export const DEFAULT_EVENTS: N8nEvent[] = N8N_EVENTS.filter((e) => e !== 'agent.finished');
 
-interface Config {
+interface Inst {
   url: string;
   token: string;
   modes: Record<string, N8nMode>;
+  /** Let Chief's agents build, change and fix workflows here (off until Carlos turns it on). */
+  build?: boolean;
+  /** Workflows Chief's agents created here. */
+  built?: { id: string; name: string; at: number; agentId: string }[];
+}
+interface Config {
+  instances: Partial<Record<Slot, Inst>>;
   eventsUrl?: string;
   eventsSecret?: string;
   events?: N8nEvent[];
-  /** Let Chief's agents build, change and fix workflows (off until Carlos turns it on). */
-  build?: boolean;
-  /** Workflows Chief's agents created. */
-  built?: { id: string; name: string; at: number; agentId: string }[];
 }
 
-function read(): Config | null {
+/** On this Mac or the tailnet: plain http is fine there. */
+function isHere(url: string) {
   try {
-    const c = JSON.parse(fs.readFileSync(FILE, 'utf8'));
-    return c && typeof c === 'object' ? { modes: {}, ...c } : null;
+    const h = new URL(url).hostname;
+    return h === 'localhost' || h === '127.0.0.1' || /\.ts\.net$/i.test(h) || /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d+\.\d+$/.test(h);
   } catch {
-    return null;
+    return true;
   }
 }
-let config = read();
-let workflows: N8nWorkflow[] = [];
-let listedAt = 0;
-let lastError: string | undefined;
-/** Recent failed runs of workflows Chief knows (for check-ins), refreshed in the background. */
-let failures: { workflowId: string; name: string; executionId: string; at: number }[] = [];
+
+/** The saved config. A file from before there were two instances (one url and token at the top)
+ *  becomes the local one, or the cloud one if its address is elsewhere; nothing set is lost. */
+export function readConfig(file = FILE): { config: Config; migrated: boolean } {
+  let raw: any;
+  try {
+    raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch {
+    return { config: { instances: {} }, migrated: false };
+  }
+  if (!raw || typeof raw !== 'object') return { config: { instances: {} }, migrated: false };
+  if (raw.instances && typeof raw.instances === 'object') {
+    const instances: Config['instances'] = {};
+    for (const s of SLOTS) if (raw.instances[s]?.url && raw.instances[s]?.token) instances[s] = { modes: {}, ...raw.instances[s] };
+    return { config: { ...raw, instances }, migrated: false };
+  }
+  const { url, token, modes, build, built, ...rest } = raw;
+  const config: Config = { ...rest, instances: {} };
+  if (url && token) config.instances[isHere(url) ? 'local' : 'cloud'] = { url, token, modes: modes ?? {}, build, built };
+  return { config, migrated: !!url };
+}
+
+const loaded = readConfig();
+let config: Config = loaded.config;
+
+/** What Chief knows about one instance right now (not saved). */
+interface Live {
+  session?: string;
+  ready: boolean;
+  workflows: N8nWorkflow[];
+  listedAt: number;
+  lastError?: string;
+  /** Recent failed runs of workflows Chief knows (for check-ins), refreshed in the background. */
+  failures: { workflowId: string; name: string; executionId: string; at: number }[];
+  failuresAt: number;
+  /** How this n8n wants execute_workflow's inputs (see inputsFor). */
+  shape: { type: boolean; method: boolean };
+}
+const blankLive = (): Live => ({ ready: false, workflows: [], listedAt: 0, failures: [], failuresAt: 0, shape: { type: false, method: false } });
+const live: Record<Slot, Live> = { local: blankLive(), cloud: blankLive() };
 
 function write() {
-  if (!config) return void fs.rmSync(FILE, { force: true });
+  if (!Object.keys(config.instances).length && !config.eventsUrl) return void fs.rmSync(FILE, { force: true });
   fs.writeFileSync(FILE, JSON.stringify(config), { mode: 0o600 });
   fs.chmodSync(FILE, 0o600);
 }
+if (loaded.migrated) write();
+
+export const connected = (): Slot[] => SLOTS.filter((s) => config.instances[s]?.url && config.instances[s]?.token);
+export const refOf = (slot: Slot, id: string) => `${slot}:${id}`;
+/** "local:abc" → its slot and id. A plain id belongs to the only instance connected, if just one is. */
+export function parseRef(ref: string): { slot: Slot; id: string } | null {
+  const m = /^(local|cloud):(.+)$/.exec(ref.trim());
+  if (m) return { slot: m[1] as Slot, id: m[2] };
+  const c = connected();
+  return c.length === 1 ? { slot: c[0], id: ref.trim() } : null;
+}
+/** A workflow's name as Chief shows it: with its instance when both are connected. */
+export const labelOf = (w: { name: string; instance: Slot }) => (connected().length > 1 ? `${w.name} (${w.instance})` : w.name);
+
+const modeOf = (slot: Slot, id: string): N8nMode => config.instances[slot]?.modes?.[id] ?? 'ask';
+export const isBuilt = (slot: Slot, id: string) => !!config.instances[slot]?.built?.some((b) => b.id === id);
+/** Building is on for this instance, or (no slot) for any. */
+export const buildEnabled = (slot?: Slot) => (slot ? !!(connected().includes(slot) && config.instances[slot]?.build) : connected().some((s) => config.instances[s]?.build));
+export const buildSlots = (): Slot[] => connected().filter((s) => config.instances[s]?.build);
 
 function publish() {
   const failed = state.n8nOutbox.filter((d) => d.status === 'failed').length;
   const lastFail = [...state.n8nOutbox].reverse().find((d) => d.status === 'failed' || d.lastError);
+  const instances = connected().map((s) => {
+    const c = config.instances[s]!;
+    const L = live[s];
+    return {
+      slot: s,
+      url: c.url,
+      workflows: L.workflows.map((w) => ({ ...w, mode: modeOf(s, w.id), builtByChief: isBuilt(s, w.id) || undefined })),
+      checkedAt: L.listedAt || undefined,
+      error: L.lastError,
+      build: !!c.build,
+      built: c.built?.length ? c.built.map(({ id, name, at }) => ({ id, name, at })) : undefined,
+    };
+  });
+  const failures = connected().flatMap((s) => live[s].failures.map((f) => ({ ...f, instance: s, ref: refOf(s, f.workflowId) })));
   state.n8n = {
-    configured: !!config?.url && !!config.token,
-    url: config?.url,
-    workflows: workflows.map((w) => ({ ...w, mode: modeOf(w.id), builtByChief: isBuilt(w.id) || undefined })),
-    build: !!config?.build,
-    built: config?.built?.length ? config.built.map(({ id, name, at }) => ({ id, name, at })) : undefined,
+    configured: instances.length > 0,
+    instances,
+    workflows: instances.flatMap((i) => i.workflows),
+    build: buildEnabled(),
     failures: failures.length ? failures : undefined,
-    checkedAt: listedAt || undefined,
-    error: lastError,
-    events: config?.eventsUrl
+    events: config.eventsUrl
       ? { configured: true, host: new URL(config.eventsUrl).host, on: config.events ?? DEFAULT_EVENTS, failed: failed || undefined, lastError: lastFail?.lastError }
-      : { configured: false, on: config?.events ?? DEFAULT_EVENTS },
+      : { configured: false, on: config.events ?? DEFAULT_EVENTS },
   };
 }
 publish();
 
-const modeOf = (id: string): N8nMode => config?.modes?.[id] ?? 'ask';
-export const isBuilt = (id: string) => !!config?.built?.some((b) => b.id === id);
-export const buildEnabled = () => !!(config?.url && config.token && config.build);
-
-/** n8n's address: this Mac or the tailnet over http, anywhere else only over https. */
-function checkN8nUrl(raw: string) {
-  const u = checkUrl(raw || 'http://localhost:5678');
+/** n8n's address. Local: this Mac or the tailnet over http, or https. Cloud: https only. */
+function checkN8nUrl(raw: string, slot: Slot) {
+  const u = checkUrl(raw || (slot === 'local' ? 'http://localhost:5678' : ''));
+  // (Tests run a fake cloud n8n over plain http.)
+  if (slot === 'cloud' && u.protocol !== 'https:' && process.env.CHIEF_N8N_TEST_HTTP !== '1') throw new Error('The cloud n8n address must start with https://, like https://yourname.app.n8n.cloud');
   u.pathname = u.pathname.replace(/\/+(mcp-server\/http\/?)?$/, '');
   u.search = '';
   u.hash = '';
@@ -92,8 +165,6 @@ function checkN8nUrl(raw: string) {
 
 // ---------------------------------------------------------------- MCP client (streamable HTTP)
 
-let session: string | undefined;
-let ready = false;
 let nextId = 0;
 
 class McpHttpError extends Error {
@@ -102,7 +173,7 @@ class McpHttpError extends Error {
   }
 }
 
-async function rpc(c: { url: string; token: string }, method: string, params: unknown, notification = false): Promise<any> {
+async function rpc(c: { url: string; token: string }, L: Live, method: string, params: unknown, notification = false): Promise<any> {
   const id = ++nextId;
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -110,7 +181,7 @@ async function rpc(c: { url: string; token: string }, method: string, params: un
     Authorization: `Bearer ${c.token}`,
     'User-Agent': 'Chief',
   };
-  if (session) headers['Mcp-Session-Id'] = session;
+  if (L.session) headers['Mcp-Session-Id'] = L.session;
   let res: Response;
   try {
     res = await fetch(`${c.url}/mcp-server/http`, {
@@ -125,9 +196,9 @@ async function rpc(c: { url: string; token: string }, method: string, params: un
     throw new Error(`Couldn’t reach n8n at ${c.url} (${e?.cause?.code ?? e?.message ?? e}). Is it running?`);
   }
   const sid = res.headers.get('mcp-session-id');
-  if (sid) session = sid;
+  if (sid) L.session = sid;
   if (res.status === 401 || res.status === 403) throw new McpHttpError(res.status, 'n8n didn’t accept the access token. Copy a fresh one from n8n › Settings › Instance-level MCP.');
-  if (res.status === 404 && !session) throw new McpHttpError(404, 'n8n’s MCP server is off. In n8n, open Settings › Instance-level MCP and turn it on.');
+  if (res.status === 404 && !L.session) throw new McpHttpError(404, 'n8n’s MCP server is off. In n8n, open Settings › Instance-level MCP and turn it on.');
   if (notification) return;
   const text = await res.text();
   if (!res.ok) throw new McpHttpError(res.status, `n8n answered HTTP ${res.status}${text ? `: ${text.slice(0, 200)}` : ''}`);
@@ -161,35 +232,36 @@ async function rpc(c: { url: string; token: string }, method: string, params: un
 
 const textOf = (r: any) => (Array.isArray(r?.content) ? r.content.filter((b: any) => b?.type === 'text').map((b: any) => b.text).join('\n') : '');
 
+const notConnected = (slot: Slot) => new Error(`The ${slot} n8n isn’t connected. Set it up in Settings › n8n.`);
+
 /** One MCP request inside a session. Starts (or restarts, once, after n8n restarted) the session as needed. */
-async function inSession(method: string, params: unknown, c = config): Promise<any> {
-  if (!c?.url || !c.token) throw new Error('n8n isn’t connected. Set it up in Settings › n8n.');
+async function inSession(c: Inst | undefined, L: Live, slot: Slot, method: string, params: unknown): Promise<any> {
+  if (!c?.url || !c.token) throw notConnected(slot);
   for (let attempt = 0; ; attempt++) {
     try {
-      if (!ready) {
-        session = undefined;
-        await rpc(c, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'Chief', version: '1.0' } });
-        await rpc(c, 'notifications/initialized', {}, true);
-        ready = true;
+      if (!L.ready) {
+        L.session = undefined;
+        await rpc(c, L, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'Chief', version: '1.0' } });
+        await rpc(c, L, 'notifications/initialized', {}, true);
+        L.ready = true;
       }
-      return await rpc(c, method, params);
+      return await rpc(c, L, method, params);
     } catch (e) {
-      const expired = e instanceof McpHttpError && (e.status === 404 || e.status === 400) && ready;
-      ready = false;
+      const expired = e instanceof McpHttpError && (e.status === 404 || e.status === 400) && L.ready;
+      L.ready = false;
       if (expired && attempt === 0) continue;
       throw e;
     }
   }
 }
+const session = (slot: Slot, method: string, params: unknown) => inSession(config.instances[slot], live[slot], slot, method, params);
 
 /** n8n's own tool result, as is (for the agents' proxy). */
-export const callRaw = (name: string, args: Record<string, unknown>) => inSession('tools/call', { name, arguments: args });
+export const callRaw = (slot: Slot, name: string, args: Record<string, unknown>) => session(slot, 'tools/call', { name, arguments: args });
 /** n8n's own tool list. */
-export const listTools = async (): Promise<any[]> => (await inSession('tools/list', {}))?.tools ?? [];
+export const listTools = async (slot: Slot): Promise<any[]> => (await session(slot, 'tools/list', {}))?.tools ?? [];
 
-/** Call one of n8n's MCP tools and unwrap its answer. */
-export async function call(name: string, args: Record<string, unknown>, c = config): Promise<any> {
-  const r = await inSession('tools/call', { name, arguments: args }, c);
+function unwrap(r: any) {
   const text = textOf(r);
   if (r?.isError) throw new Error(`n8n: ${text.slice(0, 600) || 'the tool failed'}`);
   if (r?.structuredContent) return r.structuredContent;
@@ -199,66 +271,96 @@ export async function call(name: string, args: Record<string, unknown>, c = conf
     return text;
   }
 }
-
-const resetSession = () => {
-  ready = false;
-  session = undefined;
-};
+/** Call one of n8n's MCP tools and unwrap its answer. */
+export async function call(slot: Slot, name: string, args: Record<string, unknown>): Promise<any> {
+  return unwrap(await session(slot, 'tools/call', { name, arguments: args }));
+}
 
 // ---------------------------------------------------------------- workflows
 
-/** The workflows Carlos made available to MCP in n8n (cached for a minute). */
-export async function listWorkflows(force = false, c = config): Promise<N8nWorkflow[]> {
-  if (!force && c === config && Date.now() - listedAt < LIST_TTL_MS) return workflows;
+function parseList(r: any, slot: Slot): { all: number; list: N8nWorkflow[] } {
+  const data: any[] = Array.isArray(r?.data) ? r.data : Array.isArray(r?.workflows) ? r.workflows : Array.isArray(r?.items) ? r.items : Array.isArray(r) ? r : [];
+  const list = data
+    .filter((w) => w && w.id && w.availableInMCP !== false)
+    .map((w) => ({
+      id: String(w.id),
+      ref: refOf(slot, String(w.id)),
+      instance: slot,
+      name: String(w.name ?? `Workflow ${w.id}`),
+      description: w.description ? String(w.description).slice(0, 400) : undefined,
+      active: !!w.active,
+      mode: 'ask' as N8nMode,
+    }));
+  return { all: data.length, list };
+}
+
+/** The workflows Carlos made available to MCP on one instance (cached for a minute). */
+export async function listWorkflows(slot: Slot, force = false): Promise<N8nWorkflow[]> {
+  const L = live[slot];
+  if (!force && Date.now() - L.listedAt < LIST_TTL_MS) return L.workflows;
   try {
-    const r = await call('search_workflows', { limit: 200, sortBy: 'name:asc' }, c);
-    const data: any[] = Array.isArray(r?.data) ? r.data : Array.isArray(r?.workflows) ? r.workflows : Array.isArray(r?.items) ? r.items : Array.isArray(r) ? r : [];
-    if (c === config) console.log(`[chief] n8n: ${data.length} workflow${data.length === 1 ? '' : 's'} seen, ${data.filter((w) => w?.availableInMCP !== false).length} available to MCP${data.length ? '' : ` (reply keys: ${r && typeof r === 'object' ? Object.keys(r).join(', ') || 'none' : typeof r})`}`);
-    const list = data
-      .filter((w) => w && w.id && w.availableInMCP !== false)
-      .map((w) => ({ id: String(w.id), name: String(w.name ?? `Workflow ${w.id}`), description: w.description ? String(w.description).slice(0, 400) : undefined, active: !!w.active, mode: 'ask' as N8nMode }));
-    if (c === config) {
-      workflows = list;
-      listedAt = Date.now();
-      lastError = undefined;
-      publish();
-      changed();
-    }
+    const r = await call(slot, 'search_workflows', { limit: 200, sortBy: 'name:asc' });
+    const { all, list } = parseList(r, slot);
+    console.log(`[chief] n8n (${slot}): ${all} workflow${all === 1 ? '' : 's'} seen, ${list.length} available to MCP`);
+    L.workflows = list;
+    L.listedAt = Date.now();
+    L.lastError = undefined;
+    publish();
+    changed();
     return list;
   } catch (e: any) {
-    if (c === config) {
-      lastError = e.message;
-      publish();
-      changed();
-    }
+    L.lastError = e.message;
+    publish();
+    changed();
     throw e;
   }
 }
 
-/** Workflows Chief may use (not Off), by id or name. */
-async function findWorkflow(ref: string) {
-  const want = ref.trim().toLowerCase();
-  const pick = (list: N8nWorkflow[]) => list.find((w) => w.id === ref.trim()) ?? list.find((w) => w.name.toLowerCase() === want);
-  let w = pick(await listWorkflows());
-  if (!w) w = pick(await listWorkflows(true));
-  if (!w || modeOf(w.id) === 'off') throw new Error(`No n8n workflow "${ref}" that Chief may use. Call list_n8n_workflows to see them.`);
-  return { ...w, mode: modeOf(w.id) };
+/** Every connected instance's workflows. An instance that can't be reached is skipped (its error shows in Settings). */
+async function allWorkflows(force = false): Promise<N8nWorkflow[]> {
+  const lists = await Promise.all(connected().map((s) => listWorkflows(s, force).catch(() => live[s].workflows)));
+  return lists.flat();
 }
 
-/** For the PM: what's available and how each one is started. */
+/** A workflow Chief may use (not Off), by ref ("cloud:abc"), id or name. A name may end in
+ *  "(local)" or "(cloud)"; a name on both instances needs that. */
+async function findWorkflow(ref: string) {
+  if (!connected().length) throw new Error('n8n isn’t connected. The user can connect it in Settings › n8n.');
+  const raw = ref.trim();
+  const tagged = /^(.*?)\s*\((local|cloud)\)$/i.exec(raw);
+  const onlySlot = tagged ? (tagged[2].toLowerCase() as Slot) : undefined;
+  const name = (tagged ? tagged[1] : raw).toLowerCase();
+  const explicit = /^(local|cloud):(.+)$/.exec(raw);
+  const pick = (list: N8nWorkflow[]) => {
+    if (explicit) return list.filter((w) => w.instance === explicit[1] && w.id === explicit[2]);
+    const scoped = onlySlot ? list.filter((w) => w.instance === onlySlot) : list;
+    const byId = scoped.filter((w) => w.id === raw);
+    return byId.length ? byId : scoped.filter((w) => w.name.toLowerCase() === name);
+  };
+  let found = pick(await allWorkflows());
+  if (!found.length) found = pick(await allWorkflows(true));
+  if (found.length > 1)
+    throw new Error(`There’s an n8n workflow "${found[0].name}" on both instances. Say which one: "${found[0].name} (local)" or "${found[0].name} (cloud)", or use its ref (${found.map((w) => w.ref).join(' or ')}).`);
+  const w = found[0];
+  if (!w || modeOf(w.instance, w.id) === 'off') throw new Error(`No n8n workflow "${ref}" that Chief may use. Call list_n8n_workflows to see them.`);
+  return { ...w, mode: modeOf(w.instance, w.id) };
+}
+
+/** For the PM: what's available, where, and how each one is started. */
 export async function workflowsForPM() {
-  const list = (await listWorkflows()).filter((w) => modeOf(w.id) !== 'off');
-  return list.map((w) => ({ id: w.id, name: w.name, description: w.description, published: w.active, needs_ok: modeOf(w.id) === 'ask' }));
+  const list = (await allWorkflows()).filter((w) => modeOf(w.instance, w.id) !== 'off');
+  return list.map((w) => ({ ref: w.ref, name: labelOf(w), instance: w.instance, description: w.description, published: w.active, needs_ok: modeOf(w.instance, w.id) === 'ask' }));
 }
 
 export async function workflowDetails(ref: string) {
   const w = await findWorkflow(ref);
-  const d = await call('get_workflow_details', { workflowId: w.id, detailLevel: 'execution' });
+  const d = await call(w.instance, 'get_workflow_details', { workflowId: w.id, detailLevel: 'execution' });
   const nodes: any[] = d?.workflow?.nodes ?? d?.workflow?.activeVersion?.nodes ?? [];
   const triggers = nodes.filter((n) => /trigger|webhook/i.test(String(n?.type ?? ''))).map((n) => ({ name: n.name, type: String(n.type).replace(/^n8n-nodes-base\./, '') }));
   return {
-    id: w.id,
-    name: w.name,
+    ref: w.ref,
+    name: labelOf(w),
+    instance: w.instance,
     description: w.description,
     published: d?.workflow?.active ?? w.active,
     needs_ok: w.mode === 'ask',
@@ -279,11 +381,12 @@ export interface RunArgs {
 }
 
 type InputKind = 'chat' | 'form' | 'webhook';
-/** How this n8n wants execute_workflow's inputs. n8n's docs show a `type` field and a webhook
- *  `method`; n8n 2.48 rejects both. Chief starts with the plain shape and learns from n8n's errors. */
-const shape = { type: false, method: false };
+// How an n8n wants execute_workflow's inputs: n8n's docs show a `type` field and a webhook
+// `method`; n8n 2.48 rejects both. Chief starts with the plain shape and learns from each
+// instance's errors (live[slot].shape), since local and cloud can run different n8n versions.
+type Shape = Live['shape'];
 
-function inputsFor(a: RunArgs, kind?: InputKind) {
+function inputsFor(a: RunArgs, shape: Shape, kind?: InputKind) {
   const type = kind ?? a.input_type ?? (a.chat_input != null ? 'chat' : a.form_data ? 'form' : a.body || a.query ? 'webhook' : undefined);
   if (!type) return undefined;
   const t = shape.type ? { type } : {};
@@ -294,7 +397,7 @@ function inputsFor(a: RunArgs, kind?: InputKind) {
 }
 
 /** Read n8n's complaint about the inputs and adjust. False when there's nothing to change. */
-function learn(error: string, state: { kind?: InputKind }): boolean {
+function learn(error: string, state: { kind?: InputKind }, shape: Shape): boolean {
   const KEY: Record<string, InputKind> = { webhookData: 'webhook', chatInput: 'chat', formData: 'form' };
   const needs = /requires inputs matching \{\s*(webhookData|chatInput|formData)/i.exec(error);
   if (needs && !state.kind) return void (state.kind = KEY[needs[1]]), true;
@@ -332,23 +435,25 @@ export interface RunResult {
 const RUNNING = new Set(['new', 'running', 'unknown']);
 
 /** Start a workflow (its published version) and follow it until it finishes. */
-export async function runWorkflow(w: { id: string; name: string }, a: RunArgs): Promise<RunResult> {
+export async function runWorkflow(w: { instance: Slot; id: string; name: string }, a: RunArgs): Promise<RunResult> {
+  const slot = w.instance;
+  const shape = live[slot].shape;
   const started = Date.now();
   const secs = () => Math.round((Date.now() - started) / 100) / 10;
   const tried: { kind?: InputKind } = {};
   let r: any;
   for (let attempt = 0; attempt < 4; attempt++) {
-    const inputs = inputsFor(a, tried.kind);
+    const inputs = inputsFor(a, shape, tried.kind);
     let error = '';
     try {
-      r = await call('execute_workflow', { workflowId: w.id, executionMode: 'production', ...(a.trigger ? { triggerNodeName: a.trigger } : {}), ...(inputs ? { inputs } : {}) });
+      r = await call(slot, 'execute_workflow', { workflowId: w.id, executionMode: 'production', ...(a.trigger ? { triggerNodeName: a.trigger } : {}), ...(inputs ? { inputs } : {}) });
       if (r?.status !== 'error') break;
       error = String(r?.error ?? '');
     } catch (e: any) {
       error = String(e?.message ?? e);
       r = { status: 'error', error };
     }
-    if (!learn(error, tried)) break;
+    if (!learn(error, tried, shape)) break;
   }
   if (r?.status === 'error' || !r?.executionId) return { workflow: w.name, status: 'error', seconds: secs(), error: String(r?.error ?? 'n8n didn’t start it') };
   const executionId = String(r.executionId);
@@ -356,7 +461,7 @@ export async function runWorkflow(w: { id: string; name: string }, a: RunArgs): 
     await new Promise((res) => setTimeout(res, POLL_MS));
     let e: any;
     try {
-      e = await call('get_workflow_execution', { workflowId: w.id, executionId, includeData: true, truncateData: 4000 });
+      e = await call(slot, 'get_workflow_execution', { workflowId: w.id, executionId, includeData: true, truncateData: 4000 });
     } catch (err: any) {
       // n8n restarting or busy: keep following.
       if (Date.now() - started > RUN_LIMIT_MS / 2) return { workflow: w.name, status: 'unknown', execution_id: executionId, seconds: secs(), error: err.message };
@@ -373,109 +478,127 @@ export { findWorkflow };
 
 // ---------------------------------------------------------------- settings
 
-/** Connect (or change the address or token). Checks it works before saving. */
-export async function saveN8n(b: { url?: unknown; token?: unknown }) {
-  const url = checkN8nUrl(typeof b.url === 'string' && b.url.trim() ? b.url : config?.url ?? '');
-  const token = typeof b.token === 'string' && b.token.trim() ? b.token.trim() : config?.token ?? '';
+const asSlot = (v: unknown): Slot => {
+  if (v === 'local' || v === 'cloud') return v;
+  throw new Error('Say which n8n: local or cloud.');
+};
+
+/** Connect one instance (or change its address or token). Checks it works before saving. */
+export async function saveN8n(b: { instance?: unknown; url?: unknown; token?: unknown }) {
+  const slot = b.instance === undefined ? 'local' : asSlot(b.instance);
+  const old = config.instances[slot];
+  const url = checkN8nUrl(typeof b.url === 'string' && b.url.trim() ? b.url : old?.url ?? '', slot);
+  const token = typeof b.token === 'string' && b.token.trim() ? b.token.trim() : old?.token ?? '';
   if (!token) throw new Error('Paste n8n’s MCP access token (n8n › Settings › Instance-level MCP).');
   if (/[\r\n\s]/.test(token)) throw new Error('The token can’t contain spaces or line breaks.');
-  const next: Config = { modes: {}, ...(config ?? {}), url, token };
-  resetSession();
-  try {
-    await listWorkflows(true, next);
-  } finally {
-    resetSession();
-  }
-  config = next;
+  const other = SLOTS.find((s) => s !== slot)!;
+  if (config.instances[other]?.url === url) throw new Error(`That address is already connected as the ${other} n8n.`);
+  const next: Inst = { modes: {}, ...(old ?? {}), url, token };
+  // A new address is another n8n: its workflow ids mean nothing here, so modes and built start fresh.
+  if (old && old.url !== url) Object.assign(next, { modes: {}, built: undefined });
+  const probe = blankLive();
+  await inSession(next, probe, slot, 'tools/call', { name: 'search_workflows', arguments: { limit: 1 } }).then(unwrap);
+  config.instances[slot] = next;
+  live[slot] = blankLive();
   write();
-  const list = await listWorkflows(true);
-  return { workflows: list.length };
+  const list = await listWorkflows(slot, true);
+  if (next.build) void logBuildTools(slot);
+  return { instance: slot, workflows: list.length };
 }
 
-export async function refreshN8n() {
-  return { workflows: (await listWorkflows(true)).length };
+export async function refreshN8n(slot?: Slot) {
+  const slots = slot ? [slot] : connected();
+  const counts = await Promise.all(slots.map(async (s) => (await listWorkflows(s, true)).length));
+  return { workflows: counts.reduce((a, b) => a + b, 0) };
 }
 
-export function removeN8n() {
-  if (!config) return;
-  // Keep the events part if it's set: they're independent.
-  if (config.eventsUrl) config = { ...config, url: '', token: '', modes: {} };
-  else config = null;
-  workflows = [];
-  listedAt = 0;
-  lastError = undefined;
-  resetSession();
+export function removeN8n(slot: Slot = 'local') {
+  if (!config.instances[slot]) return;
+  delete config.instances[slot];
+  live[slot] = blankLive();
   write();
   publish();
   changed();
 }
 
-export function setMode(id: string, mode: unknown) {
+/** A workflow's mode, by ref ("local:abc"; a plain id works while only one n8n is connected). */
+export function setMode(ref: string, mode: unknown) {
   if (mode !== 'ask' && mode !== 'auto' && mode !== 'off') throw new Error('Mode must be ask, auto or off.');
-  if (!config) throw new Error('n8n isn’t connected.');
-  config.modes = { ...config.modes, [id]: mode };
+  const r = parseRef(ref);
+  if (!r) throw new Error('Say which n8n the workflow is on (local:<id> or cloud:<id>).');
+  const c = config.instances[r.slot];
+  if (!c) throw notConnected(r.slot);
+  c.modes = { ...c.modes, [r.id]: mode };
   write();
   publish();
   changed();
 }
 
-/** Settings › n8n › Let Chief build and fix workflows. */
-export function setBuild(on: boolean) {
-  if (!config?.url) throw new Error('Connect n8n first.');
-  config.build = on;
+/** Settings › n8n › Let Chief build and fix workflows, per instance. */
+export function setBuild(slot: Slot, on: boolean) {
+  const c = config.instances[slot];
+  if (!c?.url) throw new Error(`Connect the ${slot} n8n first.`);
+  c.build = on;
   write();
   publish();
   changed();
-  if (on) void logBuildTools();
+  if (on) void logBuildTools(slot);
 }
 
 /** A workflow an agent created: Chief may keep changing it freely until it's published. */
-export function recordBuilt(id: string, name: string, agentId: string) {
-  if (!config || isBuilt(id)) return;
-  config.built = [...(config.built ?? []), { id, name, at: Date.now(), agentId }].slice(-200);
+export function recordBuilt(slot: Slot, id: string, name: string, agentId: string) {
+  const c = config.instances[slot];
+  if (!c || isBuilt(slot, id)) return;
+  c.built = [...(c.built ?? []), { id, name, at: Date.now(), agentId }].slice(-200);
   write();
-  listedAt = 0;
+  live[slot].listedAt = 0;
   publish();
   changed();
 }
 
 /** Which of the building tools this n8n has (they arrived over several n8n versions). */
-async function logBuildTools() {
+async function logBuildTools(slot: Slot) {
   try {
-    const names = new Set((await listTools()).map((t) => t?.name));
+    const names = new Set((await listTools(slot)).map((t) => t?.name));
     const want = ['get_workflow_sdk_reference', 'search_nodes', 'validate_workflow', 'create_workflow_from_code', 'update_workflow', 'test_workflow', 'publish_workflow', 'search_workflow_executions'];
     const missing = want.filter((w) => !names.has(w));
-    console.log(`[chief] n8n: ${names.size} MCP tools${missing.length ? `; missing for building: ${missing.join(', ')}` : '; all building tools present'}`);
+    console.log(`[chief] n8n (${slot}): ${names.size} MCP tools${missing.length ? `; missing for building: ${missing.join(', ')}` : '; all building tools present'}`);
   } catch (e: any) {
-    console.log(`[chief] n8n: couldn’t list tools (${e.message})`);
+    console.log(`[chief] n8n (${slot}): couldn’t list tools (${e.message})`);
   }
 }
 
-let failuresAt = 0;
-/** Failed runs since the last day, of workflows available to Chief or built by it. */
-export async function refreshFailures() {
-  if (!buildEnabled()) return void (failures = []);
-  const since = new Date(Date.now() - 36 * 3600_000).toISOString();
-  const r = await call('search_workflow_executions', { status: ['error', 'crashed'], startedAfter: since, limit: 50 });
-  const list: any[] = Array.isArray(r?.data) ? r.data : [];
-  const known = new Map([...workflows.map((w) => [w.id, w.name] as const), ...(config?.built ?? []).map((b) => [b.id, b.name] as const)]);
-  failures = list
-    .filter((e) => known.has(String(e.workflowId)))
-    .map((e) => ({ workflowId: String(e.workflowId), name: known.get(String(e.workflowId))!, executionId: String(e.id), at: Date.parse(e.startedAt ?? e.stoppedAt ?? '') || Date.now() }));
-  failuresAt = Date.now();
+/** Failed runs since the last day and a half, of workflows available to Chief or built by it. */
+export async function refreshFailures(slot?: Slot) {
+  for (const s of slot ? [slot] : connected()) {
+    const L = live[s];
+    if (!buildEnabled(s)) {
+      L.failures = [];
+      continue;
+    }
+    const since = new Date(Date.now() - 36 * 3600_000).toISOString();
+    const r = await call(s, 'search_workflow_executions', { status: ['error', 'crashed'], startedAfter: since, limit: 50 });
+    const list: any[] = Array.isArray(r?.data) ? r.data : [];
+    const known = new Map([...L.workflows.map((w) => [w.id, w.name] as const), ...(config.instances[s]?.built ?? []).map((b) => [b.id, b.name] as const)]);
+    L.failures = list
+      .filter((e) => known.has(String(e.workflowId)))
+      .map((e) => ({ workflowId: String(e.workflowId), name: known.get(String(e.workflowId))!, executionId: String(e.id), at: Date.parse(e.startedAt ?? e.stoppedAt ?? '') || Date.now() }));
+    L.failuresAt = Date.now();
+  }
   publish();
   changed();
 }
-export const recentFailures = (since: number) => failures.filter((f) => f.at > since);
+/** Failed runs since a time, from every instance. */
+export const recentFailures = (since: number) => connected().flatMap((s) => live[s].failures.filter((f) => f.at > since).map((f) => ({ ...f, instance: s, ref: refOf(s, f.workflowId) })));
 
 /** Where Chief's events go. A secret is made the first time and shown once. */
 export function saveEvents(b: { url?: unknown; on?: unknown; newSecret?: unknown }) {
-  const url = typeof b.url === 'string' && b.url.trim() ? checkUrl(b.url).toString() : config?.eventsUrl;
+  const url = typeof b.url === 'string' && b.url.trim() ? checkUrl(b.url).toString() : config.eventsUrl;
   if (!url) throw new Error('Paste the n8n Webhook node’s production URL.');
-  const on = Array.isArray(b.on) ? (b.on.filter((e) => (N8N_EVENTS as readonly string[]).includes(e)) as N8nEvent[]) : config?.events ?? DEFAULT_EVENTS;
-  const fresh = !config?.eventsSecret || b.newSecret === true;
-  const secret = fresh ? `chief_evt_${randomBytes(24).toString('base64url')}` : config!.eventsSecret!;
-  config = { url: '', token: '', modes: {}, ...(config ?? {}), eventsUrl: url, eventsSecret: secret, events: on };
+  const on = Array.isArray(b.on) ? (b.on.filter((e) => (N8N_EVENTS as readonly string[]).includes(e)) as N8nEvent[]) : config.events ?? DEFAULT_EVENTS;
+  const fresh = !config.eventsSecret || b.newSecret === true;
+  const secret = fresh ? `chief_evt_${randomBytes(24).toString('base64url')}` : config.eventsSecret!;
+  config = { ...config, eventsUrl: url, eventsSecret: secret, events: on };
   write();
   publish();
   changed();
@@ -483,9 +606,8 @@ export function saveEvents(b: { url?: unknown; on?: unknown; newSecret?: unknown
 }
 
 export function removeEvents() {
-  if (!config) return;
   const { eventsUrl: _u, eventsSecret: _s, ...rest } = config;
-  config = rest.url ? rest : null;
+  config = rest;
   for (const d of state.n8nOutbox) if (d.status === 'pending') Object.assign(d, { status: 'failed', lastError: 'Events to n8n were turned off', nextAt: undefined });
   write();
   publish();
@@ -501,7 +623,7 @@ export const setChiefUrl = (u: string) => (chiefUrl = u.replace(/\/$/, ''));
 
 const send = (payload: unknown) => {
   limiter.hit();
-  return postJson(config!.eventsUrl!, { 'X-Chief-Secret': config!.eventsSecret ?? '' }, payload, 'n8n events');
+  return postJson(config.eventsUrl!, { 'X-Chief-Secret': config.eventsSecret ?? '' }, payload, 'n8n events');
 };
 
 export interface EventInfo {
@@ -515,7 +637,7 @@ export interface EventInfo {
 
 /** Something happened in Chief: queue it for n8n if Carlos wants that event. */
 export function emit(event: N8nEvent, info: EventInfo) {
-  if (!config?.eventsUrl) return;
+  if (!config.eventsUrl) return;
   if (!(config.events ?? DEFAULT_EVENTS).includes(event)) return;
   const id = uid('evt');
   const base = state.remote?.url || chiefUrl;
@@ -548,7 +670,7 @@ export async function deliver() {
   try {
     for (const d of state.n8nOutbox) {
       if (d.status !== 'pending' || (d.nextAt ?? 0) > Date.now()) continue;
-      if (!config?.eventsUrl) break;
+      if (!config.eventsUrl) break;
       if (limiter.over()) break;
       const r = await send(d.payload);
       d.attempts++;
@@ -564,7 +686,7 @@ export async function deliver() {
 }
 
 export async function testEvents() {
-  if (!config?.eventsUrl) throw new Error('Set the Webhook node’s address first.');
+  if (!config.eventsUrl) throw new Error('Set the Webhook node’s address first.');
   const r = await send({ event: 'test', id: uid('evt'), at: new Date().toISOString(), title: 'Test from Chief', text: 'If you can see this in n8n, Chief’s events reach your workflow.' });
   if (!r.ok) throw new Error(`The test didn’t go through: ${r.error}.${r.status === 404 ? ' Is the workflow published (or, for the test URL, listening)?' : r.status === 401 || r.status === 403 ? ' Check the Header Auth credential uses the secret Chief showed you.' : ''}`);
   return { status: r.status };
@@ -572,10 +694,10 @@ export async function testEvents() {
 
 export function startN8n() {
   setInterval(() => void deliver(), 3000).unref();
-  // Failed runs, for check-ins: every 20 minutes while building is on.
+  // Failed runs, for check-ins: every 20 minutes for each instance with building on.
   setInterval(() => {
-    if (buildEnabled() && Date.now() - failuresAt > 20 * 60_000) refreshFailures().catch(() => {});
+    for (const s of buildSlots()) if (Date.now() - live[s].failuresAt > 20 * 60_000) refreshFailures(s).catch(() => {});
   }, 60_000).unref();
-  // Learn the workflow list at start, quietly.
-  if (config?.url && config.token) listWorkflows(true).then(() => (config?.build ? logBuildTools() : undefined)).catch(() => {});
+  // Learn the workflow lists at start, quietly.
+  for (const s of connected()) listWorkflows(s, true).then(() => (config.instances[s]?.build ? logBuildTools(s) : undefined)).catch(() => {});
 }

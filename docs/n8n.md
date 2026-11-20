@@ -43,6 +43,21 @@ Check-ins mention n8n workflows that failed since the last check-in, so Chief ca
 
 Once a new workflow is published, turn on **Available in MCP** on it if you want Chief to be able to run it.
 
+## Local and cloud
+
+Chief can use two n8n instances at once: **n8n on this Mac** (`http://localhost:5678`) and **n8n Cloud** (for example `https://yourname.app.n8n.cloud`). Settings › n8n has a card for each one.
+
+1. **Connect the cloud one.** In your cloud n8n, open **Settings › Instance-level MCP**, turn it on and copy its access token. In Chief's **n8n Cloud** card, paste the address and the token, then press **Connect**. The cloud address must use `https://`.
+2. **Pick its workflows.** In the cloud n8n, turn on **Available in MCP** on each workflow Chief may use, and publish it. Then press **Refresh** on the Cloud card and choose a mode for each one.
+
+How the two work together:
+- **They're separate.** Each instance has its own workflows, modes, credentials and *Let Chief build and fix workflows here* switch. A Slack or Gmail credential you set up locally isn't available in the cloud until you add it there too.
+- **Names.** When both are connected, Chief sees each workflow with its instance, e.g. "Daily AI headline digest (local)" and "Lead intake (cloud)". If a name exists on both, say which one you mean.
+- **Building and fixing.** Chief gives the agent one instance: the one the workflow is on, the one you name, or otherwise local. The agent can't see or change the other instance, and its approvals say which instance they're for.
+- **Privacy.** Cloud workflows run on n8n's servers, so their inputs and outputs leave this Mac.
+- **Check-ins** say which instance a failed run was on.
+- **Events** don't change: the Webhook address in step 3 can be on either instance.
+
 ## 3. Send Chief's events to n8n
 
 1. **Add a Webhook node** to a new workflow in n8n:

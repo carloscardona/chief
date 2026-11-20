@@ -180,7 +180,7 @@ export function createWorker(opts: {
   modelWhy?: string;
   access?: Access[];
   /** May build, change and fix n8n workflows. */
-  n8n?: boolean;
+  n8n?: "local" | "cloud";
   /** A quick job; `prompt` already holds its inputs, `shown` is what the transcript shows instead. */
   quick?: { json: boolean; inputs: string[]; shown: string };
 }): Agent {

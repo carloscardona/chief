@@ -133,7 +133,8 @@ export interface Agent {
   toolsVersion?: string;
   /** Connectors this agent may read, granted by Chief for its task. */
   /** May build, change and fix n8n workflows (through Chief's n8n proxy). */
-  n8n?: boolean;
+  /** May build, change and fix workflows on this n8n. `true` is from before there were two (read as the one with building on). */
+  n8n?: N8nSlot | true;
   access?: Access[];
   createdAt: number;
   updatedAt: number;
@@ -348,8 +349,13 @@ export interface RemoteInfo {
 export type N8nMode = 'ask' | 'auto' | 'off';
 export const N8N_EVENTS = ['agent.finished', 'agent.failed', 'approval.waiting', 'checkin', 'limit', 'reminder', 'bot.failed'] as const;
 export type N8nEvent = (typeof N8N_EVENTS)[number];
+/** Which n8n: the one on this Mac, or a hosted one (yourname.app.n8n.cloud). */
+export type N8nSlot = 'local' | 'cloud';
 export interface N8nWorkflow {
   id: string;
+  /** "local:<id>" or "cloud:<id>": the two instances can reuse ids. */
+  ref: string;
+  instance: N8nSlot;
   name: string;
   description?: string;
   /** Published in n8n (only published workflows can run). */
@@ -358,18 +364,27 @@ export interface N8nWorkflow {
   builtByChief?: boolean;
 }
 /** n8n as Chief sees it. The access token and the events secret are never sent here. */
-export interface N8nInfo {
-  configured: boolean;
-  url?: string;
+export interface N8nInstanceInfo {
+  slot: N8nSlot;
+  url: string;
   workflows: N8nWorkflow[];
   checkedAt?: number;
   error?: string;
-  events: { configured: boolean; host?: string; on: N8nEvent[]; failed?: number; lastError?: string };
-  /** Chief's agents may build, change and fix workflows. */
+  /** Chief's agents may build, change and fix workflows on this instance. */
   build: boolean;
   built?: { id: string; name: string; at: number }[];
+}
+export interface N8nInfo {
+  /** At least one instance is connected. */
+  configured: boolean;
+  instances: N8nInstanceInfo[];
+  /** Every connected instance's workflows. */
+  workflows: N8nWorkflow[];
+  events: { configured: boolean; host?: string; on: N8nEvent[]; failed?: number; lastError?: string };
+  /** Building is on for at least one instance. */
+  build: boolean;
   /** Recent failed runs of workflows Chief knows. */
-  failures?: { workflowId: string; name: string; executionId: string; at: number }[];
+  failures?: { instance: N8nSlot; ref: string; workflowId: string; name: string; executionId: string; at: number }[];
 }
 export interface N8nDelivery {
   id: string;

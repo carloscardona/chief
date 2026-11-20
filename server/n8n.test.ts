@@ -148,7 +148,7 @@ try {
 }
 const r = await n8n.saveN8n({ url: `${base}/mcp-server/http`, token: TOKEN });
 t('connects and lists only workflows available in MCP', r.workflows === 2 && state.n8n.workflows.length === 2, r);
-t('address is cleaned up', state.n8n.url === base, state.n8n.url);
+t('address is cleaned up', state.n8n.instances[0]?.url === base, state.n8n.instances[0]?.url);
 t('token never in state', !JSON.stringify(state).includes(TOKEN));
 t('config file is private', (fs.statSync(path.join(process.env.CHIEF_HOME!, 'n8n.json')).mode & 0o777) === 0o600);
 t('new workflows ask first', state.n8n.workflows.every((w) => w.mode === 'ask'));
@@ -196,7 +196,7 @@ execStyle = '';
 // ---- SSE replies and an expired session
 sse = true;
 sessions.clear();
-const again = await n8n.listWorkflows(true);
+const again = await n8n.listWorkflows('local', true);
 t('SSE replies work, and an expired session is restarted', again.length === 2);
 sse = false;
 
@@ -252,7 +252,7 @@ const answerNext = async (d: 'approve' | 'deny') => {
 
 let off = await callP(agent, 'list_credentials', {});
 t('with building off, the proxy refuses', off.isError && /switched off/.test(off.content[0].text));
-n8n.setBuild(true);
+n8n.setBuild('local', true);
 const listed = (await rpc(agent, 'tools/list')).result.tools.map((x: any) => x.name);
 t('tools/list leaves out credential changes and agent tools', listed.includes('create_workflow_from_code') && !listed.includes('update_credential_description') && !listed.includes('create_agent'), listed);
 t('an agent without n8n access gets no tools', (await rpc(plain, 'tools/list')).result.tools.length === 0);
@@ -261,7 +261,7 @@ t('reading tools pass straight through', !creds.isError && creds.content[0].text
 const blocked = await callP(agent, 'update_credential_description', { credentialId: 'c1', description: 'x' });
 t('credential changes are blocked', blocked.isError && created.length === 0);
 const made = await callP(agent, 'create_workflow_from_code', { code: 'workflow(...)', name: 'Time webhook' });
-t('creating a workflow needs no OK, and is recorded as built by Chief', !made.isError && n8n.isBuilt('new1') && pending().length === 0);
+t('creating a workflow needs no OK, and is recorded as built by Chief', !made.isError && n8n.isBuilt('local', 'new1') && pending().length === 0);
 await callP(agent, 'update_workflow', { workflowId: 'new1', operations: [{ op: 'x' }] });
 t('editing an unpublished workflow Chief built needs no OK', updated.includes('new1') && pending().length === 0);
 const upd = callP(agent, 'update_workflow', { workflowId: 'w1', operations: [{ op: 'a' }, { op: 'b' }] });
@@ -299,7 +299,170 @@ decide(ap5.id, 'deny');
 await always;
 t('“always allow” is refused for building steps', refused);
 
-n8n.removeN8n();
+// ================================================================ a second n8n: cloud
+process.env.CHIEF_N8N_TEST_HTTP = '1';
+const cloudCalls: { name: string; args: any }[] = [];
+const cloudCreated: any[] = [];
+const cloudWorkflows = [
+  { id: 'w1', name: 'Lead intake', description: 'Adds a lead to the CRM', active: true, availableInMCP: true },
+  { id: 'c2', name: 'Post to Slack', description: 'Cloud copy', active: true, availableInMCP: true },
+];
+const cloudTool = (name: string, a: any) => {
+  cloudCalls.push({ name, args: a });
+  switch (name) {
+    case 'search_workflows':
+      return { data: cloudWorkflows };
+    case 'get_workflow_details':
+      return { workflow: { id: a.workflowId, name: cloudWorkflows.find((w) => w.id === a.workflowId)?.name ?? 'Cloud draft', active: a.workflowId !== 'cnew' }, triggerInfo: 'Webhook' };
+    case 'execute_workflow':
+      return { executionId: 'ce1', status: 'started' };
+    case 'get_workflow_execution':
+      return { execution: { id: 'ce1', status: 'success', stoppedAt: new Date().toISOString() }, data: { resultData: { lastNodeExecuted: 'Done', runData: { Done: [{ data: { main: [[{ json: { from: 'cloud' } }]] } }] } } } };
+    case 'create_workflow_from_code':
+      cloudCreated.push(a);
+      return { workflowId: 'cnew', name: a.name };
+    case 'list_credentials':
+      return { data: [{ id: 'cc1', name: 'Cloud Gmail', type: 'gmailOAuth2' }] };
+    case 'search_workflow_executions':
+      return { data: [{ id: 'cx9', workflowId: 'w1', status: 'error', startedAt: new Date().toISOString() }] };
+  }
+  return null;
+};
+const CLOUD_TOKEN = 'cloud-token';
+const cloud = http.createServer((req, res) => {
+  let raw = '';
+  req.on('data', (c) => (raw += c));
+  req.on('end', () => {
+    if (req.url !== '/mcp-server/http') return void res.writeHead(404).end();
+    if (req.headers.authorization !== `Bearer ${CLOUD_TOKEN}`) return void res.writeHead(401).end();
+    const msg = JSON.parse(raw);
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Mcp-Session-Id': 'cloud-s' });
+    if (msg.id === undefined) return void res.end();
+    if (msg.method === 'initialize') return void res.end(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: '2025-06-18', capabilities: { tools: {} } } }));
+    if (msg.method === 'tools/list')
+      return void res.end(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { tools: ['search_workflows', 'list_credentials', 'create_workflow_from_code', 'execute_workflow'].map((name) => ({ name, inputSchema: { type: 'object' } })) } }));
+    const out = cloudTool(msg.params?.name, msg.params?.arguments ?? {});
+    res.end(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: out ? { content: [{ type: 'text', text: JSON.stringify(out) }] } : { content: [{ type: 'text', text: 'unknown tool' }], isError: true } }));
+  });
+});
+await new Promise<void>((r) => cloud.listen(0, '127.0.0.1', r));
+const cloudBase = `http://127.0.0.1:${(cloud.address() as any).port}`;
+
+process.env.CHIEF_N8N_TEST_HTTP = '';
+let msg = '';
+try {
+  await n8n.saveN8n({ instance: 'cloud', url: cloudBase, token: CLOUD_TOKEN });
+} catch (e: any) {
+  msg = e.message;
+}
+t('cloud: a plain http address is refused', /must start with https/.test(msg), msg);
+process.env.CHIEF_N8N_TEST_HTTP = '1';
+try {
+  await n8n.saveN8n({ instance: 'cloud', url: base, token: TOKEN });
+  msg = '';
+} catch (e: any) {
+  msg = e.message;
+}
+t('cloud: the local address can’t be connected twice', /already connected as the local/.test(msg), msg);
+const rc = await n8n.saveN8n({ instance: 'cloud', url: cloudBase, token: CLOUD_TOKEN });
+t('cloud: connects next to local', rc.workflows === 2 && state.n8n.instances.map((i) => i.slot).join() === 'local,cloud', state.n8n.instances.map((i) => i.slot));
+t('cloud: token never in state', !JSON.stringify(state).includes(CLOUD_TOKEN));
+t('both: workflows carry their instance and ref', state.n8n.workflows.some((w) => w.ref === 'local:w1') && state.n8n.workflows.some((w) => w.ref === 'cloud:w1' && w.name === 'Lead intake'));
+
+// Same id on both: refs keep them apart, and modes are per instance.
+t('both: cloud:w1 starts as Asks first though local:w1 runs without asking', state.n8n.workflows.find((w) => w.ref === 'cloud:w1')?.mode === 'ask' && state.n8n.workflows.find((w) => w.ref === 'local:w1')?.mode === 'auto');
+n8n.setMode('cloud:c2', 'auto');
+t('both: a mode set by ref changes only that one', state.n8n.workflows.find((w) => w.ref === 'cloud:c2')?.mode === 'auto' && state.n8n.workflows.find((w) => w.ref === 'local:w1')?.mode === 'auto');
+msg = '';
+try {
+  n8n.setMode('w1', 'off');
+} catch (e: any) {
+  msg = e.message;
+}
+t('both: a plain id is ambiguous for modes', /Say which n8n/.test(msg), msg);
+
+// Same name on both: a name alone is ambiguous; a tag or ref picks one.
+msg = '';
+try {
+  await n8n.findWorkflow('Post to Slack');
+} catch (e: any) {
+  msg = e.message;
+}
+t('both: a name on both instances must say which', /on both instances/.test(msg) && /\(local\)/.test(msg), msg);
+const pickedCloud = await n8n.findWorkflow('Post to Slack (cloud)');
+t('both: "(cloud)" picks the cloud one', pickedCloud.ref === 'cloud:c2', pickedCloud.ref);
+const byRef = await n8n.findWorkflow('cloud:w1');
+t('both: a ref picks exactly', byRef.name === 'Lead intake' && byRef.instance === 'cloud');
+const forPM2 = await n8n.workflowsForPM();
+t('both: Chief sees names tagged with their instance', forPM2.some((w) => w.name === 'Lead intake (cloud)') && forPM2.some((w) => w.name === 'Post to Slack (local)'), forPM2.map((w) => w.name));
+
+// Runs go to the right n8n.
+const before = cloudCalls.length;
+const cloudRun = await n8n.runWorkflow(byRef, { workflow: 'cloud:w1', body: { lead: 'Dana' } });
+t('both: a cloud run goes to the cloud n8n', cloudRun.status === 'success' && /cloud/.test(cloudRun.output ?? '') && cloudCalls.slice(before).some((c) => c.name === 'execute_workflow' && c.args.workflowId === 'w1'), cloudRun);
+const localRun = await n8n.runWorkflow(found, { workflow: 'local:w1', body: { text: 'hi' } });
+t('both: a local run still goes to the local n8n', localRun.status === 'success' && /123.45/.test(localRun.output ?? ''));
+
+// Building: each agent reaches only its own instance.
+agent.n8n = 'local';
+const cloudAgent: any = { id: 'ag_cloud', role: 'worker', name: 'Cloud builder', n8n: 'cloud', activity: '' };
+let cl = await callP(cloudAgent, 'list_credentials', {});
+t('cloud building off: the cloud agent is refused', cl.isError && /cloud n8n is switched off/.test(cl.content[0].text), cl.content[0].text);
+n8n.setBuild('cloud', true);
+cl = await callP(cloudAgent, 'list_credentials', {});
+t('cloud agent sees cloud credentials only', !cl.isError && /Cloud Gmail/.test(cl.content[0].text) && !/Slack account/.test(cl.content[0].text));
+const lc = await callP(agent, 'list_credentials', {});
+t('the local agent still sees local credentials', /Slack account/.test(lc.content[0].text) && !/Cloud Gmail/.test(lc.content[0].text));
+const legacy = await callP({ ...agent, id: 'ag_legacy', n8n: true }, 'list_credentials', {});
+t('an old agent (n8n: true) with building on both is refused', legacy.isError, legacy.content?.[0]?.text);
+await callP(cloudAgent, 'create_workflow_from_code', { code: 'x', name: 'Cloud draft' });
+t('a workflow built on cloud is recorded on cloud only', n8n.isBuilt('cloud', 'cnew') && !n8n.isBuilt('local', 'cnew') && cloudCreated.length === 1 && created.length === 1);
+const cpub = callP(cloudAgent, 'publish_workflow', { workflowId: 'cnew' });
+const apc = await answerNext('deny');
+await cpub;
+t('approvals name the instance when both are connected', /\(cloud\)/.test(apc?.summary ?? ''), apc?.summary);
+
+// Failures are labelled with their instance.
+await n8n.refreshFailures('cloud');
+const fl = n8n.recentFailures(0);
+t('failed runs say which n8n', fl.some((f) => f.instance === 'cloud' && f.ref === 'cloud:w1' && f.name === 'Lead intake'), fl);
+
+// spawn_agent picks the instance.
+const { callTool } = await import('./tools.ts');
+state.health.claude = { installed: true, loggedIn: true, version: 'test', detail: 'Signed in' };
+const spawn = async (n8nArg: unknown) => {
+  try {
+    return JSON.parse(await callTool('spawn_agent', { name: 'Builder', prompt: 'x', why_model: 't', provider: 'claude', n8n: n8nArg }));
+  } catch (e: any) {
+    return { error: e.message };
+  }
+};
+const both = await spawn(true);
+t('spawn: n8n: true with building on both asks which', /both the local and the cloud/.test(both.error ?? ''), both);
+const sc = await spawn('cloud');
+t('spawn: n8n: "cloud" gives the agent the cloud', sc.n8n === 'cloud' && state.agents.find((a) => a.id === sc.agent_id)?.n8n === 'cloud', sc);
+n8n.setBuild('cloud', false);
+const off2 = await spawn('cloud');
+t('spawn: refused when building is off there', /switched off for the cloud/.test(off2.error ?? ''), off2);
+
+// Disconnecting one keeps the other.
+n8n.removeN8n('cloud');
+t('disconnecting cloud keeps local', state.n8n.instances.map((i) => i.slot).join() === 'local' && state.n8n.workflows.every((w) => w.instance === 'local'));
+cloud.close();
+
+// ---- migration of a one-instance config file
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'chief-n8n-mig-'));
+fs.writeFileSync(path.join(tmp, 'old-local.json'), JSON.stringify({ url: 'http://localhost:5678', token: 'tk', modes: { a1: 'auto' }, build: true, built: [{ id: 'b1', name: 'B', at: 1, agentId: 'x' }], eventsUrl: 'https://n8n.example/webhook/x', eventsSecret: 'chief_evt_s' }));
+const m1 = n8n.readConfig(path.join(tmp, 'old-local.json'));
+t('migration: an old local file becomes the local instance, nothing lost', m1.migrated && m1.config.instances.local?.modes.a1 === 'auto' && m1.config.instances.local?.build === true && m1.config.instances.local?.built?.[0].id === 'b1' && m1.config.eventsSecret === 'chief_evt_s' && !m1.config.instances.cloud, m1.config);
+fs.writeFileSync(path.join(tmp, 'old-cloud.json'), JSON.stringify({ url: 'https://me.app.n8n.cloud', token: 'tk', modes: {} }));
+const m2 = n8n.readConfig(path.join(tmp, 'old-cloud.json'));
+t('migration: an old https file becomes the cloud instance', !!m2.config.instances.cloud && !m2.config.instances.local);
+fs.writeFileSync(path.join(tmp, 'events-only.json'), JSON.stringify({ url: '', token: '', modes: {}, eventsUrl: 'https://n8n.example/webhook/x' }));
+const m3 = n8n.readConfig(path.join(tmp, 'events-only.json'));
+t('migration: an events-only file keeps events, no instance', !Object.keys(m3.config.instances).length && m3.config.eventsUrl === 'https://n8n.example/webhook/x');
+
+n8n.removeN8n('local');
 t('disconnecting n8n keeps the events part', !state.n8n.configured && state.n8n.events.configured);
 
 server.close();

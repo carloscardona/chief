@@ -438,12 +438,16 @@ app.post('/api/playbooks/:slug/reviewed', wrap((req) => markReviewed(req.params.
 // n8n: Chief runs Carlos's workflows, and sends its events to a Webhook node. Owner-only, like the bot settings.
 app.post('/api/n8n', wrap(async (req) => {
   const b = req.body ?? {};
-  if (b.action === 'off') return removeN8n();
-  if (b.action === 'refresh') return refreshN8n();
-  if (b.action === 'build') return setBuild(!!b.on);
-  return saveN8n(b);
+  // Which n8n: "local" (this Mac) or "cloud" (a hosted one). Older clients send none: local.
+  const slot = b.instance === 'cloud' ? 'cloud' : 'local';
+  if (b.instance !== undefined && b.instance !== 'local' && b.instance !== 'cloud') throw new Error('instance must be local or cloud.');
+  if (b.action === 'off') return removeN8n(slot);
+  if (b.action === 'refresh') return refreshN8n(slot);
+  if (b.action === 'build') return setBuild(slot, !!b.on);
+  return saveN8n({ ...b, instance: slot });
 }));
-app.post('/api/n8n/workflows/:id', wrap((req) => setMode(req.params.id, req.body?.mode)));
+// A workflow's mode, by its ref ("local:<id>" or "cloud:<id>").
+app.post('/api/n8n/workflows/:ref', wrap((req) => setMode(req.params.ref, req.body?.mode)));
 app.post('/api/n8n/events', wrap(async (req) => {
   const b = req.body ?? {};
   if (b.action === 'off') return removeEvents();

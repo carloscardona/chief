@@ -87,9 +87,10 @@ export function review(now = Date.now()): { section: string; items: string[] }[]
   const n8nFailed = recentFailures(last);
   add(
     'n8n workflows that failed',
-    [...new Set(n8nFailed.map((f) => f.workflowId))].map((id) => {
-      const runs = n8nFailed.filter((f) => f.workflowId === id);
-      return `"${runs[0].name}" (workflow ${id}) failed ${runs.length} time${runs.length > 1 ? 's' : ''}, latest execution ${runs.at(-1)!.executionId}; offer the user a fix (an agent with n8n access), don't start one unasked`;
+    [...new Set(n8nFailed.map((f) => f.ref))].map((ref) => {
+      const runs = n8nFailed.filter((f) => f.ref === ref);
+      const f = runs[0];
+      return `"${f.name}" (${f.instance} n8n, workflow ${ref}) failed ${runs.length} time${runs.length > 1 ? 's' : ''}, latest execution ${runs.at(-1)!.executionId}; offer the user a fix (an agent with n8n: "${f.instance}"), don't start one unasked`;
     }),
   );
   // Playbooks that need a look, each raised once per reason (see playbooks.ts).
