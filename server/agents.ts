@@ -1,5 +1,6 @@
 import { modelState } from '../shared/models.ts';
 import { newTurn, recordProblem, turnPlaybooks } from './playbooks.ts';
+import { fileReport } from './notebook.ts';
 import { emit } from './n8n.ts';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -728,8 +729,11 @@ function startTurn(agent: Agent, message: string, retried = false) {
     if (!wasStopped) {
       const project = state.projects.find((p) => p.id === agent.projectId);
       const body = ok ? agent.result : agent.error;
+      // FACT:, SHIPPED: and FLAG: lines in the report go into the project's notebook.
+      const filed = ok && project && !agent.quick ? fileReport(agent, agent.result) : '';
+      if (filed) addEvent(agent.id, { kind: 'notice', text: filed });
       notifyPM(
-        `Agent ${agent.id} "${agent.name}"${project ? ` (project ${project.id} "${project.name}")` : ''}${agent.taskId ? ` on task ${agent.taskId}` : ''} ${ok ? 'finished' : 'FAILED'}.\n${ok ? 'Its report' : 'Error'}:\n${body.length > 8000 ? body.slice(0, 8000) + '\n… (truncated; use get_agent for more)' : body}`,
+        `Agent ${agent.id} "${agent.name}"${project ? ` (project ${project.id} "${project.name}")` : ''}${agent.taskId ? ` on task ${agent.taskId}` : ''} ${ok ? 'finished' : 'FAILED'}.\n${ok ? 'Its report' : 'Error'}:\n${body.length > 8000 ? body.slice(0, 8000) + '\n… (truncated; use get_agent for more)' : body}${filed ? `\n\n(${filed})` : ''}`,
         `${agent.name} ${ok ? 'finished' : 'failed'}`,
         agent.botMessageIds,
       );

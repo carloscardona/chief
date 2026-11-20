@@ -6,6 +6,7 @@ import { api, useNow } from './store';
 import { ERRANDS, ProviderMark, StatusPill, TaskIcon, finishedErrand, inView } from './bits';
 import { Upcoming, dueLabel } from './Upcoming';
 import { Approvals } from './Approvals';
+import { NotebookSection, OpenFlags } from './Notebook';
 
 const order: Record<Agent['status'], number> = { running: 0, queued: 1, failed: 2, stopped: 3, done: 4 };
 
@@ -65,6 +66,11 @@ export function Mission({
   const project = app.projects.find((p) => p.id === projectId);
   const all = app.agents.filter((a) => a.role === 'worker');
   const errands = projectId === ERRANDS;
+  /** The open flag blocking a task, if any (from the project's notebook). */
+  const flagOn = (taskId: string) => {
+    const t = app.tasks.find((x) => x.id === taskId);
+    return app.notebooks?.[t?.projectId ?? '']?.entries.find((e) => e.kind === 'flag' && e.status === 'open' && e.task === taskId)?.text;
+  };
   const agents = all
     .filter((a) => inView(a.projectId, projectId))
     .sort((a, b) => order[a.status] - order[b.status] || b.updatedAt - a.updatedAt);
@@ -129,6 +135,7 @@ export function Mission({
       <div className="mission-scroll">
         <Limits app={app} />
         <Approvals app={app} projectId={projectId} onOpenAgent={onOpenAgent} />
+        {project && <OpenFlags app={app} project={project} />}
         {!errands && <Upcoming app={app} projectId={projectId} onProject={onProject} />}
 
         <section>
@@ -182,6 +189,7 @@ export function Mission({
                             <span className={`task-due due-${dueLabel(t.due).tone}`}>{dueLabel(t.due).text}</span>
                           )}
                           {t.notes && <span className="task-notes">{t.notes}</span>}
+                          {t.status === 'blocked' && flagOn(t.id) && <span className="task-flag">⚑ {flagOn(t.id)}</span>}
                         </div>
                         {owner && (
                           <button className="task-owner" onClick={() => onOpenAgent(owner.id)} title={`Open ${owner.name}`}>
@@ -196,6 +204,8 @@ export function Mission({
             ))}
           </section>
         )}
+
+        {project && <NotebookSection app={app} project={project} />}
       </div>
     </aside>
   );

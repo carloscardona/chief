@@ -19,6 +19,7 @@ import { fileDiff } from './checkpoints.ts';
 import { callTool, mcpHandler, toolsVersion, workerMcpHandler } from './tools.ts';
 import { checkHealth, childEnv, killAll, testModel } from './providers.ts';
 import { publishSearch, saveBraveKey, searchWeb } from './search.ts';
+import { addNote, raiseFlag, refreshNotebooks, resolveFlag, reviseNote, setNotes, startNotebooks } from './notebook.ts';
 import { available, probeClaude, probeCodex } from './connectors.ts';
 import { fire, startScheduler, updateSchedule } from './schedules.ts';
 import { fromOwner, isOwner, refreshTailnet, selfId, setServing, tailnet, whois, type Who } from './tailnet.ts';
@@ -40,6 +41,7 @@ pm();
 startScheduler();
 startCheckins();
 startN8n();
+startNotebooks();
 setChiefUrl(`http://${HOST}:${PORT}`);
 onApprovalAsked((a, agent) => {
   const project = state.projects.find((p) => p.id === agent.projectId);
@@ -355,6 +357,7 @@ app.delete('/api/projects/:id', wrap((req) => {
   state.tasks = state.tasks.filter((t) => t.projectId !== id);
   state.schedules = state.schedules.filter((s) => s.projectId !== id);
   state.projects = state.projects.filter((p) => p.id !== id);
+  refreshNotebooks();
   changed();
 }));
 
@@ -432,6 +435,28 @@ app.post('/api/checkin', wrap(() => runCheckin('now')));
 app.get('/api/playbooks/:slug', wrap((req) => ({ text: playbookFile(req.params.slug) })));
 app.post('/api/playbooks/:slug', wrap((req) => writePlaybookFile(req.params.slug, String(req.body?.text ?? ''))));
 app.delete('/api/playbooks/:slug', wrap((req) => deletePlaybook(req.params.slug)));
+// A project's notebook, changed from the project view. Changes made here are Carlos's own.
+app.post('/api/notebook/:projectId', wrap((req) => {
+  const pid = req.params.projectId;
+  const b = req.body ?? {};
+  const kind = ['decision', 'fact', 'shipped'].includes(b.kind) ? b.kind : null;
+  switch (b.action) {
+    case 'add':
+      if (b.kind === 'flag') return { id: raiseFlag(pid, String(b.text ?? ''), b.waiting_on, b.task_id || undefined, 'user') };
+      if (!kind) throw new Error('kind must be decision, fact, shipped or flag.');
+      return { id: addNote(pid, kind, String(b.text ?? ''), b.why ? String(b.why) : undefined, 'user') };
+    case 'edit':
+      return { id: reviseNote(pid, String(b.id), { text: b.text != null ? String(b.text) : undefined, why: b.why != null ? String(b.why) : undefined }, 'user') };
+    case 'remove':
+      return { id: reviseNote(pid, String(b.id), { remove: true }, 'user') };
+    case 'resolve':
+      return resolveFlag(pid, String(b.id), String(b.resolution ?? ''), 'user');
+    case 'notes':
+      return setNotes(pid, String(b.text ?? ''));
+    default:
+      throw new Error('Unknown notebook action.');
+  }
+}));
 // Carlos looked a playbook over and it's fine: no review flag until something new happens.
 app.post('/api/playbooks/:slug/reviewed', wrap((req) => markReviewed(req.params.slug)));
 

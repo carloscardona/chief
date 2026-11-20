@@ -7,6 +7,7 @@ import { changed, state } from './store.ts';
 import { notify } from './notify.ts';
 import { wakePM } from './agents.ts';
 import { markFlagged, playbooksToReview } from './playbooks.ts';
+import { allOpenFlags } from './notebook.ts';
 
 const DAY = 86_400_000;
 const STALLED_DAYS = 3;
@@ -68,9 +69,19 @@ export function review(now = Date.now()): { section: string; items: string[] }[]
       .filter((t) => !workers.some((a) => a.taskId === t.id && (a.endedAt ?? a.updatedAt) > now - STALLED_DAYS * DAY))
       .map((t) => `task ${t.id} "${t.title}" (${projectName(t.projectId)}), last change ${ago(t.updatedAt, now)}`),
   );
+  // Blockers recorded as flags in project notebooks: the user's first, then the oldest.
+  const flags = allOpenFlags().sort((a, b) => Number(b.flag.waitingOn === 'user' || !b.flag.waitingOn) - Number(a.flag.waitingOn === 'user' || !a.flag.waitingOn) || a.flag.date.localeCompare(b.flag.date));
+  add(
+    'Open flags (blockers)',
+    flags.map(({ project, flag }) => {
+      const days = Math.max(0, Math.floor((now - Date.parse(`${flag.date}T12:00`)) / DAY));
+      return `flag ${flag.id} (project ${project.id} "${project.name}"${flag.task ? `, task ${flag.task}` : ''}) waiting on ${flag.waitingOn ?? 'user'}, open ${days <= 0 ? 'since today' : `${days} day${days > 1 ? 's' : ''}`}: ${flag.text.slice(0, 200)}`;
+    }),
+  );
+  const flagged = new Set(flags.flatMap((f) => (f.flag.task ? [f.flag.task] : [])));
   add(
     'Blocked tasks',
-    open.filter((t) => t.status === 'blocked').map((t) => `task ${t.id} "${t.title}" (${projectName(t.projectId)})${t.notes ? `: ${t.notes.replace(/\s+/g, ' ').slice(0, 160)}` : ''}`),
+    open.filter((t) => t.status === 'blocked' && !flagged.has(t.id)).map((t) => `task ${t.id} "${t.title}" (${projectName(t.projectId)})${t.notes ? `: ${t.notes.replace(/\s+/g, ' ').slice(0, 160)}` : ''}`),
   );
   add(
     'Bot requests that failed',
@@ -144,6 +155,7 @@ export function runCheckin(why: 'scheduled' | 'now', slot?: string): CheckinRun 
   const list = found.map((g) => `${g.section}:\n${g.items.map((i) => `- ${i}`).join('\n')}`).join('\n\n');
   wakePM(
     `Check-in (${why === 'now' ? 'the user asked for one now' : `the ${new Date(now).getHours() < 14 ? 'morning' : 'evening'} check-in`}). Chief's review found these:\n\n${list}\n\n` +
+      'For open flags waiting on the user: put them first in your note, each with what’s needed. For flags waiting on someone else or an agent, check whether they can be resolved (resolve_flag) or nudged.\n' +
       'For playbooks to review: tell the user which one and why in a line, and offer to update it with them; they can also press "Looks fine" in Playbooks. Don’t change a playbook unasked. For playbooks not used in a while, just mention them once.\n' +
       'Handle what you can without the user: retry an agent once if its failure looks temporary (a timeout, a usage limit, a restart), restart stalled work that only needs a nudge, and update tasks that are actually done. Don’t start anything big, costly or outward-facing.\n' +
       'Then write the user a short check-in, the way a good assistant would: what needs them first (decisions, approvals, deadlines), then what you did about the rest, in a few lines. It is sent to their phone. No preamble, and skip anything that turned out to be fine.',

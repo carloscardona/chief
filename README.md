@@ -117,6 +117,19 @@ Every morning at 8:00 by default (Settings › Phone & alerts › Check-ins: off
 
 That look-over is plain code and costs nothing. If nothing needs you, it stays quiet (or sends a one-line "all clear", if you turn that on). If something does, Chief gets the list, handles the routine follow-ups (retrying an agent that timed out, nudging stalled work, closing tasks that are done), and sends you a short note: what needs you first, then what it did. A check-in missed while the Mac was asleep still runs if it's at most 6 hours late. **Check in now** in Settings, or `/checkin` in the chat, runs one right away.
 
+## Project notebook
+
+Each project has a notebook, `NOTEBOOK.md` in its folder, so what a project knows doesn't live only in chat. It has five sections: **Decisions**, **Facts**, **Shipped**, **Flags** (blockers) and free-text **Notes**. It's a plain Markdown file: you can edit it anywhere, keeping each entry's `[id]`. Chief reads it again when it changes and keeps any lines it can't parse. If it can't read the file at all, it won't change it.
+
+- **Chief records decisions** as you make them, with the reason. A changed decision keeps the old one, crossed out and marked as replaced.
+- **Agents file what they found.** A worker's report can end with `FACT: …`, `SHIPPED: <file> — <what>` and `FLAG (waiting on user|external): …` lines, and Chief files them automatically: at most 5 facts per report, no duplicates, and only shipped files that exist inside the project folder.
+- **Every agent on the project gets the notebook in its brief,** up to about 3,000 characters with open blockers first, and is told not to re-research facts listed there.
+- **Flags** are blockers with who they're waiting on (you, someone outside, or an agent). A flag on a task blocks the task, and resolving its last flag unblocks it. Open flags appear at the top of the project view, with **Resolved…**, and in every check-in until they're resolved. The resolution is kept.
+- **The project view** has a Notebook section with tabs, adding, editing and deleting, and the file's path.
+- **Notebooks never hold secrets:** card numbers, passwords and API keys are refused, and Chief is told to write where to find them instead.
+- **Your old notes moved here:** a project's earlier free-text notes moved into its notebook's Notes section the first time the notebook was read.
+- **Bots can't change notebooks.**
+
 ## Playbooks
 
 A playbook is how a kind of job was done well, saved so Chief does it the same way next time. Each one is a Markdown file in `~/.chief/playbooks/`: a short header (name, description, use when, uses), then steps, good sources, what you wanted in the result, and pitfalls.
@@ -336,6 +349,7 @@ Push keys and the devices list live in `~/.chief/push.json`.
 | `server/n8nproxy.ts` | The n8n tools agents get for building and fixing workflows, with the OK rules |
 | `shared/models.ts` | Each provider's model list and which models are switched on (with `server/models.test.ts`) |
 | `server/search.ts` | Web search for local agents (DuckDuckGo or Brave), with `search.test.ts` |
+| `server/notebook.ts` | Project notebooks (NOTEBOOK.md): decisions, facts, shipped, flags; with `notebook.test.ts` |
 | `server/checkpoints.ts` | Folder snapshots for listing and undoing agents' changes |
 | `public/sw.js` | Service worker that shows phone notifications |
 | `src/` | The React UI |

@@ -192,6 +192,38 @@ export interface PlaybookInfo {
   review?: { kind: 'problem' | 'stale' | 'unused'; text: string };
 }
 
+export type NoteKind = 'decision' | 'fact' | 'shipped' | 'flag';
+/** One line of a project's notebook. */
+export interface NotebookEntry {
+  /** d1, f2, s3, !4: the letter says the kind. */
+  id: string;
+  kind: NoteKind;
+  /** YYYY-MM-DD. */
+  date: string;
+  text: string;
+  why?: string;
+  /** user, chief, or "agent ag_…". */
+  source?: string;
+  /** Decisions: replaced by this entry id, or "withdrawn". */
+  superseded?: string;
+  /** Flags. */
+  status?: 'open' | 'resolved';
+  waitingOn?: 'user' | 'external' | 'agent';
+  task?: string;
+  resolvedOn?: string;
+  resolution?: string;
+}
+/** A project's notebook: decisions, facts, what shipped and open blockers, kept in NOTEBOOK.md. */
+export interface Notebook {
+  projectId: string;
+  path: string;
+  notes: string;
+  entries: NotebookEntry[];
+  /** The file couldn't be read: Chief won't write it until it's fixed. */
+  error?: string;
+  exists: boolean;
+}
+
 /** One thing waiting for Chief's next turn. */
 export interface PMQueued {
   kind: 'user' | 'update' | 'scheduled' | 'bot';
@@ -417,6 +449,8 @@ export interface AppState {
   nextCheckin?: number;
   /** Playbooks in ~/.chief/playbooks (read from disk; not saved in state.json). */
   playbooks: PlaybookInfo[];
+  /** Each project's notebook, read from its NOTEBOOK.md (not saved in state.json). */
+  notebooks: Record<string, Notebook>;
   /** The webhook bots are told about finished work on. The key itself is never sent here. */
   botWebhook: { configured: boolean; host?: string; keyHeader?: string; hasKey?: boolean };
   n8n: N8nInfo;

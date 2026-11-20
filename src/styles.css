@@ -3005,3 +3005,130 @@ p {
   padding-top: 10px;
   border-top: 1px solid var(--line);
 }
+
+/* Project notebook and flags (Mission control, project view) */
+.flags .flag-row {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 8px 10px;
+  margin-bottom: 6px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--raised);
+}
+.flags .flag-user {
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+  background: var(--accent-soft);
+}
+.flags .flag-row svg {
+  margin-top: 3px;
+  flex: none;
+  color: var(--accent);
+}
+.flags .flag-row .grow {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+}
+.task-flag {
+  display: block;
+  font-size: 11.5px;
+  color: var(--accent);
+}
+.notebook h3 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.nb-path {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-family: var(--mono);
+  margin: -4px 0 8px;
+  overflow-wrap: anywhere;
+}
+.nb-tabs {
+  display: flex;
+  gap: 2px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.nb-tabs button {
+  border: 1px solid transparent;
+  background: none;
+  color: var(--text-2);
+  padding: 4px 9px;
+  border-radius: 7px;
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+}
+.nb-tabs button.on {
+  background: var(--raised-2);
+  border-color: var(--line-strong);
+  color: var(--text);
+}
+.nb-tabs small {
+  font-size: 10.5px;
+  color: var(--text-3);
+}
+.nb-row {
+  display: flex;
+  gap: 4px;
+  align-items: flex-start;
+  padding: 7px 2px;
+  border-top: 1px solid var(--line);
+}
+.nb-row .grow {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+}
+.nb-row.old .nb-text {
+  text-decoration: line-through;
+  color: var(--text-3);
+}
+.nb-why {
+  font-size: 12px;
+  color: var(--text-2);
+}
+.nb-row small,
+.nb-empty {
+  font-size: 11.5px;
+}
+.nb-edit,
+.nb-add {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  margin: 6px 0;
+}
+.nb-actions {
+  display: flex;
+  gap: 6px;
+}
+.nb-notes p {
+  white-space: pre-wrap;
+  font-size: 13px;
+  margin: 0 0 8px;
+}
+.nb-notes textarea {
+  width: 100%;
+  font: inherit;
+  font-size: 13px;
+  margin-bottom: 6px;
+}
+.nb-old {
+  margin: 4px 0;
+}

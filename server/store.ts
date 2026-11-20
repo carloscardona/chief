@@ -123,6 +123,7 @@ function load(): AppState {
     n8n: { configured: false, instances: [], workflows: [], events: { configured: false, on: [] }, build: false },
     n8nOutbox: saved.n8nOutbox ?? [],
     playbooks: [],
+    notebooks: {},
     botMessages: saved.botMessages ?? [],
     pmInbox: (Array.isArray(saved.pmInbox) ? saved.pmInbox : []).filter((i: any) => i && i.kind !== 'bot' && ['user', 'update', 'scheduled'].includes(i.kind) && typeof i.text === 'string'),
     checkins: saved.checkins ?? [],
@@ -159,7 +160,7 @@ bus.setMaxListeners(200);
 let saveTimer: NodeJS.Timeout | null = null;
 function writeState() {
   saveTimer = null;
-  const { health: _h, mock: _m, remote: _r, pushDevices: _p, connectorsReady: _c, deviceRequests: _d, thisDevice: _t, bot: _b, botWebhook: _w, n8n: _n8, playbooks: _pb, nextCheckin: _nc, search: _se, ...persisted } = state;
+  const { health: _h, mock: _m, remote: _r, pushDevices: _p, connectorsReady: _c, deviceRequests: _d, thisDevice: _t, bot: _b, botWebhook: _w, n8n: _n8, playbooks: _pb, nextCheckin: _nc, search: _se, notebooks: _nb, ...persisted } = state;
   // Bot messages in the queue aren't kept: on restart they're answered as failed.
   persisted.pmInbox = state.pmInbox.filter((i) => i.kind !== 'bot');
   const tmp = STATE_FILE + '.tmp';

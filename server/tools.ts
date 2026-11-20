@@ -12,6 +12,7 @@ import { gatherInputs } from './quick.ts';
 import { getPlaybook, listPlaybooks, savePlaybook, recordProblem } from './playbooks.ts';
 import { fetchUrl } from './web.ts';
 import { searchText } from './search.ts';
+import { addNote, notebookFor, raiseFlag, refreshNotebooks, resolveFlag, reviseNote, setNotes } from './notebook.ts';
 import { askUser } from './approvals.ts';
 import { buildEnabled, buildSlots, connected, findWorkflow, labelOf, runWorkflow, workflowDetails, workflowsForPM, type RunArgs, type RunResult } from './n8n.ts';
 import { grantable } from './connectors.ts';
@@ -108,23 +109,27 @@ export const tools: Record<string, Tool> = {
       const p = { id: uid('pr'), name, description, status: 'active' as const, path: dir, notes: '', createdAt: now, updatedAt: now };
       state.projects.push(p);
       changed();
+      refreshNotebooks();
       return { id: p.id, name: p.name, path: p.path };
     },
   },
   update_project: {
-    description: 'Change a project’s status, description, or running notes (decisions, links, where outputs live).',
+    description: 'Change a project’s status or description, or replace the free-text Notes section of its notebook. Record decisions, facts and blockers with note and raise_flag instead.',
     schema: {
       project_id: str('Project id'),
       status: { type: 'string', enum: ['active', 'paused', 'done'] },
       description: str('Replacement description'),
-      notes: str('Replacement notes'),
+      notes: str('Replacement text for the notebook’s Notes section (context that isn’t a decision, fact or blocker)'),
     },
     required: ['project_id'],
     run: ({ project_id, status, description, notes }) => {
       const p = needProject(project_id);
       if (status) p.status = status;
       if (description != null) p.description = description;
-      if (notes != null) p.notes = notes;
+      if (notes != null) {
+        if (inBotTurn()) throw new Error('A bot asked for this, so the project’s notebook can’t be changed. Ask the user.');
+        setNotes(p.id, String(notes));
+      }
       p.updatedAt = Date.now();
       changed();
       return { ok: true };
@@ -491,6 +496,66 @@ export const tools: Record<string, Tool> = {
     },
     required: ['workflow', 'why'],
     run: (a) => runN8n(a),
+  },
+  note: {
+    description:
+      'Add an entry to a project’s notebook (NOTEBOOK.md in its folder), which every agent on the project gets in its brief. decision: something the user decided or confirmed. fact: something checked that will be needed again (a venue, a time, an account detail). shipped: a finished deliverable (start with its file path). One line each; never secrets (write where to find them instead).',
+    schema: {
+      project_id: str('Project id'),
+      kind: { type: 'string', enum: ['decision', 'fact', 'shipped'] },
+      text: str('The entry, one line'),
+      why: str('Optional: the reason, for a decision'),
+    },
+    required: ['project_id', 'kind', 'text'],
+    run: ({ project_id, kind, text, why }) => {
+      if (inBotTurn()) throw new Error('A bot asked for this, so the project’s notebook can’t be changed. Ask the user.');
+      if (!['decision', 'fact', 'shipped'].includes(kind)) throw new Error('kind must be decision, fact or shipped.');
+      return { id: addNote(String(project_id), kind, String(text), why ? String(why) : undefined, 'chief') };
+    },
+  },
+  revise_note: {
+    description: 'Change or remove a notebook entry by its id. Changing a decision keeps the old one, marked as superseded by the new one; removing a decision marks it withdrawn.',
+    schema: {
+      project_id: str('Project id'),
+      id: str('Entry id, e.g. d2 or f5 (from read_notebook)'),
+      text: str('New text'),
+      why: str('New reason'),
+      remove: { type: 'boolean', description: 'Remove it (a decision is marked withdrawn instead)' },
+    },
+    required: ['project_id', 'id'],
+    run: ({ project_id, id, text, why, remove }) => {
+      if (inBotTurn()) throw new Error('A bot asked for this, so the project’s notebook can’t be changed. Ask the user.');
+      return { id: reviseNote(String(project_id), String(id), { text: text != null ? String(text) : undefined, why: why != null ? String(why) : undefined, remove: remove === true }, 'chief') };
+    },
+  },
+  read_notebook: {
+    description: 'Read a project’s notebook: Notes, decisions (superseded ones marked), facts, shipped deliverables and flags. Answer "what did we decide / produce" from it first.',
+    schema: { project_id: str('Project id') },
+    required: ['project_id'],
+    run: ({ project_id }) => notebookFor(String(project_id)),
+  },
+  raise_flag: {
+    description: 'Record a blocker in a project’s notebook. With a task, the task becomes blocked until the flag is resolved. It shows in the project view and in every check-in until resolved.',
+    schema: {
+      project_id: str('Project id'),
+      text: str('What is blocked and what is needed, one line'),
+      waiting_on: { type: 'string', enum: ['user', 'external', 'agent'], description: 'Who has to act: the user, someone outside (a reply, a website), or an agent' },
+      task_id: str('The task it blocks, if any'),
+    },
+    required: ['project_id', 'text', 'waiting_on'],
+    run: ({ project_id, text, waiting_on, task_id }) => {
+      if (inBotTurn()) throw new Error('A bot asked for this, so the project’s notebook can’t be changed. Ask the user.');
+      return { id: raiseFlag(String(project_id), String(text), waiting_on, task_id ? String(task_id) : undefined, 'chief') };
+    },
+  },
+  resolve_flag: {
+    description: 'Resolve a blocker once it’s answered, with a one-line resolution. If it was the task’s last open flag, the task goes back to todo (or in progress if an agent is on it).',
+    schema: { project_id: str('Project id'), id: str('Flag id, e.g. !2'), resolution: str('How it was resolved, one line') },
+    required: ['project_id', 'id', 'resolution'],
+    run: ({ project_id, id, resolution }) => {
+      if (inBotTurn()) throw new Error('A bot asked for this, so the project’s notebook can’t be changed. Ask the user.');
+      return resolveFlag(String(project_id), String(id), String(resolution), 'chief');
+    },
   },
   remember: {
     description: 'Save a durable fact about the user or their preferences. It is shown to you at the start of every later message.',
