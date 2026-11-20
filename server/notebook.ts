@@ -207,10 +207,12 @@ export function refreshNotebooks() {
 
 /** Text that looks like a secret: card numbers, passwords, API keys. */
 export function looksSecret(text: string): string | null {
+  // Web addresses aren't secrets, though their paths can look like keys (…/event/1700653837DAD4F6).
+  text = text.replace(/\bhttps?:\/\/\S+/gi, ' ');
   if (/(?<![\d-])(?:\d[ -]?){12,18}\d(?![\d-])/.test(text)) return 'a long number (a card number?)';
   if (/\b(password|passcode|passwd|pin|cvv|cvc|security code)\b\s*(is|:|=)/i.test(text)) return 'a password or PIN';
   if (/\b(sk|pk|rk|ghp|gho|xox[abps])[-_][A-Za-z0-9_-]{16,}/.test(text)) return 'an API key';
-  for (const tok of text.match(/[A-Za-z0-9_+/-]{32,}/g) ?? []) if (/[a-z]/.test(tok) && /[A-Z]/.test(tok) && /\d/.test(tok)) return 'a key or token';
+  for (const tok of text.match(/[A-Za-z0-9_+-]{32,}/g) ?? []) if (/[a-z]/.test(tok) && /[A-Z]/.test(tok) && /\d/.test(tok)) return 'a key or token';
   return null;
 }
 function noSecrets(...texts: (string | undefined)[]) {
@@ -342,6 +344,24 @@ export function resolveFlag(projectId: string, id: string, resolution: string, s
 
 // ---------------------------------------------------------------- workers' reports
 
+const host = (u: string) => {
+  try {
+    return new URL(u).hostname.replace(/^www\./, '');
+  } catch {
+    return u;
+  }
+};
+/** A report line as plain text: no bold, links shown as "label (site)". */
+export function plainLine(s: string): string {
+  return s
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, (_, label, url) => (label.toLowerCase().includes(host(url)) ? label : `${label} (${host(url)})`))
+    .replace(/\*\*|__|`/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+/** Long enough to keep the point; the details are in the agent's files. */
+const fit = (s: string, n = 480) => (s.length > n ? s.slice(0, s.lastIndexOf(' ', n - 1) > n * 0.6 ? s.lastIndexOf(' ', n - 1) : n - 1) + '…' : s);
+
 /** FACT:, SHIPPED: and FLAG: lines at the end of a worker's report go into its project's notebook. */
 export function fileReport(agent: Agent, report: string): string {
   const p = state.projects.find((x) => x.id === agent.projectId);
@@ -360,7 +380,10 @@ export function fileReport(agent: Agent, report: string): string {
     const m = /^\s*(?:[-*]\s*)?\**(FACT|SHIPPED|FLAG)\**(?:\s*\((?:waiting on\s*)?(user|external|agent)\))?\s*:\s*(.+?)\s*$/i.exec(line);
     if (!m) continue;
     const kind = m[1].toUpperCase();
-    const body = m[3].replace(/\*+$/, '').trim();
+    const rawBody = m[3].replace(/\*+$/, '').trim();
+    // A linked file, [name](path), means that path.
+    const linked = /^\[([^\]]+)\]\(([^)\s]+)\)\s*(?:—|–| - )?\s*(.*)$/.exec(rawBody);
+    const body = fit(plainLine(rawBody));
     try {
       if (kind === 'FACT') {
         if (done.facts >= MAX_FACTS_PER_REPORT || have.has(clean(body).toLowerCase())) continue;
@@ -368,14 +391,14 @@ export function fileReport(agent: Agent, report: string): string {
         have.add(clean(body).toLowerCase());
         done.facts++;
       } else if (kind === 'SHIPPED') {
-        const [, file, what] = /^`?([^`—]+?)`?\s*(?:—|–| - )\s*(.*)$/.exec(body) ?? [null, body, ''];
+        const [, file, what] = linked && !/^https?:/.test(linked[2]) ? [null, linked[2].replace(/^file:\/\//, ''), plainLine(linked[3])] : (/^`?([^`—]+?)`?\s*(?:—|–| - )\s*(.*)$/.exec(body) ?? [null, body, '']);
         const abs = path.resolve(p.path, String(file).trim());
         if (!(abs === p.path || abs.startsWith(p.path + path.sep)) || !fs.existsSync(abs)) {
           done.skipped.push(`SHIPPED ${file} (not a file in the project folder)`);
           continue;
         }
         const rel = path.relative(p.path, abs);
-        const text = what ? `${rel} — ${what}` : rel;
+        const text = fit(what ? `${rel} — ${what}` : rel);
         if (have.has(clean(text).toLowerCase())) continue;
         addNote(p.id, 'shipped', text, undefined, source);
         have.add(clean(text).toLowerCase());

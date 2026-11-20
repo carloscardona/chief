@@ -109,6 +109,20 @@ const many = Array.from({ length: 9 }, (_, i) => `FACT: Unique fact number ${i}`
 const capped = nbk.fileReport(agent, many);
 t('at most 5 facts per report', /5 facts/.test(capped), capped);
 
+// ---- a real report: Markdown links, bold, a linked file path (from the first live run)
+fs.writeFileSync(path.join(dir, 'sphere-logistics.md'), '# Sphere\n');
+const realReport = `FACT: Sphere is at 255 Sands Ave., Las Vegas, NV 89169. Ticketmaster lists the April 10, 2027 show at 8:00 p.m. PDT. Sphere’s John Mayer FAQ publishes a 90-minute lead time, yielding **6:30 p.m. PDT doors**. [Sphere FAQ](https://www.thesphere.com/shows/john-mayer) · [Ticketmaster](https://www.ticketmaster.com/john-mayer-live-at-sphere-las-vegas-nevada-04-10-2027/event/1700653837DAD4F6)
+FACT: Sphere designates **Manhattan St. and Westchester Dr.** for both drop-off and pickup. The Venetian and Palazzo connect to Sphere by an indoor bridge. Allow roughly **½ mile and 15–20 minutes**, depending on starting point and crowds. [Sphere transportation](https://www.thesphere.com/plan-your-visit/transportation-and-parking) · [The Venetian](https://www.venetianlasvegas.com/entertainment/sphere-at-the-venetian.html) · [Visit Las Vegas](https://www.visitlasvegas.com/experience/post/las-vegas-sphere-everything-you-need-to-know/)
+SHIPPED: [sphere-logistics.md](${path.join(dir, 'sphere-logistics.md')}) — One-page guide with verified hotel pickup points and post-show tips for avoiding crowds and surge pricing.`;
+const realFiled = nbk.fileReport({ ...agent, id: 'ag_real', taskId: undefined }, realReport);
+t('a real Markdown report files both facts and the linked file', /2 facts/.test(realFiled) && /1 shipped/.test(realFiled) && !/Not filed/.test(realFiled), realFiled);
+const doors = nb().entries.find((e) => e.kind === 'fact' && /6:30 p\.m\. PDT doors/.test(e.text));
+t('… as plain text: no bold, links as label (site)', !!doors && !/\*\*|\]\(/.test(doors.text) && /Sphere FAQ \(thesphere\.com\)/.test(doors.text), doors?.text);
+t('… a long fact is shortened, not refused', nb().entries.some((e) => e.kind === 'fact' && /Manhattan St/.test(e.text) && e.text.length <= 480));
+t('… the linked file is shipped by its name', nb().entries.some((e) => e.kind === 'shipped' && e.text.startsWith('sphere-logistics.md — One-page guide')));
+t('a URL with a key-like path isn’t a secret', nbk.looksSecret('see https://www.ticketmaster.com/x/event/1700653837DAD4F6AbCdEfGhIjKlMnOpQr') === null);
+t('a real key outside a URL still is', nbk.looksSecret('token Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4zAb7c') !== null);
+
 // ---- the brief digest and the snapshot
 const digest = nbk.briefDigest(p());
 t('the brief starts with open blockers', digest.startsWith('Open blockers:') && /loyalty program/.test(digest), digest.slice(0, 120));
@@ -117,7 +131,7 @@ for (let i = 0; i < 60; i++) nbk.addNote('pr_v', 'fact', `Filler fact ${i} with 
 const big = nbk.briefDigest(p());
 t('the brief is capped at about 3,000 characters', big.length <= nbk.BRIEF_CAP && big.length > 2000, big.length);
 const snap = nbk.snapshotLines(p());
-t('the snapshot counts entries and lists open flags', /notebook: 0 decisions, \d+ facts, 2 shipped, 1 open flag/.test(snap[0]) && snap.some((l) => /^ {2}flag !3 open since/.test(l)), snap.slice(0, 2));
+t('the snapshot counts entries and lists open flags', /notebook: 0 decisions, \d+ facts, \d+ shipped, 1 open flag/.test(snap[0]) && snap.some((l) => /^ {2}flag !3 open since/.test(l)), snap.slice(0, 2));
 
 // ---- check-ins
 const { review } = await import('./checkins.ts');
