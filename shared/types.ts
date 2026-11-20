@@ -237,6 +237,9 @@ export interface Settings {
   paused: Partial<Record<RealProvider, boolean>>;
   /** Daily check-ins: Chief reviews everything and tells you what needs you. Times are HH:MM, local. */
   checkins: { mode: 'off' | 'morning' | 'twice'; morning: string; evening: string; allClear: boolean };
+  /** Settings › Models: which models Chief may use. `on` overrides a model's default (most are on;
+   *  older ones start off); `added` are ids Carlos typed in himself. */
+  models: Record<RealProvider, { on: Record<string, boolean>; added: string[] }>;
 }
 
 /** One check-in: what Chief's review found, and whether it woke Chief to deal with it. */
@@ -271,6 +274,8 @@ export interface ProviderHealth {
   models?: string[];
   /** Local provider only: models loaded right now. */
   loaded?: string[];
+  /** Codex only: its model list, with names and descriptions. */
+  catalog?: { id: string; label: string; note?: string }[];
 }
 
 /** Something an agent wants to do that waits for the user's yes. */

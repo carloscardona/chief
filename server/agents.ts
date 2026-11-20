@@ -1,3 +1,4 @@
+import { modelState } from '../shared/models.ts';
 import { emit } from './n8n.ts';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -81,8 +82,11 @@ const viaClaude = (a: Agent) => a.provider === 'claude' || a.provider === 'local
 export function localModel() {
   const s = state.settings;
   const h = state.health.local;
-  const last = s.lastLocalModel && h.models?.includes(s.lastLocalModel) ? s.lastLocalModel : '';
-  return s.localModel || h.loaded?.[0] || last || h.models?.[0] || '';
+  // Automatic choice only among the models switched on in Settings › Models.
+  const on = (id: string) => modelState('local', id, s.models, state.health) !== 'off';
+  const models = (h.models ?? []).filter(on);
+  const last = s.lastLocalModel && models.includes(s.lastLocalModel) ? s.lastLocalModel : '';
+  return s.localModel || (h.loaded ?? []).filter(on)[0] || last || models[0] || '';
 }
 
 /** The model a worker with no model of its own uses: read from Settings each turn, so changing

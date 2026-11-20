@@ -1,3 +1,4 @@
+import { enabledModels } from '../shared/models.ts';
 import type { Agent, AppState, BotMessage, Project } from '../shared/types.ts';
 import { describeRepeat, fmtWhen } from '../shared/describe.ts';
 
@@ -100,6 +101,11 @@ export function snapshot(state: AppState): string {
   const localModel = state.settings.localModel || h.local.models?.[0];
   lines.push(
     `providers: claude ${ready('claude')}, codex ${ready('codex')}, local ${ready('local')}${localModel ? ` (model ${localModel})` : ''}; default worker provider: ${state.settings.defaultWorkerProvider}`,
+  );
+  lines.push(
+    `models on (pick only these for spawn_agent's model): ${(['claude', 'codex', 'local'] as const)
+      .map((p) => `${p} [${enabledModels(p, state.settings.models, h).map((m) => (m.label !== m.id ? `${m.id} = ${m.label}` : m.id)).join(', ') || 'none listed'}]`)
+      .join('; ')}`,
   );
   if (Object.values(state.limits ?? {}).some((l) => l && l.until > Date.now()))
     lines.push(

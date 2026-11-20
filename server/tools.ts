@@ -1,10 +1,11 @@
 // The PM's toolset, served over MCP (streamable HTTP, JSON responses) to whichever CLI is running the PM.
+import { PROVIDER_LABEL, enabledModels, modelState } from '../shared/models.ts';
 import fs from 'node:fs';
 import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import type { Request, Response } from 'express';
-import type { Access, Provider, TaskStatus } from '../shared/types.ts';
+import type { Access, Provider, TaskStatus, RealProvider } from '../shared/types.ts';
 import { WORKSPACES, addEvent, changed, getAgent, slugify, state, uid } from './store.ts';
 import { agentBrief, awaitAgent, createWorker, inBotTurn, messageAgent, pm, stopAgent, tellPM } from './agents.ts';
 import { gatherInputs } from './quick.ts';
@@ -197,7 +198,7 @@ export const tools: Record<string, Tool> = {
         enum: ['claude', 'codex', 'local'],
         description: 'What runs it: the Claude or OpenAI subscription, or a local model on this computer. Omit for the default.',
       },
-      model: str('Optional model override for this agent'),
+      model: str('Optional model for this agent. Only the models listed under "models on" in your snapshot for that provider; omit for the provider’s default.'),
       access: {
         type: 'array',
         items: { type: 'string', enum: ['email', 'calendar', 'send_email', 'edit_calendar'] },
@@ -232,6 +233,13 @@ export const tools: Record<string, Tool> = {
         if (!buildEnabled()) throw new Error('Building and fixing n8n workflows is switched off. The user can turn it on in Settings › n8n.');
         if (state.settings.approvals === 'off') throw new Error('n8n access needs approvals on (publishing and changing workflows wait for the user’s yes), and they are off in Settings.');
         if (p !== 'claude' && p !== 'mock') throw new Error('Only Claude agents can be given n8n access. Use provider "claude".');
+      }
+      if (model && p !== 'mock') {
+        const real = p as RealProvider;
+        const st = modelState(real, String(model), state.settings.models, state.health);
+        const on = enabledModels(real, state.settings.models, state.health).map((m) => m.id);
+        if (st === 'off' || (st === 'unknown' && on.length))
+          throw new Error(`Model "${model}" isn’t switched on for ${PROVIDER_LABEL[real]} in Settings › Models. On: ${on.join(', ') || 'none'}. Omit model for the default, or ask the user to switch it on.`);
       }
       const a = createWorker({ projectId: project_id, taskId: task_id, name, prompt, provider: p, model, access: want, n8n: n8n === true });
       return { agent_id: a.id, status: a.status, provider: a.provider, access: want.length ? want : undefined, n8n: n8n === true || undefined, note: 'Running in the background. You will get an update when it finishes.' };

@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Bell, Bot, Brain, Cpu, Mail, RefreshCw, ShieldCheck, Trash2, Workflow, X } from 'lucide-react';
-import type { AppState, Settings } from '../shared/types';
+import type { AppState, RealProvider, Settings } from '../shared/types';
 import { api } from './store';
 import { PhoneSettings } from './PhoneSettings';
 import { BotSettings } from './BotSettings';
 import { N8nSettings } from './N8nSettings';
+import { ModelPicker } from './ModelPicker';
+import { enabledModels, modelState, catalog, isOn } from '../shared/models';
 
 const PROVIDERS: [string, string][] = [
   ['claude', 'Claude'],
@@ -124,6 +126,21 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
         if (v?.[f] !== undefined && v[f] !== was[f]) changes.push({ key: `checkins.${f}`, section: 'phone', text: `${names[f]}: ${showC(f, was[f])} → ${showC(f, v[f])}` });
       continue;
     }
+    if (k === 'models') {
+      const name: Record<string, string> = { claude: 'Claude', codex: 'Codex', local: 'Local' };
+      for (const p of ['claude', 'codex', 'local'] as const) {
+        const before = catalog(p, was, app.health);
+        const after = catalog(p, v, app.health);
+        const turned = after.filter((m) => before.some((b) => b.id === m.id) && isOn(p, m, v) !== isOn(p, m, was));
+        const on = turned.filter((m) => isOn(p, m, v)).map((m) => m.label);
+        const off = turned.filter((m) => !isOn(p, m, v)).map((m) => m.label);
+        const added = after.filter((m) => !before.some((b) => b.id === m.id)).map((m) => m.id);
+        const removed = before.filter((m) => !after.some((a) => a.id === m.id)).map((m) => m.id);
+        const parts = [on.length && `on ${on.join(', ')}`, off.length && `off ${off.join(', ')}`, added.length && `add ${added.join(', ')}`, removed.length && `remove ${removed.join(', ')}`].filter(Boolean);
+        if (parts.length) changes.push({ key: `models.${p}`, section: 'models', text: `${name[p]} models: ${parts.join('; ')}` });
+      }
+      continue;
+    }
     if (k === 'connectors') {
       for (const c of ['email', 'calendar'] as const)
         if (v?.[c] !== undefined && v[c] !== was[c]) changes.push({ key: `connectors.${c}`, section: 'email', text: `${c === 'email' ? 'Gmail' : 'Google Calendar'}: ${v[c] ? 'on' : 'off'}` });
@@ -150,9 +167,19 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
     if (changes.length && !confirm(`You have ${changes.length} unsaved change${changes.length === 1 ? '' : 's'}. Close without saving?`)) return;
     onClose();
   };
-  // Same rule as the server: the loaded model, else the one used last, else the first.
+  // Same rule as the server: the loaded model, else the one used last, else the first; only models switched on.
   const lh = app.health.local;
-  const autoLocal = lh.loaded?.[0] || (s.lastLocalModel && lh.models?.includes(s.lastLocalModel) ? s.lastLocalModel : '') || lh.models?.[0] || '';
+  const localOn = (id: string) => modelState('local', id, s.models, app.health) !== 'off';
+  const lm = (lh.models ?? []).filter(localOn);
+  const autoLocal = (lh.loaded ?? []).filter(localOn)[0] || (s.lastLocalModel && lm.includes(s.lastLocalModel) ? s.lastLocalModel : '') || lm[0] || '';
+  // Defaults that will reset on Save because their model is switched off.
+  const offNow = (p: RealProvider, id: string) => !!id && modelState(p, id, s.models, app.health) === 'off';
+  const resets = [
+    (s.pmProvider === 'claude' || s.pmProvider === 'codex') && offNow(s.pmProvider, s.pmModel) && 'Chief’s model',
+    offNow('claude', s.claudeWorkerModel) && 'the Claude agent model',
+    offNow('codex', s.codexWorkerModel) && 'the Codex agent model',
+    offNow('local', s.localModel) && 'the local model',
+  ].filter(Boolean) as string[];
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close();
@@ -257,6 +284,15 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
           </div>
 
           {!app.mock && (
+            <>
+              <h3>Models</h3>
+              <p className="hint">Switch on the models Chief may use. Only these are offered below and when Chief picks a model for an agent.</p>
+              <ModelPicker app={app} prefs={s.models} onChange={(models) => save({ models })} />
+              {resets.length > 0 && <p className="hint warn">When you save, {resets.join(', ')} will go back to the default, because that model is switched off.</p>}
+            </>
+          )}
+
+          {!app.mock && (
             <div className="grid2">
               <Field label="Chief runs on">
                 <Seg value={s.pmProvider} onChange={(v) => save({ pmProvider: v as any })} options={PROVIDERS} />
@@ -265,24 +301,22 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
                 <Seg value={s.defaultWorkerProvider} onChange={(v) => save({ defaultWorkerProvider: v as any })} options={PROVIDERS} />
               </Field>
               <Field label="Chief’s model">
-                <Text value={s.pmModel} placeholder="CLI default" onSave={(v) => save({ pmModel: v })} />
+                {s.pmProvider === 'local' ? (
+                  <select disabled value="">
+                    <option value="">Uses the local model below</option>
+                  </select>
+                ) : (
+                  <ModelSelect app={app} prefs={s.models} provider={s.pmProvider as RealProvider} value={s.pmModel} empty="CLI default" onChange={(v) => save({ pmModel: v })} />
+                )}
               </Field>
               <Field label="Claude agent model">
-                <Text value={s.claudeWorkerModel} placeholder="CLI default (e.g. sonnet, opus)" onSave={(v) => save({ claudeWorkerModel: v })} />
+                <ModelSelect app={app} prefs={s.models} provider="claude" value={s.claudeWorkerModel} empty="CLI default" onChange={(v) => save({ claudeWorkerModel: v })} />
               </Field>
               <Field label="Codex agent model">
-                <Text value={s.codexWorkerModel} placeholder="CLI default" onSave={(v) => save({ codexWorkerModel: v })} />
+                <ModelSelect app={app} prefs={s.models} provider="codex" value={s.codexWorkerModel} empty="CLI default" onChange={(v) => save({ codexWorkerModel: v })} />
               </Field>
               <Field label="Local model">
-                <select value={s.localModel} onChange={(e) => save({ localModel: e.target.value })}>
-                  <option value="">{autoLocal ? `Auto (${autoLocal})` : 'No models found'}</option>
-                  {(app.health.local.models ?? []).map((m) => (
-                    <option key={m} value={m}>
-                      {m}
-                    </option>
-                  ))}
-                  {s.localModel && !app.health.local.models?.includes(s.localModel) && <option value={s.localModel}>{s.localModel} (not found)</option>}
-                </select>
+                <ModelSelect app={app} prefs={s.models} provider="local" value={s.localModel} empty={autoLocal ? `Auto (${autoLocal})` : 'No models found'} onChange={(v) => save({ localModel: v })} />
               </Field>
               <Field label="LM Studio server">
                 <Text value={s.localBaseUrl} placeholder="http://localhost:1234" onSave={(v) => save({ localBaseUrl: v })} />
@@ -525,6 +559,23 @@ function Detail({ text, ok }: { text: string; ok: boolean }) {
     <span className={`provider-detail ${ok ? 'ok' : ''}`}>
       {parts.map((p, i) => (i % 2 ? <code key={i}>{p}</code> : p))}
     </span>
+  );
+}
+
+/** A default-model choice: the models switched on for that provider, plus the default. */
+function ModelSelect({ app, prefs, provider, value, empty, onChange }: { app: AppState; prefs: Settings['models']; provider: RealProvider; value: string; empty: string; onChange: (v: string) => void }) {
+  const on = enabledModels(provider, prefs, app.health);
+  const st = value ? modelState(provider, value, prefs, app.health) : 'on';
+  return (
+    <select value={value} onChange={(e) => onChange(e.target.value)}>
+      <option value="">{empty}</option>
+      {on.map((m) => (
+        <option key={m.id} value={m.id}>
+          {m.label !== m.id ? `${m.label} (${m.id})` : m.id}
+        </option>
+      ))}
+      {value && st !== 'on' && <option value={value}>{value} {st === 'off' ? '(switched off)' : '(not in the list)'}</option>}
+    </select>
   );
 }
 

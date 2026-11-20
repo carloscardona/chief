@@ -453,13 +453,77 @@ export async function localHealth(base: string): Promise<ProviderHealth> {
   };
 }
 
-export async function checkHealth(localBaseUrl: string): Promise<Record<RealProvider, ProviderHealth>> {
-  const [cv, ca, xv, xa, local] = await Promise.all([
+/** Codex's own model list (`codex debug models`), minus the ones it hides. */
+export function parseCodexModels(out: string): { id: string; label: string; note?: string }[] {
+  try {
+    const j = JSON.parse(out);
+    const list: any[] = Array.isArray(j) ? j : Array.isArray(j?.models) ? j.models : [];
+    return list
+      .filter((m) => typeof m?.slug === 'string' && m.slug && m.visibility !== 'hide')
+      .sort((a, b) => (a.priority ?? 999) - (b.priority ?? 999))
+      .map((m) => ({ id: m.slug, label: String(m.display_name || m.slug), ...(m.description ? { note: String(m.description) } : {}) }));
+  } catch {
+    return [];
+  }
+}
+
+let codexList: { at: number; list: { id: string; label: string; note?: string }[] } | null = null;
+const CODEX_LIST_MS = 30 * 60_000;
+async function codexModels(force: boolean) {
+  if (!force && codexList && Date.now() - codexList.at < CODEX_LIST_MS) return codexList.list;
+  const r = await sh('codex', ['debug', 'models']);
+  const list = r.ok ? parseCodexModels(r.out) : [];
+  // Keep the last good list if Codex didn't answer this time.
+  if (list.length || !codexList) codexList = { at: Date.now(), list };
+  return codexList.list;
+}
+
+/** One tiny request to check that a model id works. Uses a little of the subscription. */
+export function testModel(p: 'claude' | 'codex', id: string): Promise<{ ok: boolean; message: string }> {
+  const prompt = 'Reply with just: OK';
+  const [cmd, args] =
+    p === 'claude'
+      ? ['claude', ['-p', prompt, '--model', id, '--max-turns', '1', '--strict-mcp-config', '--setting-sources', '', '--tools', '']]
+      : ['codex', ['exec', '--skip-git-repo-check', '--sandbox', 'read-only', '-C', os.tmpdir(), '-m', id, ...codexLockdownArgs(), prompt]];
+  return new Promise((resolve) => {
+    // stdin closed, or the CLI waits for it.
+    const child = spawn(cmd, args as string[], { env: childEnv, cwd: os.tmpdir(), stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    let errText = '';
+    child.stdout.on('data', (d) => (out += d));
+    child.stderr.on('data', (d) => (errText += d));
+    const timer = setTimeout(() => child.kill('SIGTERM'), 90_000);
+    // Plain lines, without colour codes or the CLI's warnings.
+    const lines = (t: string) =>
+      t
+        .replace(/\x1b\[[0-9;]*m/g, '')
+        .split('\n')
+        .map((l) => l.trim())
+        .filter((l) => l && !/^warning:/i.test(l));
+    const cut = (t: string, n: number) => (t.length > n ? t.slice(0, n - 1) + '…' : t);
+    child.on('error', (e: any) => {
+      clearTimeout(timer);
+      resolve({ ok: false, message: e?.code === 'ENOENT' ? `${cmd} isn’t installed.` : String(e?.message ?? e) });
+    });
+    child.on('close', (code, signal) => {
+      clearTimeout(timer);
+      const said = lines(out);
+      if (code === 0) return resolve({ ok: true, message: cut(said.at(-1) ?? 'Answered.', 120) });
+      const all = [...new Set([...said, ...lines(errText)])];
+      const why = all.filter((l) => /error|not|invalid|unsupported|support|denied|limit/i.test(l));
+      resolve({ ok: false, message: signal ? 'It took more than 90 seconds.' : cut((why.length ? why : all).slice(-2).join(' ') || 'It didn’t answer.', 300) });
+    });
+  });
+}
+
+export async function checkHealth(localBaseUrl: string, refreshModels = false): Promise<Record<RealProvider, ProviderHealth>> {
+  const [cv, ca, xv, xa, local, codexCatalog] = await Promise.all([
     sh('claude', ['--version']),
     sh('claude', ['auth', 'status']),
     sh('codex', ['--version']),
     sh('codex', ['login', 'status']),
     localHealth(localBaseUrl),
+    codexModels(refreshModels),
   ]);
 
   let claudeIn = false;
@@ -482,6 +546,8 @@ export async function checkHealth(localBaseUrl: string): Promise<Record<RealProv
       loggedIn: codexIn,
       version: xv.ok ? xv.out.split('\n')[0] : '',
       detail: xv.missing ? 'Not installed — `npm i -g @openai/codex`' : codexIn ? 'Signed in' : 'Not signed in — run `codex login`',
+      models: codexCatalog.map((m) => m.id),
+      catalog: codexCatalog,
     },
     local: {
       ...local,

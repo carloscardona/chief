@@ -187,6 +187,17 @@ Settings › n8n connects n8n, the automation app on this Mac (default `http://l
 
 See [docs/n8n.md](docs/n8n.md) for the payload and a sample workflow.
 
+## Choosing models
+
+Settings › Models has a model picker with a tab for each provider: **Claude**, **Codex** and **Local**. Each model has an on/off switch. Only the models switched on are offered in the default-model lists, and they're the only ones Chief may pick for an agent.
+
+- **Codex:** Chief reads the list from `codex debug models`, leaving out the models Codex hides. Older models ("Legacy", "Previous generation") start switched off.
+- **Local:** every chat model LM Studio has. **Auto** picks only from the ones switched on.
+- **Claude:** Claude Code can't list its models, so Chief keeps its own list, and you can **add** any model id. The short names (`opus`, `sonnet`, `haiku`, `fable[1m]`) always mean the newest version. Older full ids start switched off.
+- **Test** sends a model one tiny request and shows whether it works, or why not (for example a Claude Code that's too old for that model). It uses a little of your subscription.
+- **Refresh models** loads the Codex and LM Studio lists again.
+- **Switching off a model that's set as a default:** when you save, that default goes back to the CLI default (Auto, for local). Agents already running keep their model.
+
 ## Pausing a model
 
 Settings › Models has a **Pause** button on each provider (Claude, Codex, local). Pausing doesn't sign anything out. Chief just stops giving it new work:
@@ -307,6 +318,7 @@ Push keys and the devices list live in `~/.chief/push.json`.
 | `server/lmstudio.ts` | Starts LM Studio's server and loads the model before local agents run |
 | `server/n8n.ts` | n8n: running workflows over its MCP server, and Chief's events to a Webhook node |
 | `server/n8nproxy.ts` | The n8n tools agents get for building and fixing workflows, with the OK rules |
+| `shared/models.ts` | Each provider's model list and which models are switched on (with `server/models.test.ts`) |
 | `server/checkpoints.ts` | Folder snapshots for listing and undoing agents' changes |
 | `public/sw.js` | Service worker that shows phone notifications |
 | `src/` | The React UI |

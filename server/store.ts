@@ -4,6 +4,31 @@ import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import type { Agent, AgentEvent, AppState, Settings } from '../shared/types.ts';
+import { CLAUDE_MODELS, emptyModelPrefs } from '../shared/models.ts';
+
+/** Model choices, filled in for older state files. The first time, every model already chosen in
+ *  Settings is marked on, so the picker never switches off something in use. */
+export function withModels(saved: Partial<Settings> | undefined): Settings['models'] {
+  const m = emptyModelPrefs();
+  if (saved?.models) {
+    for (const p of ['claude', 'codex', 'local'] as const) {
+      const x = (saved.models as any)[p] ?? {};
+      m[p] = { on: { ...(x.on ?? {}) }, added: Array.isArray(x.added) ? x.added.filter((v: unknown) => typeof v === 'string') : [] };
+    }
+    return m;
+  }
+  const keep = (p: 'claude' | 'codex' | 'local', id?: string) => {
+    if (!id) return;
+    m[p].on[id] = true;
+    // A Claude id typed in before there was a list: keep it in the list.
+    if (p === 'claude' && !CLAUDE_MODELS.some((c) => c.id === id) && !m.claude.added.includes(id)) m.claude.added.push(id);
+  };
+  if (saved?.pmProvider === 'claude' || saved?.pmProvider === 'codex') keep(saved.pmProvider, saved.pmModel);
+  keep('claude', saved?.claudeWorkerModel);
+  keep('codex', saved?.codexWorkerModel);
+  keep('local', saved?.localModel);
+  return m;
+}
 
 export const HOME = process.env.CHIEF_HOME || path.join(os.homedir(), '.chief');
 export const WORKSPACES = path.join(HOME, 'workspaces');
@@ -34,6 +59,7 @@ const defaultSettings: Settings = {
   fallback: 'cloud',
   paused: {},
   checkins: { mode: 'morning', morning: '08:00', evening: '18:00', allClear: false },
+  models: emptyModelPrefs(),
 };
 
 const blankHealth = { installed: false, loggedIn: false, version: '', detail: 'checking…' };
@@ -57,6 +83,7 @@ function load(): AppState {
       connectors: { ...defaultSettings.connectors, ...(saved.settings?.connectors ?? {}) },
       checkins: { ...defaultSettings.checkins, ...(saved.settings?.checkins ?? {}) },
       paused: { ...(saved.settings?.paused ?? {}) },
+      models: withModels(saved.settings),
     },
     limits: saved.limits ?? {},
     bot: { enabled: false },

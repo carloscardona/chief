@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { randomBytes } from 'node:crypto';
 import express from 'express';
 import type { AgentEvent } from '../shared/types.ts';
+import { cleanModelPrefs, resetOffDefaults } from '../shared/models.ts';
 import { bus, changed, flush, readEvents, state, HOME } from './store.ts';
 import { botRoutes, newKey, turnOff } from './bot.ts';
 import { removeWebhook, saveWebhook, testWebhook } from './webhook.ts';
@@ -16,7 +17,7 @@ import { stopLocal } from './lmstudio.ts';
 import { connectTools, deleteAgent, messageAgent, pm, redoAgent, resetPM, retryLimited, stopAgent, undoAgent, userMessage } from './agents.ts';
 import { fileDiff } from './checkpoints.ts';
 import { callTool, mcpHandler, toolsVersion, workerMcpHandler } from './tools.ts';
-import { checkHealth, childEnv, killAll } from './providers.ts';
+import { checkHealth, childEnv, killAll, testModel } from './providers.ts';
 import { available, probeClaude, probeCodex } from './connectors.ts';
 import { fire, startScheduler, updateSchedule } from './schedules.ts';
 import { fromOwner, isOwner, refreshTailnet, selfId, setServing, tailnet, whois, type Who } from './tailnet.ts';
@@ -62,8 +63,8 @@ setBase(`http://${HOST}:${PORT}`);
 startPush();
 state.remote = tailnet;
 
-async function refreshHealth() {
-  state.health = await checkHealth(state.settings.localBaseUrl);
+async function refreshHealth(refreshModels = false) {
+  state.health = await checkHealth(state.settings.localBaseUrl, refreshModels);
   // Remember what's loaded, so Chief reloads the same model if LM Studio is restarted.
   const loaded = state.health.local.loaded?.[0];
   if (loaded) state.settings.lastLocalModel = loaded;
@@ -351,6 +352,8 @@ app.post('/api/settings', wrap((req) => {
     s.defaultWorkerProvider = provider(b.defaultWorkerProvider) ?? s.defaultWorkerProvider;
   }
   for (const k of ['pmModel', 'claudeWorkerModel', 'codexWorkerModel', 'localModel'] as const) if (typeof b[k] === 'string') s[k] = b[k].trim();
+  if (b.models && typeof b.models === 'object') s.models = cleanModelPrefs(b.models, s.models);
+  resetOffDefaults(s, state.health);
   if (typeof b.localBaseUrl === 'string') {
     const url = b.localBaseUrl.trim().replace(/\/+$/, '') || 'http://localhost:1234';
     if (!/^https?:\/\/[^\s/]+(\/.*)?$/.test(url)) throw new Error('The local server address must start with http:// or https://');
@@ -489,9 +492,23 @@ app.post('/api/memory', wrap((req) => {
 }));
 
 app.post('/api/health', async (_req, res) => {
-  await Promise.all([refreshHealth(), refreshConnectors()]);
+  await Promise.all([refreshHealth(true), refreshConnectors()]);
   res.json(state.health);
 });
+// Settings › Models: load the Codex and LM Studio model lists again.
+app.post('/api/models/refresh', wrap(async () => {
+  await refreshHealth(true);
+  return { codex: state.health.codex.models?.length ?? 0, local: state.health.local.models?.length ?? 0 };
+}));
+// One tiny request with a model, to check its id works.
+app.post('/api/models/test', wrap(async (req) => {
+  const p = req.body?.provider;
+  const id = String(req.body?.id ?? '').trim();
+  if (p !== 'claude' && p !== 'codex') throw new Error('Only Claude and Codex models can be tested here.');
+  if (!id || id.length > 120 || /\s/.test(id)) throw new Error('That doesn’t look like a model id.');
+  if (state.mock) throw new Error('Demo mode has no real models.');
+  return testModel(p, id);
+}));
 
 if (prod) {
   app.use(express.static(path.join(root, 'dist')));
