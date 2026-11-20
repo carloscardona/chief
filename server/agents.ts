@@ -168,6 +168,8 @@ export function createWorker(opts: {
   prompt: string;
   provider?: Provider;
   model?: string;
+  /** Why Chief picked this provider and model. */
+  modelWhy?: string;
   access?: Access[];
   /** May build, change and fix n8n workflows. */
   n8n?: boolean;
@@ -185,6 +187,7 @@ export function createWorker(opts: {
     name: opts.name,
     provider,
     model: model || undefined,
+    modelWhy: typeof opts.modelWhy === 'string' && opts.modelWhy.trim() ? opts.modelWhy.trim().replace(/\s+/g, ' ').slice(0, 200) : undefined,
     access: opts.access?.length ? opts.access : undefined,
     n8n: opts.n8n || undefined,
     quick: opts.quick ? { json: opts.quick.json, inputs: opts.quick.inputs } : undefined,

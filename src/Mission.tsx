@@ -251,7 +251,7 @@ function AgentCard({
         </div>
       )}
       <div className="agent-meta">
-        <span className="agent-model" title={a.activeModel || a.model || 'The provider’s default model'}>
+        <span className="agent-model" title={`${a.activeModel || a.model || 'The provider’s default model'}${a.modelWhy ? ` — ${a.modelWhy}` : ''}`}>
           <Cpu size={11} /> {modelLabel(a)}
         </span>
         {a.quick && (
@@ -289,6 +289,7 @@ function AgentCard({
           </span>
         )}
       </div>
+      {a.modelWhy && <p className="agent-why">{a.modelWhy}</p>}
     </button>
   );
 }

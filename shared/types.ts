@@ -98,6 +98,8 @@ export interface Agent {
   model?: string;
   /** Model the provider reported it actually ran on, most recent turn. */
   activeModel?: string;
+  /** Why Chief picked this provider and model, in its words. */
+  modelWhy?: string;
   /** Bot messages this agent's work was started for (directly, or as follow-up work). */
   botMessageIds?: string[];
   /** A quick job: one direct request to the local model, no tools. */

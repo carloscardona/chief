@@ -199,6 +199,7 @@ export const tools: Record<string, Tool> = {
         description: 'What runs it: the Claude or OpenAI subscription, or a local model on this computer. Omit for the default.',
       },
       model: str('Optional model for this agent. Only the models listed under "models on" in your snapshot for that provider; omit for the provider’s default.'),
+      why_model: str('Why this provider and model suit the task, in a few words the user will read on the agent’s card, e.g. "Everyday research; Codex to spread usage" or "Hard trade-offs, so the strongest model".'),
       access: {
         type: 'array',
         items: { type: 'string', enum: ['email', 'calendar', 'send_email', 'edit_calendar'] },
@@ -211,8 +212,8 @@ export const tools: Record<string, Tool> = {
           'Give the agent n8n tools to build, change, test or fix the user’s n8n workflows (Claude agents only). It can create new workflows as unpublished drafts freely; changing the user’s workflows, test runs and publishing each wait for the user’s yes.',
       },
     },
-    required: ['name', 'prompt'],
-    run: ({ project_id, task_id, name, prompt, provider, model, access, n8n }) => {
+    required: ['name', 'prompt', 'why_model'],
+    run: ({ project_id, task_id, name, prompt, provider, model, why_model, access, n8n }) => {
       if (project_id) needProject(project_id);
       if (task_id && !state.tasks.some((t) => t.id === task_id)) throw new Error(`No task with id ${task_id}`);
       const p = availableProvider(provider);
@@ -241,7 +242,7 @@ export const tools: Record<string, Tool> = {
         if (st === 'off' || (st === 'unknown' && on.length))
           throw new Error(`Model "${model}" isn’t switched on for ${PROVIDER_LABEL[real]} in Settings › Models. On: ${on.join(', ') || 'none'}. Omit model for the default, or ask the user to switch it on.`);
       }
-      const a = createWorker({ projectId: project_id, taskId: task_id, name, prompt, provider: p, model, access: want, n8n: n8n === true });
+      const a = createWorker({ projectId: project_id, taskId: task_id, name, prompt, provider: p, model, modelWhy: why_model, access: want, n8n: n8n === true });
       return { agent_id: a.id, status: a.status, provider: a.provider, access: want.length ? want : undefined, n8n: n8n === true || undefined, note: 'Running in the background. You will get an update when it finishes.' };
     },
   },

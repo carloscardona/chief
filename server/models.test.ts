@@ -84,7 +84,7 @@ t('local auto: loaded model on → it', localModel() === 'qwen-b', localModel())
 state.settings.models = { ...emptyModelPrefs(), claude: { on: { opus: false }, added: [] } };
 const refused = async (args: any) => {
   try {
-    await callTool('spawn_agent', { name: 'Test', prompt: 'x', ...args });
+    await callTool('spawn_agent', { name: 'Test', prompt: 'x', why_model: 'test', ...args });
     return '';
   } catch (e: any) {
     return String(e.message);

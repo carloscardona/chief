@@ -99,6 +99,11 @@ export function AgentDrawer({ app, agentId, onClose }: { app: AppState; agentId:
               </span>
             ) : null}
           </div>
+          {agent.modelWhy && (
+            <p className="drawer-why">
+              <b>Why {modelLabel(agent)}:</b> {agent.modelWhy}
+            </p>
+          )}
           {agent.todos.length > 0 && (
             <ul className="todos">
               {agent.todos.map((t, i) => (
