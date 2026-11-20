@@ -618,6 +618,9 @@ function startTurn(agent: Agent, message: string, retried = false) {
 
   handle.done.then(({ code, stderr }) => {
     handles.delete(agent.id);
+    // Its turn is over, so nothing is waiting on an answer any more: clear its open approvals
+    // (e.g. a tool call that gave up waiting) instead of leaving them in Carlos's inbox.
+    if (agent.role === 'worker') cancelFor(agent.id);
     if (agent.role === 'worker' && !agent.quick) void afterSnapshot(agent);
     const wasStopped = stopping.delete(agent.id);
     const res = result as Extract<Norm, { kind: 'result' }> | null;

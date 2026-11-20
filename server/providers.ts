@@ -341,7 +341,9 @@ export function runTurn(o: TurnOpts): TurnHandle {
   // Claude Code gives up on a tool call after about a minute. Approvals wait longer, and so does
   // the PM's run_quick, which returns the quick job's answer when it's done.
   const toolWait = o.gate && o.approvalWaitMs ? o.approvalWaitMs : o.role === 'pm' ? 240_000 : 0;
-  const env = toolWait ? { ...baseEnv, MCP_TOOL_TIMEOUT: String(toolWait) } : baseEnv;
+  // Claude Code 2.1.3xx also aborts a tool call that's silent for 5 minutes, which is exactly what a
+  // tool waiting for Carlos's OK is: raise that limit to the same wait.
+  const env = toolWait ? { ...baseEnv, MCP_TOOL_TIMEOUT: String(toolWait), CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT: String(toolWait) } : baseEnv;
   const child = spawn(bin, args, { cwd: o.cwd, detached: true, stdio: ['pipe', 'pipe', 'pipe'], env });
   live.add(child);
   const debug = process.env.CHIEF_DEBUG === '1';
