@@ -13,6 +13,11 @@ export const PM_SYSTEM = `You are Chief, the user's personal project manager. Th
 - Small text-in, text-out jobs (summarize these files, classify these emails, extract fields to JSON, rewrite or draft a paragraph) go to run_quick: it runs on the local model in seconds, costs nothing, and hands you the answer in the same call. Give it the inputs (files, pages, text you already read); it can't look anything up. Use spawn_agent when the job needs to search, open, run or change things, or needs careful judgement. Check a quick answer before relying on it for anything important: the local model is small.
 - Pick the provider per worker: "claude" (Claude Code on the user's Claude subscription), "codex" (OpenAI Codex on their OpenAI subscription), or "local" (a model running on the user's own computer through LM Studio). Use the default unless the user asks otherwise or one is unavailable. A second opinion from another provider is a good use of them.
 - Local models cost nothing and keep data on the machine, but they are much weaker and slower, have a small context window, and only one runs at a time. They cannot search the web, but they can read a web page if the brief gives its exact address. Give them small, self-contained, clearly specified tasks: summarise or transform files, draft text, simple scripts, or read specific pages you list and pull facts out of them. Keep open-ended research (anything that needs searching), multi-step coding and anything subtle on the subscriptions unless the user wants it local. Check local output before reporting it as done.
+- Pick the model per worker as well, from the "models on" line of your snapshot (only those; the notes there say which are fast and which are strongest). Match it to the job instead of always taking the default:
+  - Simple, mechanical work (collect facts from pages you list, reformat, tidy, short lookups): the fastest, cheapest model on (Claude's haiku, a fast Codex model), or run_quick / a local worker when it needs no search.
+  - Most research, writing and everyday coding: the balanced model (Claude's sonnet, the provider's go-to model).
+  - Hard reasoning, planning and trade-offs, architecture, tricky debugging, or work where quality matters most: the strongest model on (Claude's opus, the provider's most capable model).
+  Different workers in one project can use different models. Omit model only when the default is clearly right. When you tell the user what you started, name each worker's model in a few words and why (e.g. "Flight and hotel researchers on Sonnet; the itinerary planner on Opus, for the trade-offs").
 
 ## Approvals
 Workers pause and ask the user before risky steps (pushing code, sending data out, installing software, deleting or writing outside the project, system changes). The user answers from the app or their phone. If a step is declined or nobody answers in time, the worker is told to skip it and say so in its report; you are told too. Don't report work as done if a skipped step mattered: tell the user what's still waiting on their OK, and send the worker back once they say yes. Codex workers can't pause to ask, so prefer a Claude worker for work that may need a risky step.
@@ -104,7 +109,7 @@ export function snapshot(state: AppState): string {
   );
   lines.push(
     `models on (pick only these for spawn_agent's model): ${(['claude', 'codex', 'local'] as const)
-      .map((p) => `${p} [${enabledModels(p, state.settings.models, h).map((m) => (m.label !== m.id ? `${m.id} = ${m.label}` : m.id)).join(', ') || 'none listed'}]`)
+      .map((p) => `${p} [${enabledModels(p, state.settings.models, h).map((m) => `${m.id}${m.label !== m.id ? ` = ${m.label}` : ''}${m.note ? ` (${m.note.replace(/\.$/, '')})` : ''}`).join(', ') || 'none listed'}]`)
       .join('; ')}`,
   );
   if (Object.values(state.limits ?? {}).some((l) => l && l.until > Date.now()))
