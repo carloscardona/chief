@@ -171,7 +171,7 @@ function Sidebar({
               <i className={`dot ${paused ? 'dot-off' : limited ? 'dot-warn' : ok ? 'dot-ok' : 'dot-off'}`} />
               <span className="grow">{k === 'local' ? 'Local models' : providerName[k]}</span>
               <span className={limited && !paused ? 'limit-tag' : 'muted'}>
-                {paused ? 'Paused' : limited ? 'Limit reached' : ok ? 'Ready' : h.detail === 'checking…' ? '…' : k === 'local' ? (h.installed ? 'No models' : 'Off') : h.installed ? 'Sign in' : 'Not installed'}
+                {paused ? 'Paused' : limited ? 'Limit reached' : ok ? 'Ready' : h.outdated ? 'Update' : h.detail === 'checking…' ? '…' : k === 'local' ? (h.installed ? 'No models' : 'Off') : h.installed ? 'Sign in' : 'Not installed'}
               </span>
             </button>
           );

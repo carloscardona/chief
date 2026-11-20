@@ -516,6 +516,25 @@ export function testModel(p: 'claude' | 'codex', id: string): Promise<{ ok: bool
   });
 }
 
+/** Options Chief passes to each CLI. An older CLI that doesn't know one fails every turn with
+ *  "unknown option", so the health check looks for them in its --help. */
+export const CLAUDE_FLAGS = ['--permission-prompts', '--setting-sources', '--strict-mcp-config', '--include-partial-messages', '--disable-slash-commands', '--tools'];
+export const CODEX_FLAGS = ['--json', '--skip-git-repo-check', '--sandbox', '--disable'];
+export const missingFlags = (help: string, flags: string[]) => flags.filter((f) => !new RegExp(`(^|[\\s,])${f.replace(/-/g, '\\-')}(?![\\w-])`).test(help));
+/** The CLI's --help, read once per version. */
+const helpCache = new Map<string, string>();
+async function helpFor(cmd: string, args: string[], version: string) {
+  const key = `${cmd} ${version}`;
+  if (!helpCache.has(key)) {
+    const r = await sh(cmd, args);
+    if (!r.ok && !r.out) return '';
+    helpCache.set(key, r.out);
+  }
+  return helpCache.get(key)!;
+}
+const tooOld = (name: string, version: string, missing: string[], fix: string) =>
+  `${name} ${version.replace(/\s*\(.*\)$/, '')} is too old for Chief (it doesn’t know ${missing.slice(0, 2).join(' and ')}). Update it: ${fix}`;
+
 export async function checkHealth(localBaseUrl: string, refreshModels = false): Promise<Record<RealProvider, ProviderHealth>> {
   const [cv, ca, xv, xa, local, codexCatalog] = await Promise.all([
     sh('claude', ['--version']),
@@ -533,26 +552,44 @@ export async function checkHealth(localBaseUrl: string, refreshModels = false): 
     claudeIn = ca.ok && /logged in/i.test(ca.out) && !/not logged in/i.test(ca.out);
   }
   const codexIn = xa.ok && !/not logged in/i.test(xa.out);
+  const claudeVersion = cv.ok ? cv.out.split('\n')[0] : '';
+  const codexVersion = xv.ok ? xv.out.split('\n')[0] : '';
+  // A CLI too old for the options Chief uses would fail every turn: count it as not ready.
+  const [claudeHelp, codexHelp] = await Promise.all([
+    claudeVersion ? helpFor('claude', ['--help'], claudeVersion) : '',
+    codexVersion ? helpFor('codex', ['exec', '--help'], codexVersion) : '',
+  ]);
+  const claudeMissing = claudeHelp ? missingFlags(claudeHelp, CLAUDE_FLAGS) : [];
+  const codexMissing = codexHelp ? missingFlags(codexHelp, CODEX_FLAGS) : [];
+  const claudeOld = claudeMissing.length ? tooOld('Claude Code', claudeVersion, claudeMissing, '`claude update`') : '';
+  const codexOld = codexMissing.length ? tooOld('Codex', codexVersion, codexMissing, '`codex update`') : '';
+  if (claudeOld) console.log(`[chief] ${claudeOld}`);
+  if (codexOld) console.log(`[chief] ${codexOld}`);
 
   return {
     claude: {
       installed: !cv.missing,
-      loggedIn: claudeIn,
-      version: cv.ok ? cv.out.split('\n')[0] : '',
-      detail: cv.missing ? 'Claude Code CLI not found' : claudeIn ? 'Signed in' : 'Not signed in — run `claude auth login`',
+      loggedIn: claudeIn && !claudeOld,
+      version: claudeVersion,
+      outdated: claudeOld || undefined,
+      detail: cv.missing ? 'Claude Code CLI not found' : claudeOld || (claudeIn ? 'Signed in' : 'Not signed in — run `claude auth login`'),
     },
     codex: {
       installed: !xv.missing,
-      loggedIn: codexIn,
-      version: xv.ok ? xv.out.split('\n')[0] : '',
-      detail: xv.missing ? 'Not installed — `npm i -g @openai/codex`' : codexIn ? 'Signed in' : 'Not signed in — run `codex login`',
+      loggedIn: codexIn && !codexOld,
+      version: codexVersion,
+      outdated: codexOld || undefined,
+      detail: xv.missing ? 'Not installed — `npm i -g @openai/codex`' : codexOld || (codexIn ? 'Signed in' : 'Not signed in — run `codex login`'),
       models: codexCatalog.map((m) => m.id),
       catalog: codexCatalog,
     },
     local: {
       ...local,
       installed: local.installed && !cv.missing,
-      detail: cv.missing ? 'Needs the Claude Code CLI, which runs local models too' : local.detail,
+      // Local models run through Claude Code too.
+      loggedIn: local.loggedIn && !claudeOld,
+      outdated: claudeOld || undefined,
+      detail: cv.missing ? 'Needs the Claude Code CLI, which runs local models too' : claudeOld ? `Local models run through Claude Code: ${claudeOld}` : local.detail,
     },
   };
 }

@@ -329,6 +329,8 @@ export interface ProviderHealth {
   models?: string[];
   /** Local provider only: models loaded right now. */
   loaded?: string[];
+  /** The CLI is too old for options Chief uses (and why): it counts as not ready. */
+  outdated?: string;
   /** Codex only: its model list, with names and descriptions. */
   catalog?: { id: string; label: string; note?: string }[];
 }

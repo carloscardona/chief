@@ -591,7 +591,11 @@ function LocalSearch({ app, value, onChange }: { app: AppState; value: Settings[
       </Field>
       <p className="hint">
         Local models can’t search on their own, so Chief searches for them and they read the pages with fetch_url. Searches go to {value === 'brave' ? 'Brave' : 'DuckDuckGo'}, not just this Mac.
-        {value === 'brave' && ' Brave needs a free API key from brave.com/search/api.'}
+        {value === 'brave'
+          ? ' Brave is the reliable choice; it needs a free API key from brave.com/search/api.'
+          : value === 'duckduckgo'
+            ? ' DuckDuckGo is best-effort: it isn’t made for programs and may refuse searches for a while after a burst (Chief then pauses searching for 15 minutes). For dependable search, use Brave with a free key.'
+            : ''}
       </p>
       {value === 'brave' && (
         <div className="local-search-key">

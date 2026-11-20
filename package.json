@@ -9,6 +9,7 @@
     "build": "vite build",
     "start": "NODE_ENV=production tsx server/index.ts",
     "typecheck": "tsc --noEmit",
+    "test": "scripts/test.sh",
     "demo": "CHIEF_MOCK=1 PORT=4487 CHIEF_HOME=.chief-demo tsx server/index.ts",
     "autostart": "scripts/autostart.sh install",
     "autostart:remove": "scripts/autostart.sh remove",

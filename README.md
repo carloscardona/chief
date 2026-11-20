@@ -152,8 +152,8 @@ Each reason is raised once. The Playbooks screen keeps a *Needs a look* or *Not 
 
 Claude Code's own web search runs on Anthropic's servers, so a local model can't use it. Chief searches for local agents instead and gives them a `search_web` tool next to `fetch_url`: they search, then read the best results.
 
-- **DuckDuckGo** (default): needs no key. If DuckDuckGo starts refusing searches, the agent is told, and you can switch to Brave.
-- **Brave:** more reliable. Paste a free key from brave.com/search/api into Settings › Models. It's kept in `~/.chief/search.json` (mode 600), and Settings only shows its last 4 characters.
+- **DuckDuckGo** (default): needs no key, but it's best-effort. Its results page isn't made for programs and can refuse searches for a while after a burst. When it does, Chief pauses searching for 15 minutes, tells the agent to finish with what it has, and tells Chief that local search is down.
+- **Brave** (recommended if local agents search often): reliable. Paste a free key from brave.com/search/api into Settings › Models. It's kept in `~/.chief/search.json` (mode 600), and Settings only shows its last 4 characters.
 - **Off:** local agents can only read pages they're given.
 
 Searches go to DuckDuckGo or Brave, so search queries leave this Mac. Chief allows 20 searches a minute and caches repeated queries for 10 minutes. **Test search** in Settings runs one search with the saved choice. Chief gives local agents simple lookups and short research. Open-ended research still goes to Claude or Codex.
@@ -328,6 +328,21 @@ Push keys and the devices list live in `~/.chief/push.json`.
   (also when Chief reports on finished agents), or *Off*.
 - Which subscription runs Chief and which runs workers by default; Chief can also pick per agent.
 
+## Backups
+
+Once a day, Chief copies what it can't rebuild into `~/.chief-backups/<date>/` (or `CHIEF_BACKUPS`), keeping the last 7 days:
+- its state (projects, tasks, agents, schedules, settings)
+- its config files, which hold tokens and keys (the folder is private: mode 700)
+- playbooks
+- agent transcripts
+- each project's `NOTEBOOK.md`
+
+Project folders themselves aren't copied. `README.txt` in each backup says how to restore it.
+
+## Tests
+
+`npm test` runs the typecheck and every suite in `server/*.test.ts`. Each suite uses its own temporary `CHIEF_HOME`, so nothing touches your real `~/.chief`.
+
 ## Layout
 
 | Path | What |
@@ -350,6 +365,7 @@ Push keys and the devices list live in `~/.chief/push.json`.
 | `shared/models.ts` | Each provider's model list and which models are switched on (with `server/models.test.ts`) |
 | `server/search.ts` | Web search for local agents (DuckDuckGo or Brave), with `search.test.ts` |
 | `server/notebook.ts` | Project notebooks (NOTEBOOK.md): decisions, facts, shipped, flags; with `notebook.test.ts` |
+| `server/backup.ts` | Daily backups to `~/.chief-backups` (last 7 days) |
 | `server/checkpoints.ts` | Folder snapshots for listing and undoing agents' changes |
 | `public/sw.js` | Service worker that shows phone notifications |
 | `src/` | The React UI |

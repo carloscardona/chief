@@ -7,6 +7,7 @@ import path from 'node:path';
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'chief-robust-test-'));
 process.env.CHIEF_HOME = home;
 process.env.CHIEF_MOCK = '1';
+process.env.CHIEF_BACKUPS = fs.mkdtempSync(path.join(os.tmpdir(), 'chief-backups-test-'));
 // A state file from "before the restart": one message of each kind waiting for Chief.
 fs.writeFileSync(
   path.join(home, 'state.json'),
@@ -97,6 +98,31 @@ const out2 = JSON.parse(await callTool('spawn_agent', { project_id: 'pr_a', task
 t('spawn: matching project and task works', state.agents.some((x) => x.id === out2.agent_id && x.projectId === 'pr_a'));
 const out3 = JSON.parse(await callTool('spawn_agent', { name: 'Errand', prompt: 'x', why_model: 'test' }));
 t('spawn: an errand with no project still works', state.agents.some((x) => x.id === out3.agent_id && !x.projectId));
+
+// ---- daily backups
+const { backupNow, BACKUPS } = await import('./backup.ts');
+fs.writeFileSync(path.join(home, 'n8n.json'), '{"secret":"x"}', { mode: 0o600 });
+fs.mkdirSync(path.join(home, 'playbooks'), { recursive: true });
+fs.writeFileSync(path.join(home, 'playbooks', 'trip.md'), '---\nname: Trip\n---\nsteps');
+fs.writeFileSync(path.join(state.projects[0].path, 'NOTEBOOK.md'), '# Notebook\n\n## Decisions\n');
+const made = backupNow()!;
+const has = (rel: string) => fs.existsSync(path.join(made, rel));
+t('backup: state, configs, playbooks and notebooks are copied', !!made && has('state.json') && has('n8n.json') && has('playbooks/trip.md') && has(`notebooks/${path.basename(state.projects[0].path)}.md`) && has('notebooks/WHERE.tsv') && has('README.txt'), made);
+t('backup: the folder and files are private', (fs.statSync(BACKUPS).mode & 0o777) === 0o700 && (fs.statSync(path.join(made, 'n8n.json')).mode & 0o777) === 0o600);
+t('backup: once a day', backupNow() === null);
+for (const d of ['2026-01-01', '2026-01-02', '2026-01-03', '2026-01-04', '2026-01-05', '2026-01-06', '2026-01-07', '2026-01-08']) fs.mkdirSync(path.join(BACKUPS, d));
+backupNow(true);
+const kept = fs.readdirSync(BACKUPS).filter((n) => /^\d{4}-\d{2}-\d{2}$/.test(n)).sort();
+t('backup: only the newest 7 days are kept', kept.length === 7 && !kept.includes('2026-01-01') && kept.includes(path.basename(made)), kept);
+t('backup: no half-made folder is left', !fs.readdirSync(BACKUPS).some((n) => n.endsWith('.partial')));
+
+// ---- a CLI too old for Chief's options
+const { missingFlags, CLAUDE_FLAGS } = await import('./providers.ts');
+const newHelp = '  --permission-prompts <mode>\n  --setting-sources <s>\n  --strict-mcp-config\n  --include-partial-messages\n  --disable-slash-commands\n  --tools <tools...>\n';
+t('version check: a current Claude Code has every option', missingFlags(newHelp, CLAUDE_FLAGS).length === 0);
+const oldHelp = newHelp.replace('--permission-prompts <mode>', '--permission-mode <mode>');
+t('version check: an old one is caught', missingFlags(oldHelp, CLAUDE_FLAGS).join() === '--permission-prompts', missingFlags(oldHelp, CLAUDE_FLAGS));
+t('version check: a longer option name doesn’t count', missingFlags('  --toolsets <x>', ['--tools']).length === 1);
 
 console.log(fails ? `\n${fails} failed` : '\nall passed');
 process.exit(fails ? 1 : 0);

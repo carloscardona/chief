@@ -19,6 +19,7 @@ import { fileDiff } from './checkpoints.ts';
 import { callTool, mcpHandler, toolsVersion, workerMcpHandler } from './tools.ts';
 import { checkHealth, childEnv, killAll, testModel } from './providers.ts';
 import { publishSearch, saveBraveKey, searchWeb } from './search.ts';
+import { startBackups } from './backup.ts';
 import { addNote, raiseFlag, refreshNotebooks, resolveFlag, reviseNote, setNotes, startNotebooks } from './notebook.ts';
 import { available, probeClaude, probeCodex } from './connectors.ts';
 import { fire, startScheduler, updateSchedule } from './schedules.ts';
@@ -42,6 +43,7 @@ startScheduler();
 startCheckins();
 startN8n();
 startNotebooks();
+startBackups();
 setChiefUrl(`http://${HOST}:${PORT}`);
 onApprovalAsked((a, agent) => {
   const project = state.projects.find((p) => p.id === agent.projectId);
