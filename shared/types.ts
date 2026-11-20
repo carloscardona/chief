@@ -242,6 +242,8 @@ export interface Settings {
   /** Settings › Models: which models Chief may use. `on` overrides a model's default (most are on;
    *  older ones start off); `added` are ids Carlos typed in himself. */
   models: Record<RealProvider, { on: Record<string, boolean>; added: string[] }>;
+  /** Where local agents' web searches go (Chief runs them; local models have no search of their own). */
+  localSearch: 'duckduckgo' | 'brave' | 'off';
 }
 
 /** One check-in: what Chief's review found, and whether it woke Chief to deal with it. */
@@ -387,6 +389,8 @@ export interface AppState {
   /** Providers whose usage limit is used up right now. */
   limits: Partial<Record<RealProvider, ProviderLimit>>;
   memory: string[];
+  /** Web search for local agents: whether a Brave key is saved (never the key itself). */
+  search: { braveKey: string | null };
   health: Record<RealProvider, ProviderHealth>;
   remote: RemoteInfo;
   /** Devices on the user's tailnet that tried to open Chief but aren't allowed (yet). */

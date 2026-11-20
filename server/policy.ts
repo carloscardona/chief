@@ -149,7 +149,7 @@ export function check(tool: string, input: any, cwd: string, careful = false): V
   const summary = describeAction(tool, input);
   const no = { ask: false, reason: '', summary };
   if (['Read', 'Glob', 'Grep', 'LS', 'WebSearch', 'WebFetch', 'TodoWrite', 'TaskCreate', 'TaskUpdate', 'Task', 'Agent'].includes(tool)) return no;
-  if (tool === 'mcp__web__fetch_url') return no;
+  if (tool === 'mcp__web__fetch_url' || tool === 'mcp__web__search_web') return no;
   const c = connectorAction(tool, input);
   if (c) return { ask: true, reason: c.reason, summary: c.summary };
   // Reading email and calendar was granted for the task.

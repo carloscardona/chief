@@ -2936,3 +2936,20 @@ p {
   color: var(--text);
   font-weight: 600;
 }
+
+/* Settings › Models: web search for local agents */
+.local-search {
+  margin-top: 14px;
+}
+.local-search-key,
+.local-search-test {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+.local-search-key input {
+  flex: 1;
+  min-width: 180px;
+}

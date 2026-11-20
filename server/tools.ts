@@ -11,6 +11,7 @@ import { agentBrief, awaitAgent, createWorker, inBotTurn, messageAgent, pm, stop
 import { gatherInputs } from './quick.ts';
 import { getPlaybook, listPlaybooks, savePlaybook } from './playbooks.ts';
 import { fetchUrl } from './web.ts';
+import { searchText } from './search.ts';
 import { askUser } from './approvals.ts';
 import { buildEnabled, findWorkflow, runWorkflow, workflowDetails, workflowsForPM, type RunArgs, type RunResult } from './n8n.ts';
 import { grantable } from './connectors.ts';
@@ -515,7 +516,7 @@ async function runN8n(a: RunArgs & { why?: string }) {
 export const workerTools: Record<string, Tool> = {
   fetch_url: {
     description:
-      'Read a web page as plain text. You cannot search the web: you need the page’s address. Long pages come back a slice at a time; call again with `start` to read further. Set include_links to get the page’s links, to find the next page to read.',
+      'Read a web page as plain text, given its address (find addresses with search_web, when it is available). Long pages come back a slice at a time; call again with `start` to read further. Set include_links to get the page’s links, to find the next page to read.',
     schema: {
       url: str('Full address, starting with https://'),
       start: { type: 'number', description: 'Character offset to start from (default 0)' },
@@ -524,6 +525,16 @@ export const workerTools: Record<string, Tool> = {
     },
     required: ['url'],
     run: ({ url, start, max_chars, include_links }) => fetchUrl(String(url), Number(start) || 0, Number(max_chars) || 10_000, !!include_links),
+  },
+  search_web: {
+    description:
+      'Search the web. Returns titles, links and short snippets; then read the best results with fetch_url. Snippets can be out of date, so check facts on the page itself. Use short, specific queries.',
+    schema: {
+      query: str('What to search for, e.g. "Sphere Las Vegas address"'),
+      count: { type: 'number', description: 'How many results, 1–10 (default 8)' },
+    },
+    required: ['query'],
+    run: ({ query, count }) => searchText(String(query), Number(count) || 8),
   },
 };
 

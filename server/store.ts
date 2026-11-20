@@ -60,6 +60,7 @@ const defaultSettings: Settings = {
   paused: {},
   checkins: { mode: 'morning', morning: '08:00', evening: '18:00', allClear: false },
   models: emptyModelPrefs(),
+  localSearch: 'duckduckgo',
 };
 
 const blankHealth = { installed: false, loggedIn: false, version: '', detail: 'checking…' };
@@ -95,6 +96,7 @@ function load(): AppState {
     checkins: saved.checkins ?? [],
     memory: saved.memory ?? [],
     health: { claude: { ...blankHealth }, codex: { ...blankHealth }, local: { ...blankHealth } },
+    search: { braveKey: null },
     remote: { installed: false, running: false, host: '', https: false, serving: false, url: '', detail: 'checking…' },
     pushDevices: [],
     connectorsReady: [],
@@ -125,7 +127,7 @@ bus.setMaxListeners(200);
 let saveTimer: NodeJS.Timeout | null = null;
 function writeState() {
   saveTimer = null;
-  const { health: _h, mock: _m, remote: _r, pushDevices: _p, connectorsReady: _c, deviceRequests: _d, thisDevice: _t, bot: _b, botWebhook: _w, n8n: _n8, playbooks: _pb, nextCheckin: _nc, ...persisted } = state;
+  const { health: _h, mock: _m, remote: _r, pushDevices: _p, connectorsReady: _c, deviceRequests: _d, thisDevice: _t, bot: _b, botWebhook: _w, n8n: _n8, playbooks: _pb, nextCheckin: _nc, search: _se, ...persisted } = state;
   const tmp = STATE_FILE + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify(persisted, null, 2));
   fs.renameSync(tmp, STATE_FILE);

@@ -36,9 +36,8 @@ has to be running with the model loaded already.
 
 Local agents run through the same Claude Code CLI, pointed at LM Studio's Anthropic-compatible API,
 so they get the same file and shell tools and live monitoring. They never use your Claude login
-and run one at a time. They can't search the web, but they can read pages at addresses they're
-given, through a `fetch_url` tool Chief serves to them (it refuses localhost and private network
-addresses). Chief itself can run locally too, but a small model makes a poor
+and run one at a time. Chief serves them two web tools of its own: `search_web` (see below) and
+`fetch_url`, which reads a page and refuses localhost and private network addresses. Chief itself can run locally too, but a small model makes a poor
 manager.
 
 ## How it works
@@ -128,6 +127,16 @@ A playbook is how a kind of job was done well, saved so Chief does it the same w
 - Type `/` in the chat to pick one: `/quick-product-comparison air fryers under $100` tells Chief to follow it. The same menu has `/playbooks`, `/save` (save the last job as a playbook) and `/new` (new conversation).
 - **Playbooks** in the sidebar shows them: read, edit the file, or delete. Edits made in any other editor show up too.
 - Bots can't create or change playbooks.
+
+### Web search for local agents
+
+Claude Code's own web search runs on Anthropic's servers, so a local model can't use it. Chief searches for local agents instead and gives them a `search_web` tool next to `fetch_url`: they search, then read the best results.
+
+- **DuckDuckGo** (default): needs no key. If DuckDuckGo starts refusing searches, the agent is told, and you can switch to Brave.
+- **Brave:** more reliable. Paste a free key from brave.com/search/api into Settings › Models. It's kept in `~/.chief/search.json` (mode 600), and Settings only shows its last 4 characters.
+- **Off:** local agents can only read pages they're given.
+
+Searches go to DuckDuckGo or Brave, so search queries leave this Mac. Chief allows 20 searches a minute and caches repeated queries for 10 minutes. **Test search** in Settings runs one search with the saved choice. Chief gives local agents simple lookups and short research. Open-ended research still goes to Claude or Codex.
 
 ## Quick jobs on the local model
 
@@ -319,6 +328,7 @@ Push keys and the devices list live in `~/.chief/push.json`.
 | `server/n8n.ts` | n8n: running workflows over its MCP server, and Chief's events to a Webhook node |
 | `server/n8nproxy.ts` | The n8n tools agents get for building and fixing workflows, with the OK rules |
 | `shared/models.ts` | Each provider's model list and which models are switched on (with `server/models.test.ts`) |
+| `server/search.ts` | Web search for local agents (DuckDuckGo or Brave), with `search.test.ts` |
 | `server/checkpoints.ts` | Folder snapshots for listing and undoing agents' changes |
 | `public/sw.js` | Service worker that shows phone notifications |
 | `src/` | The React UI |

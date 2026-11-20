@@ -101,7 +101,7 @@ function claudeArgs(o: TurnOpts): string[] {
     args.push('--tools', LOCAL_WORKER_TOOLS);
     const own = { ...(o.webMcpUrl ? { web: { type: 'http', url: o.webMcpUrl } } : {}), ...gateServer };
     args.push('--strict-mcp-config', '--mcp-config', JSON.stringify({ mcpServers: own }));
-    if (o.webMcpUrl) args.push('--allowedTools', 'mcp__web__fetch_url');
+    if (o.webMcpUrl) args.push('--allowedTools', 'mcp__web__fetch_url,mcp__web__search_web');
   }
   if (o.role === 'pm') {
     // The PM only delegates: it gets Chief's tools, read-only built-ins and whatever connectors

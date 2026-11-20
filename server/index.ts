@@ -18,6 +18,7 @@ import { connectTools, deleteAgent, messageAgent, pm, redoAgent, resetPM, retryL
 import { fileDiff } from './checkpoints.ts';
 import { callTool, mcpHandler, toolsVersion, workerMcpHandler } from './tools.ts';
 import { checkHealth, childEnv, killAll, testModel } from './providers.ts';
+import { publishSearch, saveBraveKey, searchWeb } from './search.ts';
 import { available, probeClaude, probeCodex } from './connectors.ts';
 import { fire, startScheduler, updateSchedule } from './schedules.ts';
 import { fromOwner, isOwner, refreshTailnet, selfId, setServing, tailnet, whois, type Who } from './tailnet.ts';
@@ -72,6 +73,7 @@ async function refreshHealth(refreshModels = false) {
 }
 refreshHealth();
 setInterval(refreshHealth, 120_000).unref();
+publishSearch();
 
 // What the user's Claude account and Codex would load into an agent, so Chief can switch it off.
 async function refreshConnectors() {
@@ -353,6 +355,7 @@ app.post('/api/settings', wrap((req) => {
   }
   for (const k of ['pmModel', 'claudeWorkerModel', 'codexWorkerModel', 'localModel'] as const) if (typeof b[k] === 'string') s[k] = b[k].trim();
   if (b.models && typeof b.models === 'object') s.models = cleanModelPrefs(b.models, s.models);
+  if (['duckduckgo', 'brave', 'off'].includes(b.localSearch)) s.localSearch = b.localSearch;
   resetOffDefaults(s, state.health);
   if (typeof b.localBaseUrl === 'string') {
     const url = b.localBaseUrl.trim().replace(/\/+$/, '') || 'http://localhost:1234';
@@ -495,6 +498,18 @@ app.post('/api/health', async (_req, res) => {
   await Promise.all([refreshHealth(true), refreshConnectors()]);
   res.json(state.health);
 });
+// Settings › Models › web search for local agents: the Brave key (kept in ~/.chief/search.json).
+app.post('/api/search/key', wrap((req) => {
+  saveBraveKey(req.body?.off ? '' : String(req.body?.key ?? ''));
+  changed();
+  return state.search;
+}));
+// One search with the saved choice, to check it works.
+app.post('/api/search/test', wrap(async (req) => {
+  const q = String(req.body?.query ?? '').trim() || 'Sphere Las Vegas address';
+  const results = await searchWeb(q, 3);
+  return { query: q, results };
+}));
 // Settings › Models: load the Codex and LM Studio model lists again.
 app.post('/api/models/refresh', wrap(async () => {
   await refreshHealth(true);

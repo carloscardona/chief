@@ -58,6 +58,7 @@ const LABEL: Partial<Record<keyof Settings, string>> = {
   codexWorkerModel: 'Codex agent model',
   localModel: 'Local model',
   localBaseUrl: 'LM Studio server',
+  localSearch: 'Web search for local agents',
   maxConcurrentAgents: 'Agents working at once',
   fallback: 'When a subscription runs out',
   autonomy: 'How much agents may do',
@@ -69,14 +70,14 @@ const LABEL: Partial<Record<keyof Settings, string>> = {
 };
 const SECTION_OF: Partial<Record<keyof Settings, Section>> = {
   pmProvider: 'models', defaultWorkerProvider: 'models', pmModel: 'models', claudeWorkerModel: 'models', codexWorkerModel: 'models',
-  localModel: 'models', localBaseUrl: 'models', maxConcurrentAgents: 'models', fallback: 'models',
+  localModel: 'models', localBaseUrl: 'models', localSearch: 'models', maxConcurrentAgents: 'models', fallback: 'models',
   autonomy: 'safety', approvals: 'safety', approvalTimeoutMin: 'safety',
   connectors: 'email', notifications: 'phone', phoneNotifications: 'phone', checkins: 'phone',
 };
 function show(k: keyof Settings, v: unknown): string {
   if (v === '' || v == null) return k === 'localModel' ? 'Auto' : 'CLI default';
   const named: Record<string, string> = {
-    claude: 'Claude', codex: 'Codex', local: 'Local', cloud: 'Switch to the other one', any: 'Also use the local model', off: 'Off',
+    claude: 'Claude', codex: 'Codex', local: 'Local', duckduckgo: 'DuckDuckGo', brave: 'Brave', cloud: 'Switch to the other one', any: 'Also use the local model', off: 'Off',
     edits: 'Careful', auto: 'Balanced', full: 'Unrestricted', risky: 'Ask me', all: 'Everything', scheduled: 'Scheduled',
   };
   if (k === 'fallback' && v === 'off') return 'Wait for the reset';
@@ -327,9 +328,11 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
             </div>
           )}
 
+          {!app.mock && <LocalSearch app={app} value={s.localSearch} onChange={(v) => save({ localSearch: v })} />}
+
           {!app.mock && (
             <p className="hint local-hint">
-              When a local agent starts, Chief starts LM Studio’s server if it’s off and loads the model with a 32k context window if it isn’t already (Chief’s instructions and tools alone take about 4k). Only one local agent runs at a time; others wait in the queue. Local agents can read web pages they’re given but can’t search.
+              When a local agent starts, Chief starts LM Studio’s server if it’s off and loads the model with a 32k context window if it isn’t already (Chief’s instructions and tools alone take about 4k). Only one local agent runs at a time; others wait in the queue. Local agents read web pages with Chief’s own tools, and search through the choice above.
             </p>
           )}
 
@@ -559,6 +562,60 @@ function Detail({ text, ok }: { text: string; ok: boolean }) {
     <span className={`provider-detail ${ok ? 'ok' : ''}`}>
       {parts.map((p, i) => (i % 2 ? <code key={i}>{p}</code> : p))}
     </span>
+  );
+}
+
+/** Web search for local agents: DuckDuckGo, Brave (with a key saved right away) or off. */
+function LocalSearch({ app, value, onChange }: { app: AppState; value: Settings['localSearch']; onChange: (v: Settings['localSearch']) => void }) {
+  const [key, setKey] = useState('');
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const run = async (path: string, body: object, done: (r: any) => string) => {
+    setBusy(true);
+    setNote('');
+    try {
+      setNote(done(await api('POST', path, body)));
+    } catch (e: any) {
+      setNote(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const saved = app.settings.localSearch ?? 'duckduckgo';
+  // A test result is about the choice it ran with.
+  useEffect(() => setNote(''), [value]);
+  return (
+    <div className="local-search">
+      <Field label="Web search for local agents">
+        <Seg value={value ?? 'duckduckgo'} onChange={(v) => onChange(v as Settings['localSearch'])} options={[['duckduckgo', 'DuckDuckGo'], ['brave', 'Brave'], ['off', 'Off']]} />
+      </Field>
+      <p className="hint">
+        Local models can’t search on their own, so Chief searches for them and they read the pages with fetch_url. Searches go to {value === 'brave' ? 'Brave' : 'DuckDuckGo'}, not just this Mac.
+        {value === 'brave' && ' Brave needs a free API key from brave.com/search/api.'}
+      </p>
+      {value === 'brave' && (
+        <div className="local-search-key">
+          <input type="password" placeholder={app.search?.braveKey ? `Brave API key (${app.search.braveKey}; leave empty to keep)` : 'Brave Search API key'} value={key} onChange={(e) => setKey(e.target.value)} />
+          <button className="btn small" disabled={busy || !key.trim()} onClick={() => run('/search/key', { key }, () => 'Key saved.').then(() => setKey(''))}>
+            Save key
+          </button>
+          {app.search?.braveKey && (
+            <button className="btn ghost small" disabled={busy} onClick={() => run('/search/key', { off: true }, () => 'Key removed.')}>
+              Remove key
+            </button>
+          )}
+        </div>
+      )}
+      {value !== 'off' && (
+        <div className="local-search-test">
+          <button className="btn ghost small" disabled={busy || value !== saved} title={value !== saved ? 'Save first, then test' : 'Run one search'} onClick={() => run('/search/test', {}, (r) => (r.results.length ? `Works: ${r.results.map((x: any) => x.title).join(' · ')}` : 'No results.'))}>
+            Test search
+          </button>
+          {value !== saved && <span className="muted">Save first, then test.</span>}
+        </div>
+      )}
+      {note && <p className="hint">{note}</p>}
+    </div>
   );
 }
 
