@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { BotMessage } from '../shared/types.ts';
 import { HOME, changed, state } from './store.ts';
+import { forget, hide, isPlain, reveal } from './secrets.ts';
 
 const FILE = path.join(HOME, 'bot-webhook.json');
 const TIMEOUT_MS = 10_000;
@@ -25,7 +26,18 @@ function read(): Config | null {
     return null;
   }
 }
+/** The key is in the Keychain; the file holds only its name. */
+function write() {
+  if (!config) return;
+  fs.writeFileSync(FILE, JSON.stringify({ ...config, key: hide('webhook.key', config.key) ?? '' }), { mode: 0o600 });
+  fs.chmodSync(FILE, 0o600);
+}
 let config = read();
+if (config) {
+  const plain = isPlain(config.key);
+  config.key = reveal('webhook.key', config.key) ?? '';
+  if (plain) write();
+}
 const publish = () => {
   state.botWebhook = config ? { configured: true, host: new URL(config.url).host, keyHeader: config.keyHeader || undefined, hasKey: !!config.key } : { configured: false };
 };
@@ -55,14 +67,15 @@ export function saveWebhook(b: { url?: unknown; key?: unknown; keyHeader?: unkno
   const key = typeof b.key === 'string' && b.key.trim() ? b.key.trim() : config?.key ?? '';
   if (/[\r\n]/.test(key)) throw new Error('The key can’t contain line breaks.');
   config = { url, key, keyHeader: keyHeader || (key ? 'Authorization' : '') };
-  fs.writeFileSync(FILE, JSON.stringify(config), { mode: 0o600 });
-  fs.chmodSync(FILE, 0o600);
+  if (!key) forget('webhook.key');
+  write();
   publish();
   changed();
 }
 
 export function removeWebhook() {
   config = null;
+  forget('webhook.key');
   fs.rmSync(FILE, { force: true });
   publish();
   changed();

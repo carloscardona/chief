@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { HOME, state } from './store.ts';
 import { rateLimiter } from './webhook.ts';
+import { forget, hide, isMissing, isPlain, reveal } from './secrets.ts';
 
 export interface SearchResult {
   title: string;
@@ -20,18 +21,27 @@ const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15
 // ---- the Brave key, kept out of state.json and never sent to the UI
 function readKey(): string {
   try {
-    return String(JSON.parse(fs.readFileSync(FILE, 'utf8')).braveKey ?? '');
+    const raw = String(JSON.parse(fs.readFileSync(FILE, 'utf8')).braveKey ?? '');
+    const key = reveal('brave.key', raw) ?? '';
+    if (isPlain(raw)) writeKey(key);
+    return isMissing(key) ? '' : key;
   } catch {
     return '';
   }
 }
+/** The key is in the Keychain; the file holds only its name. */
+function writeKey(k: string) {
+  fs.writeFileSync(FILE, JSON.stringify({ braveKey: hide('brave.key', k) }), { mode: 0o600 });
+  fs.chmodSync(FILE, 0o600);
+}
 export function saveBraveKey(key: string) {
   const k = key.trim();
   if (k && (k.length < 10 || k.length > 200 || /\s/.test(k))) throw new Error('That doesn’t look like a Brave Search API key.');
-  if (k) {
-    fs.writeFileSync(FILE, JSON.stringify({ braveKey: k }), { mode: 0o600 });
-    fs.chmodSync(FILE, 0o600);
-  } else fs.rmSync(FILE, { force: true });
+  if (k) writeKey(k);
+  else {
+    forget('brave.key');
+    fs.rmSync(FILE, { force: true });
+  }
   publishSearch();
 }
 export function publishSearch() {

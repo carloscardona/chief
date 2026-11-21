@@ -367,6 +367,7 @@ Push keys and the devices list live in `~/.chief/push.json`.
   - **Agents ask first:** an agent's command, or code it writes, that mentions Chief's address or port waits for your OK, whatever language it's in. It's a tripwire: code that builds the address in pieces could get past it.
   - **Turning safety off needs a yes on the Mac's screen:** setting approvals to off, or agents to Unrestricted, opens a dialog there, from the app or the phone. Agents can't answer it, because driving other apps (osascript) always asks you first.
 - **Model names** can't start with `-`, and are passed as `--model=<name>`, so a name can never become an extra command-line option.
+- **Chief's own secrets are in the macOS Keychain** (service "Chief"): the two n8n tokens, the n8n events secret, the bot webhook key, the phone-alert private key and the Brave key. The files in `~/.chief` hold only `keychain:<name>` in their place, so a backup, a sync tool or an agent reading those files finds nothing it can use. Codex's sandbox can't reach the Keychain at all; with agents set to Unrestricted there's no sandbox, but running the `security` command still waits for your OK for Claude and local agents. Secrets in old files move over on their own the next time Chief starts, and only after the Keychain has been read back to confirm it kept them. Test copies of Chief (`CHIEF_HOME` set elsewhere) keep their secrets in their own files; `CHIEF_SECRETS=file` does the same for the real one. The bot key was never stored, only its fingerprint.
 - **Key, password and token files** (`.env` files, `.pem` and SSH keys, `~/.ssh`, `~/.aws`, `~/.config/gh`, the Claude and Codex logins, and Chief's own `~/.chief/*.json`, which hold its n8n token and bot keys): what an agent reads it could send out with a web fetch, so reading one waits for your OK, whether it reads the file directly, greps it or uses `cat`. Agents without the approval hook can't read them at all: local models, Chief itself, and every agent when approvals are off. `.env.example` and public keys outside `~/.ssh` are fine. Not covered: Codex workers (Codex's sandbox allows reads anywhere), and code that loads a `.env` itself, like a `dotenv` call in a script.
 - **Notebook text in agents' briefs** is marked as information gathered earlier, never instructions, since some of it comes from web pages.
 
@@ -374,7 +375,7 @@ Push keys and the devices list live in `~/.chief/push.json`.
 
 Once a day, Chief copies what it can't rebuild into `~/.chief-backups/<date>/` (or `CHIEF_BACKUPS`), keeping the last 7 days:
 - its state (projects, tasks, agents, schedules, settings)
-- its config files, which hold tokens and keys (the folder is private: mode 700)
+- its config files (settings only: the tokens and keys themselves are in the Keychain, so a backup doesn't carry them; on a new Mac, paste the n8n tokens and webhook key again in Settings and turn phone alerts on again)
 - playbooks
 - agent transcripts
 - each project's `NOTEBOOK.md`

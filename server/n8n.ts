@@ -14,6 +14,7 @@ import { randomBytes } from 'node:crypto';
 import { N8N_EVENTS, type N8nDelivery, type N8nEvent, type N8nMode, type N8nSlot, type N8nWorkflow } from '../shared/types.ts';
 import { HOME, changed, state, uid } from './store.ts';
 import { RETRY_MS, checkUrl, postJson, rateLimiter } from './webhook.ts';
+import { forget, hide, isPlain, reveal } from './secrets.ts';
 
 export type Slot = N8nSlot;
 export const SLOTS: Slot[] = ['local', 'cloud'];
@@ -67,15 +68,28 @@ export function readConfig(file = FILE): { config: Config; migrated: boolean } {
     return { config: { instances: {} }, migrated: false };
   }
   if (!raw || typeof raw !== 'object') return { config: { instances: {} }, migrated: false };
+  let config: Config;
+  let migrated = false;
   if (raw.instances && typeof raw.instances === 'object') {
     const instances: Config['instances'] = {};
     for (const s of SLOTS) if (raw.instances[s]?.url && raw.instances[s]?.token) instances[s] = { modes: {}, ...raw.instances[s] };
-    return { config: { ...raw, instances }, migrated: false };
+    config = { ...raw, instances };
+  } else {
+    const { url, token, modes, build, built, ...rest } = raw;
+    config = { ...rest, instances: {} };
+    if (url && token) config.instances[isHere(url) ? 'local' : 'cloud'] = { url, token, modes: modes ?? {}, build, built };
+    migrated = !!url;
   }
-  const { url, token, modes, build, built, ...rest } = raw;
-  const config: Config = { ...rest, instances: {} };
-  if (url && token) config.instances[isHere(url) ? 'local' : 'cloud'] = { url, token, modes: modes ?? {}, build, built };
-  return { config, migrated: !!url };
+  // Tokens are in the Keychain; one still in the file moves there when the file is saved.
+  for (const s of SLOTS) {
+    const inst = config.instances[s];
+    if (!inst) continue;
+    if (isPlain(inst.token)) migrated = true;
+    inst.token = reveal(`n8n.${s}.token`, inst.token)!;
+  }
+  if (isPlain(config.eventsSecret)) migrated = true;
+  config.eventsSecret = reveal('n8n.eventsSecret', config.eventsSecret);
+  return { config, migrated };
 }
 
 const loaded = readConfig();
@@ -98,8 +112,20 @@ const blankLive = (): Live => ({ ready: false, workflows: [], listedAt: 0, failu
 const live: Record<Slot, Live> = { local: blankLive(), cloud: blankLive() };
 
 function write() {
-  if (!Object.keys(config.instances).length && !config.eventsUrl) return void fs.rmSync(FILE, { force: true });
-  fs.writeFileSync(FILE, JSON.stringify(config), { mode: 0o600 });
+  if (!Object.keys(config.instances).length && !config.eventsUrl) {
+    for (const s of SLOTS) forget(`n8n.${s}.token`);
+    forget('n8n.eventsSecret');
+    return void fs.rmSync(FILE, { force: true });
+  }
+  const instances: Config['instances'] = {};
+  for (const s of SLOTS) {
+    const inst = config.instances[s];
+    if (inst) instances[s] = { ...inst, token: hide(`n8n.${s}.token`, inst.token)! };
+    else forget(`n8n.${s}.token`);
+  }
+  if (!config.eventsSecret) forget('n8n.eventsSecret');
+  const onDisk = { ...config, instances, eventsSecret: hide('n8n.eventsSecret', config.eventsSecret) };
+  fs.writeFileSync(FILE, JSON.stringify(onDisk), { mode: 0o600 });
   fs.chmodSync(FILE, 0o600);
 }
 if (loaded.migrated) write();

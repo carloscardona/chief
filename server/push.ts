@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import webpush from 'web-push';
 import { HOME, bus, changed, state, uid } from './store.ts';
+import { hide, reveal } from './secrets.ts';
 import { wanted, type Notice } from './notify.ts';
 import { tailnet } from './tailnet.ts';
 
@@ -20,7 +21,8 @@ let data: { publicKey: string; privateKey: string; devices: Device[] };
 
 function save() {
   const tmp = FILE + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(data, null, 2), { mode: 0o600 });
+  // The private key (what lets anyone send to your devices) is in the Keychain.
+  fs.writeFileSync(tmp, JSON.stringify({ ...data, privateKey: hide('push.privateKey', data.privateKey) }, null, 2), { mode: 0o600 });
   fs.renameSync(tmp, FILE);
   state.pushDevices = data.devices.map(({ id, name, createdAt }) => ({ id, name, createdAt }));
   changed();
@@ -29,6 +31,7 @@ function save() {
 function load() {
   try {
     data = JSON.parse(fs.readFileSync(FILE, 'utf8'));
+    data.privateKey = reveal('push.privateKey', data.privateKey)!;
   } catch {
     const keys = webpush.generateVAPIDKeys();
     data = { publicKey: keys.publicKey, privateKey: keys.privateKey, devices: [] };
