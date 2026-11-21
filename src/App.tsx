@@ -9,6 +9,24 @@ import { AgentDrawer } from './AgentDrawer';
 import { SettingsModal } from './Settings';
 import { PlaybooksModal } from './Playbooks';
 
+/** When each project's conversation was last looked at, on this device. */
+const SEEN = 'chief.threadSeen';
+function seenMap(): Record<string, number> {
+  try {
+    return JSON.parse(localStorage.getItem(SEEN) || '{}');
+  } catch {
+    return {};
+  }
+}
+const seenAt = (id: string) => seenMap()[id] ?? 0;
+function markSeen(id: string) {
+  try {
+    localStorage.setItem(SEEN, JSON.stringify({ ...seenMap(), [id]: Date.now() }));
+  } catch {
+    /* private window */
+  }
+}
+
 export function App() {
   const app = useStore((s) => s.app);
   const connected = useStore((s) => s.connected);
@@ -42,6 +60,11 @@ export function App() {
     navigator.serviceWorker?.addEventListener('message', onMsg);
     return () => navigator.serviceWorker?.removeEventListener('message', onMsg);
   }, []);
+  // A project's conversation is on screen: it's been seen (again whenever something new arrives).
+  const shownAt = projectId ? app?.pmThreads?.[projectId]?.lastAt : undefined;
+  useEffect(() => {
+    if (projectId && projectId !== ERRANDS) markSeen(projectId);
+  }, [projectId, shownAt]);
   useEffect(() => {
     if (app && projectId && projectId !== ERRANDS && !app.projects.some((p) => p.id === projectId)) setProjectId(null);
     if (app && agentId && !app.agents.some((a) => a.id === agentId)) setAgentId(null);
@@ -59,8 +82,8 @@ export function App() {
   return (
     <div className={`shell tab-${tab}`}>
       <Sidebar app={app} projectId={projectId} onProject={pickProject} onSettings={() => setSettings(true)} onPlaybooks={() => setPlaybooks(true)} />
-      <Chat app={app} onOpenAgent={setAgentId} onSettings={() => setSettings(true)} onPlaybooks={() => setPlaybooks(true)} />
-      <Mission app={app} projectId={projectId} onProject={setProjectId} onOpenAgent={setAgentId} activeAgent={agentId} />
+      <Chat app={app} projectId={projectId} onProject={setProjectId} onOpenAgent={setAgentId} onSettings={() => setSettings(true)} onPlaybooks={() => setPlaybooks(true)} />
+      <Mission app={app} projectId={projectId} onProject={setProjectId} onOpenAgent={setAgentId} activeAgent={agentId} onChat={() => setTab('chat')} />
       {agentId && <AgentDrawer app={app} agentId={agentId} onClose={() => setAgentId(null)} />}
       {settings && <SettingsModal app={app} onClose={() => setSettings(false)} />}
       {playbooks && <PlaybooksModal app={app} onClose={() => setPlaybooks(false)} />}
@@ -137,11 +160,13 @@ function Sidebar({
           const tasks = app.tasks.filter((t) => t.projectId === p.id);
           const done = tasks.filter((t) => t.status === 'done').length;
           const live = workers.filter((a) => a.projectId === p.id && a.status === 'running').length;
+          const unread = projectId !== p.id && (app.pmThreads?.[p.id]?.lastAt ?? 0) > seenAt(p.id);
           return (
             <div key={p.id} className={`nav-item project ${projectId === p.id ? 'on' : ''}`}>
               <button className="project-main" onClick={() => onProject(p.id)}>
                 <i className={`dot dot-${live ? 'running' : p.status}`} />
                 <span className="grow name">{p.name}</span>
+                {unread && <i className="unread" title="New in this project’s conversation" />}
                 {live > 0 ? <span className="live-count">{live}</span> : tasks.length > 0 && <span className="count">{done}/{tasks.length}</span>}
               </button>
               <button

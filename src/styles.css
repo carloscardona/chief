@@ -3480,3 +3480,82 @@ p {
   opacity: 0.5;
   cursor: default;
 }
+
+/* Project conversations */
+.chat-title {
+  min-width: 0;
+}
+.chat-head h1 {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chat-project {
+  color: var(--text-2);
+  font-weight: 500;
+}
+.chat-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  color: var(--text-3);
+  margin-bottom: 2px;
+}
+.chat-back:hover {
+  color: var(--accent);
+}
+.chat-head .btn {
+  flex-shrink: 0;
+}
+.chat-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-3);
+}
+.chat-divider::before,
+.chat-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--line-strong);
+}
+.msg-user.imported,
+.msg-pm.imported {
+  opacity: 0.72;
+}
+.notice-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font: inherit;
+  color: var(--accent);
+  letter-spacing: inherit;
+}
+.notice-link:hover {
+  text-decoration: underline;
+}
+.unread {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex-shrink: 0;
+}
+.talk-chief {
+  display: none;
+  margin-top: 8px;
+  align-self: flex-start;
+}
+@media (max-width: 760px) {
+  .talk-chief {
+    display: inline-flex;
+  }
+  .chat-head .btn {
+    padding-inline: 10px;
+  }
+}

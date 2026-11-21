@@ -41,6 +41,7 @@ await until(() => state.projects.length === 1 && idle());
 const denver = state.projects[0];
 const dv = readEvents(chatId(denver.id));
 t('the project has its own conversation with the message that led to it', dv.some((e) => e.kind === 'user' && e.imported && /Denver/.test(e.text ?? '')), dv.map((e) => e.kind));
+t('… and Chief’s reply from that turn', dv.some((e) => e.kind === 'text' && e.imported));
 t('the main chat points to it', readEvents('pm').some((e) => e.kind === 'notice' && e.thread === denver.id && /own conversation/.test(e.text ?? '')));
 
 // ---- worker reports go to their project's conversation

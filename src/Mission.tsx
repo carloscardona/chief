@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowRightLeft, Bot, Zap, CalendarDays, Clock, Coins, Cpu, Folder, Gauge, Mail, Sheet, Split, Trash2, Wrench, X } from 'lucide-react';
+import { ArrowRightLeft, Bot, Zap, CalendarDays, Clock, Coins, Cpu, Folder, Gauge, Mail, MessageCircle, Sheet, Split, Trash2, Wrench, X } from 'lucide-react';
 import { accessText } from '../shared/describe';
 import type { Agent, AppState, ConnectorSummary, Task } from '../shared/types';
 import { fmtDuration, fmtTokens, modelLabel } from '../shared/describe';
@@ -57,12 +57,15 @@ export function Mission({
   onProject,
   onOpenAgent,
   activeAgent,
+  onChat,
 }: {
   app: AppState;
   projectId: string | null;
   onProject: (id: string | null) => void;
   onOpenAgent: (id: string) => void;
   activeAgent: string | null;
+  /** Phone: show the Chief tab (on the project's conversation). */
+  onChat: () => void;
 }) {
   const project = app.projects.find((p) => p.id === projectId);
   const all = app.agents.filter((a) => a.role === 'worker');
@@ -109,6 +112,9 @@ export function Mission({
         {project ? (
           <>
             {project.description && <p className="mission-desc">{project.description}</p>}
+            <button className="btn small talk-chief" onClick={onChat}>
+              <MessageCircle size={13} /> Talk to Chief about this
+            </button>
             <p className="mission-path" title={project.path}>
               <Folder size={12} /> {project.path.replace(/^\/Users\/[^/]+/, '~')}
             </p>

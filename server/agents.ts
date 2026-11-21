@@ -157,6 +157,8 @@ function recentChat(thread: string, since = 0, skip = new Set<string>()) {
     .map((e) => `${e.kind === 'user' ? (e.from ? `Bot "${e.from}"` : 'User') : 'Chief'}: ${(e.text ?? '').length > 800 ? e.text!.slice(0, 800) + '…' : e.text}`);
 }
 
+/** Projects Chief created in the main chat during its current turn: its reply goes there too. */
+let madeThisTurn: string[] = [];
 const isProjectCall = (e: AgentEvent) =>
   e.kind === 'tool' && !e.parentToolId && (/create_project$/.test(e.toolName ?? '') || !!(e.input as any)?.project_id);
 
@@ -176,6 +178,7 @@ export function copyIntoThread(projectId: string, now = Date.now()): number {
     if ((e.kind === 'user' && !e.from) || (e.kind === 'text' && !e.parentToolId && e.text?.trim())) picked.unshift(e);
   }
   if (!picked.length) return 0;
+  madeThisTurn.push(projectId);
   for (const e of picked) addEvent(chatId(projectId), { kind: e.kind, text: e.text, imported: true, ts: e.ts });
   const name = projectName(projectId);
   addEvent('pm', { kind: 'notice', text: `${name} has its own conversation now`, thread: projectId });
@@ -1008,6 +1011,9 @@ function startTurn(agent: Agent, message: string, retried = false) {
       finishBotTurn(ok, ok ? agent.result : wasStopped ? 'Stopped before answering.' : `Chief couldn't answer: ${agent.error}`);
       pmLinks = [];
       touchThread(state.pmActiveThread || 'main');
+      // Chief's answer in the turn that created a project belongs to the project's conversation too.
+      if (ok && agent.result.trim()) for (const id of madeThisTurn) addEvent(chatId(id), { kind: 'text', text: agent.result, imported: true });
+      madeThisTurn = [];
       // Chief speaking up on its own (not answering you) is what you'd want to hear about.
       if (ok && pmTrigger !== 'user' && agent.result.trim())
         notify({
