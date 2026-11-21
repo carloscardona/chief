@@ -1,5 +1,5 @@
 // The PM's toolset, served over MCP (streamable HTTP, JSON responses) to whichever CLI is running the PM.
-import { PROVIDER_LABEL, enabledModels, modelState } from '../shared/models.ts';
+import { PROVIDER_LABEL, enabledModels, modelState, validModelId } from '../shared/models.ts';
 import fs from 'node:fs';
 import { createHash } from 'node:crypto';
 import os from 'node:os';
@@ -257,6 +257,7 @@ export const tools: Record<string, Tool> = {
         if (state.settings.approvals === 'off') throw new Error('n8n access needs approvals on (publishing and changing workflows wait for the user’s yes), and they are off in Settings.');
         if (p !== 'claude' && p !== 'mock') throw new Error('Only Claude agents can be given n8n access. Use provider "claude".');
       }
+      if (model && !validModelId(String(model))) throw new Error(`"${model}" isn't a valid model name.`);
       if (model && p !== 'mock') {
         const real = p as RealProvider;
         const st = modelState(real, String(model), state.settings.models, state.health);

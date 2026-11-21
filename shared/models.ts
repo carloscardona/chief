@@ -29,6 +29,10 @@ export const CLAUDE_MODELS: ModelInfo[] = [
 
 export const PROVIDER_LABEL: Record<RealProvider, string> = { claude: 'Claude', codex: 'Codex', local: 'Local' };
 
+/** A model id that's safe to hand a command line: no spaces, and not starting with "-", which a CLI
+ *  would read as an option of its own. */
+export const validModelId = (id: unknown): id is string => typeof id === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:/@\[\]+-]{0,119}$/.test(id);
+
 export const emptyModelPrefs = (): ModelPrefs => ({ claude: { on: {}, added: [] }, codex: { on: {}, added: [] }, local: { on: {}, added: [] } });
 
 const OLD = /legacy|previous generation/i;
@@ -68,7 +72,7 @@ export function cleanModelPrefs(input: any, was: ModelPrefs): ModelPrefs {
       out[p] = was[p];
       continue;
     }
-    const ok = (id: unknown): id is string => typeof id === 'string' && id.trim().length > 0 && id.length <= 120 && !/\s/.test(id);
+    const ok = (id: unknown): id is string => validModelId(typeof id === 'string' ? id.trim() : id);
     for (const [id, v] of Object.entries(x.on ?? {})) if (ok(id) && typeof v === 'boolean') out[p].on[id] = v;
     out[p].added = [...new Set((Array.isArray(x.added) ? x.added : []).filter(ok).map((id: string) => id.trim()))].slice(0, 40) as string[];
   }

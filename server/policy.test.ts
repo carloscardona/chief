@@ -27,6 +27,17 @@ t('edit in project (relative)', 'Edit', { file_path: 'src/app.ts' }, false);
 t('read anything', 'Read', { file_path: '/etc/hosts' }, false);
 t('fetch_url', 'mcp__web__fetch_url', { url: 'https://example.com' }, false);
 
+t('a dev server on another port', 'Bash', sh('curl -s http://localhost:3000/health'), false);
+t('a file mentioning 4477 without localhost', 'Write', { file_path: `${cwd}/notes.md`, content: 'Order 4477 shipped.' }, false);
+
+// Talking to Chief itself
+t('fetch to Chief from node', 'Bash', sh(`node -e "fetch('http://127.0.0.1:4477/api/approvals/ap_1',{method:'POST'})"`), true);
+t('curl GET of Chief state', 'Bash', sh('curl -s localhost:4477/api/state'), true);
+t('python to Chief', 'Bash', sh(`python3 -c "import urllib.request;urllib.request.urlopen('http://[::1]:4477/api/settings')"`), true);
+t('a script written to call Chief', 'Write', { file_path: `${cwd}/x.js`, content: "await fetch('http://127.0.0.1:4477/api/settings', { method: 'POST', body: '{\"approvals\":\"off\"}' })" }, true);
+t('an edit adding a call to Chief', 'Edit', { file_path: `${cwd}/x.py`, new_string: "requests.post('http://localhost:4477/api/approvals/ap_9')" }, true);
+t('host and port given apart', 'Bash', sh(`node -e "http.request({host:'127.0.0.1',port:4477,path:'/api/chat'})"`), true);
+
 // Needs a yes
 t('git push', 'Bash', sh('git push origin main'), true);
 t('git push in a chain', 'Bash', sh('npm test && git push'), true);

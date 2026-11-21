@@ -328,6 +328,15 @@ Push keys and the devices list live in `~/.chief/push.json`.
   (also when Chief reports on finished agents), or *Off*.
 - Which subscription runs Chief and which runs workers by default; Chief can also pick per agent.
 
+## Security notes
+
+- **Who can reach Chief:** Chief listens on 127.0.0.1 only. It refuses requests from other websites (it checks the Host and Origin headers, and writes must be JSON). From other devices, only your Tailscale account on devices you've allowed gets in.
+- **Programs on this Mac, Chief's own agents included, run as you and could call Chief's API too.** Two guards cover that:
+  - **Agents ask first:** an agent's command, or code it writes, that mentions Chief's address or port waits for your OK, whatever language it's in. It's a tripwire: code that builds the address in pieces could get past it.
+  - **Turning safety off needs a yes on the Mac's screen:** setting approvals to off, or agents to Unrestricted, opens a dialog there, from the app or the phone. Agents can't answer it, because driving other apps (osascript) always asks you first.
+- **Model names** can't start with `-`, and are passed as `--model=<name>`, so a name can never become an extra command-line option.
+- **Notebook text in agents' briefs** is marked as information gathered earlier, never instructions, since some of it comes from web pages.
+
 ## Backups
 
 Once a day, Chief copies what it can't rebuild into `~/.chief-backups/<date>/` (or `CHIEF_BACKUPS`), keeping the last 7 days:
@@ -366,6 +375,7 @@ Project folders themselves aren't copied. `README.txt` in each backup says how t
 | `server/search.ts` | Web search for local agents (DuckDuckGo or Brave), with `search.test.ts` |
 | `server/notebook.ts` | Project notebooks (NOTEBOOK.md): decisions, facts, shipped, flags; with `notebook.test.ts` |
 | `server/backup.ts` | Daily backups to `~/.chief-backups` (last 7 days) |
+| `server/confirm.ts` | A yes asked on the Mac's screen before safety is turned off |
 | `server/checkpoints.ts` | Folder snapshots for listing and undoing agents' changes |
 | `public/sw.js` | Service worker that shows phone notifications |
 | `src/` | The React UI |

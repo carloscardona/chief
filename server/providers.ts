@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Access, Provider, ProviderHealth, RealProvider, Settings, Todo } from '../shared/types.ts';
 import { claudeConnectorArgs, codexLockdownArgs } from './connectors.ts';
+import { validModelId } from '../shared/models.ts';
 import { runMockTurn } from './mock.ts';
 import { MIN_CONTEXT, downloadedModels, isLocalLmStudio, serverModels } from './lmstudio.ts';
 import { runQuickTurn } from './quick.ts';
@@ -85,7 +86,11 @@ function claudeArgs(o: TurnOpts): string[] {
   }
   const gateServer = gate ? { gate: { type: 'http', url: gate.gateUrl } } : {};
   args.push(o.resume ? '--resume' : '--session-id', o.sessionId!);
-  if (o.model) args.push('--model', o.model);
+  // "--model=<id>": an id can never be read as an option of its own.
+  if (o.model) {
+    if (!validModelId(o.model)) throw new Error(`"${o.model}" isn't a valid model name.`);
+    args.push(`--model=${o.model}`);
+  }
   if (local) {
     // --bare skips the user's plugins, hooks and CLAUDE.md and never reads the subscription login.
     // Replacing Claude Code's long default prompt keeps the context small enough for local models.
@@ -136,7 +141,10 @@ function claudeArgs(o: TurnOpts): string[] {
 
 function codexArgs(o: TurnOpts): string[] {
   const args = ['exec', '--json', '--skip-git-repo-check', '-C', o.cwd];
-  if (o.model) args.push('-m', o.model);
+  if (o.model) {
+    if (!validModelId(o.model)) throw new Error(`"${o.model}" isn't a valid model name.`);
+    args.push(`--model=${o.model}`);
+  }
   // The user's Codex MCP servers, ChatGPT apps, browser and computer control are off for Chief's runs.
   args.push(...codexLockdownArgs());
   if (o.role === 'pm') {
@@ -485,8 +493,8 @@ export function testModel(p: 'claude' | 'codex', id: string): Promise<{ ok: bool
   const prompt = 'Reply with just: OK';
   const [cmd, args] =
     p === 'claude'
-      ? ['claude', ['-p', prompt, '--model', id, '--max-turns', '1', '--strict-mcp-config', '--setting-sources', '', '--tools', '']]
-      : ['codex', ['exec', '--skip-git-repo-check', '--sandbox', 'read-only', '-C', os.tmpdir(), '-m', id, ...codexLockdownArgs(), prompt]];
+      ? ['claude', ['-p', prompt, `--model=${id}`, '--max-turns', '1', '--strict-mcp-config', '--setting-sources', '', '--tools', '']]
+      : ['codex', ['exec', '--skip-git-repo-check', '--sandbox', 'read-only', '-C', os.tmpdir(), `--model=${id}`, ...codexLockdownArgs(), prompt]];
   return new Promise((resolve) => {
     // stdin closed, or the CLI waits for it.
     const child = spawn(cmd, args as string[], { env: childEnv, cwd: os.tmpdir(), stdio: ['ignore', 'pipe', 'pipe'] });

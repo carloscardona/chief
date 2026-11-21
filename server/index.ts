@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { randomBytes } from 'node:crypto';
 import express from 'express';
 import type { AgentEvent } from '../shared/types.ts';
-import { cleanModelPrefs, resetOffDefaults } from '../shared/models.ts';
+import { cleanModelPrefs, resetOffDefaults, validModelId } from '../shared/models.ts';
 import { addEvent, bus, changed, flush, loadProblem, readEvents, state, HOME } from './store.ts';
 import { botRoutes, newKey, turnOff } from './bot.ts';
 import { removeWebhook, saveWebhook, testWebhook } from './webhook.ts';
@@ -20,6 +20,7 @@ import { callTool, mcpHandler, toolsVersion, workerMcpHandler } from './tools.ts
 import { checkHealth, childEnv, killAll, testModel } from './providers.ts';
 import { publishSearch, saveBraveKey, searchWeb } from './search.ts';
 import { startBackups } from './backup.ts';
+import { confirmOnMac } from './confirm.ts';
 import { addNote, raiseFlag, refreshNotebooks, resolveFlag, reviseNote, setNotes, startNotebooks } from './notebook.ts';
 import { available, probeClaude, probeCodex } from './connectors.ts';
 import { fire, startScheduler, updateSchedule } from './schedules.ts';
@@ -363,15 +364,29 @@ app.delete('/api/projects/:id', wrap((req) => {
   changed();
 }));
 
-app.post('/api/settings', wrap((req) => {
+app.post('/api/settings', wrap(async (req) => {
   const b = req.body ?? {};
   const s = state.settings;
+  // Turning safety off waits for a yes on the Mac's screen, which programs on the Mac (agents among
+  // them) can't give: they can call this API like the app does.
+  const weakens = [
+    b.approvals === 'off' && s.approvals !== 'off' && 'turn off approvals (agents would no longer ask before risky steps)',
+    b.autonomy === 'full' && s.autonomy !== 'full' && 'set agents to Unrestricted (no permission checks or sandbox)',
+  ].filter(Boolean) as string[];
+  if (weakens.length && !(await confirmOnMac(`Allow Chief to ${weakens.join(' and ')}?\n\nOnly do this if you just changed it yourself.`, 'Allow'))) {
+    throw new Error(`Not saved: ${weakens.length > 1 ? 'these need' : 'this needs'} a yes on the Mac’s screen. Chief asks there because programs on the Mac can call its settings too.`);
+  }
   const provider = (v: unknown) => (v === 'claude' || v === 'codex' || v === 'local' ? v : undefined);
   if (!state.mock) {
     s.pmProvider = provider(b.pmProvider) ?? s.pmProvider;
     s.defaultWorkerProvider = provider(b.defaultWorkerProvider) ?? s.defaultWorkerProvider;
   }
-  for (const k of ['pmModel', 'claudeWorkerModel', 'codexWorkerModel', 'localModel'] as const) if (typeof b[k] === 'string') s[k] = b[k].trim();
+  for (const k of ['pmModel', 'claudeWorkerModel', 'codexWorkerModel', 'localModel'] as const)
+    if (typeof b[k] === 'string') {
+      const v = b[k].trim();
+      if (v && !validModelId(v)) throw new Error(`"${v}" isn’t a valid model name.`);
+      s[k] = v;
+    }
   if (b.models && typeof b.models === 'object') s.models = cleanModelPrefs(b.models, s.models);
   if (['duckduckgo', 'brave', 'off'].includes(b.localSearch)) s.localSearch = b.localSearch;
   resetOffDefaults(s, state.health);
@@ -566,7 +581,7 @@ app.post('/api/models/test', wrap(async (req) => {
   const p = req.body?.provider;
   const id = String(req.body?.id ?? '').trim();
   if (p !== 'claude' && p !== 'codex') throw new Error('Only Claude and Codex models can be tested here.');
-  if (!id || id.length > 120 || /\s/.test(id)) throw new Error('That doesn’t look like a model id.');
+  if (!validModelId(id)) throw new Error('That doesn’t look like a model id.');
   if (state.mock) throw new Error('Demo mode has no real models.');
   return testModel(p, id);
 }));

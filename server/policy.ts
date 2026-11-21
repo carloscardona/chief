@@ -144,6 +144,20 @@ export function ruleKey(tool: string, input: any): string {
   return tool;
 }
 
+/** Chief's own API on this Mac. Agents run as Carlos, so they pass the server's checks like the app
+ *  does: a command or script that talks to Chief itself (to approve its own steps, change settings,
+ *  read memory) has to wait for his yes. This is a tripwire, not a wall: code that builds the address
+ *  in pieces can slip past it. */
+const CHIEF_PORT = String(process.env.PORT || 4477);
+const LOOPBACK = /(localhost|127\.0\.0\.1|0\.0\.0\.0|::1\b|\[::1\]|::ffff:127\.0\.0\.1)/i;
+export function touchesChief(text: string): boolean {
+  if (!text) return false;
+  if (/\/api\/(approvals|settings|chat|pm|memory|botkey|botwebhook|devices|n8n|notebook|search|models|limits|local)\b/.test(text) && (LOOPBACK.test(text) || new RegExp(`\\b${CHIEF_PORT}\\b`).test(text))) return true;
+  return LOOPBACK.test(text) && new RegExp(`(^|[^\\d])${CHIEF_PORT}([^\\d]|$)`).test(text);
+}
+const writtenText = (input: any): string =>
+  [input?.content, input?.new_string, input?.new_source, ...(Array.isArray(input?.edits) ? input.edits.map((e: any) => e?.new_string) : [])].filter((x) => typeof x === 'string').join('\n');
+
 /** Should this action wait for Carlos? `careful` is Careful mode, where only read-only commands run unasked. */
 export function check(tool: string, input: any, cwd: string, careful = false): Verdict {
   const summary = describeAction(tool, input);
@@ -159,11 +173,13 @@ export function check(tool: string, input: any, cwd: string, careful = false): V
     const file = expand(input?.file_path ?? input?.notebook_path ?? '', cwd);
     if (SENSITIVE.some((s) => within(file, s))) return { ask: true, reason: 'Changes a private settings or key file', summary };
     if (!within(file, cwd)) return { ask: true, reason: 'Changes a file outside the project folder', summary };
+    if (touchesChief(writtenText(input))) return { ask: true, reason: 'Writes code that talks to Chief itself (its approvals, settings or memory)', summary };
     return no;
   }
 
   if (tool === 'Bash') {
     const cmd = String(input?.command ?? '');
+    if (touchesChief(cmd)) return { ask: true, reason: 'Talks to Chief itself (its approvals, settings or memory)', summary };
     for (const [re, reason] of BASH_RULES) {
       const m = re.exec(cmd);
       if (m) return { ask: true, reason, summary: focus(cmd, m.index) };

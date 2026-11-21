@@ -95,5 +95,13 @@ t('spawn: model switched off is refused, with the ones on', /isn’t switched on
 msg = await refused({ provider: 'codex', model: 'gpt-9-imaginary' });
 t('spawn: unknown model refused when the list has some', /isn’t switched on for Codex/.test(msg), msg);
 
+// ---- model names a command line can't mistake for an option
+const { validModelId } = await import('../shared/models.ts');
+t('model names: real ones pass', ['opus', 'fable[1m]', 'claude-opus-5-5', 'gpt-6.2-sol', 'qwen3.5-9b-mlx', 'lmstudio-community/Qwen3-8B-GGUF'].every(validModelId));
+t('model names: a leading dash or a space is refused', !['--dangerously-skip-permissions', '-x', 'has space', ''].some(validModelId));
+t('model names: an added id starting with - is dropped', cleanModelPrefs({ claude: { on: { '-x': true }, added: ['--evil', 'ok-model'] } }, emptyModelPrefs()).claude.added.join() === 'ok-model');
+msg = await refused({ provider: 'claude', model: '--dangerously-skip-permissions' });
+t('spawn: a model name starting with - is refused', /isn't a valid model name/.test(msg), msg);
+
 console.log(fails ? `\n${fails} failed` : '\nall passed');
 process.exit(fails ? 1 : 0);
