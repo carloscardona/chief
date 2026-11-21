@@ -2,6 +2,10 @@
 # Every test suite (server/*.test.ts), after a typecheck. Each suite uses its own temporary
 # CHIEF_HOME, so nothing here touches your real ~/.chief. Exit status is non-zero if anything failed.
 cd "$(dirname "$0")/.." || exit 1
+# Suites make their temporary homes under TMPDIR: give this run its own, removed at the end.
+TMPDIR=$(mktemp -d "${TMPDIR:-/tmp}/chief-tests.XXXXXX") || exit 1
+export TMPDIR
+trap 'rm -rf "$TMPDIR"' EXIT
 failed=""
 printf 'typecheck… '
 if npx tsc --noEmit; then echo ok; else echo FAILED; failed="typecheck"; fi
