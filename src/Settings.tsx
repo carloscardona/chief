@@ -5,6 +5,7 @@ import { api } from './store';
 import { PhoneSettings } from './PhoneSettings';
 import { BotSettings } from './BotSettings';
 import { N8nSettings } from './N8nSettings';
+import { ApprovalHistory } from './Approvals';
 import { ModelPicker } from './ModelPicker';
 import { enabledModels, modelState, catalog, isOn } from '../shared/models';
 
@@ -444,6 +445,12 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
             </Field>
           )}
           <p className="hint">Codex agents can’t pause to ask, so Chief uses Claude agents for work that may need a risky step.</p>
+          {app.approvals.some((a) => a.status !== 'pending') && (
+            <>
+              <h3>Recent answers</h3>
+              <ApprovalHistory app={app} />
+            </>
+          )}
           </>)}
 
           {section === 'bots' && !app.mock && <BotSettings app={app} />}

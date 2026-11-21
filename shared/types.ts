@@ -402,6 +402,9 @@ export interface Approval {
   decidedBy?: 'user' | 'timeout' | 'stopped' | 'restart';
   /** The user chose "always allow this in this project". */
   always?: boolean;
+  /** Approved with changes: the input that actually ran, and what changed ("to: a → b"). */
+  editedInput?: unknown;
+  editNote?: string;
   createdAt: number;
   decidedAt?: number;
   expiresAt: number;

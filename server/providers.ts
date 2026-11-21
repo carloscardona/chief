@@ -84,7 +84,13 @@ export function claudeArgs(o: TurnOpts): string[] {
     if (!local)
       args.push(
         '--settings',
-        JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Bash|Write|Edit|MultiEdit|NotebookEdit|Read|Grep|NotebookRead|mcp__claude_ai_.*', hooks: [{ type: 'command', command: gate.hookCommand, timeout: 15 }] }] } }),
+        JSON.stringify({
+          hooks: {
+            PreToolUse: [{ matcher: 'Bash|Write|Edit|MultiEdit|NotebookEdit|Read|Grep|NotebookRead|mcp__claude_ai_.*', hooks: [{ type: 'command', command: gate.hookCommand, timeout: 15 }] }],
+            // After a step the user edited before approving, the agent is told what actually ran.
+            PostToolUse: [{ matcher: 'Bash|Write|Edit|MultiEdit|NotebookEdit|mcp__claude_ai_.*', hooks: [{ type: 'command', command: gate.hookCommand, timeout: 15 }] }],
+          },
+        }),
       );
   }
   const gateServer = gate ? { gate: { type: 'http', url: gate.gateUrl } } : {};

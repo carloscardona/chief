@@ -28,7 +28,7 @@ import { fire, startScheduler, updateSchedule } from './schedules.ts';
 import { fromOwner, isOwner, refreshTailnet, selfId, setServing, tailnet, whois, type Who } from './tailnet.ts';
 import { notify } from './notify.ts';
 import { addDevice, publicKey, pushTest, removeDevice, startPush } from './push.ts';
-import { agentForToken, decide, gateRpc, hookDecision, onApprovalAsked, setBase } from './approvals.ts';
+import { agentForToken, decide, gateRpc, hookDecision, onApprovalAsked, prepareEdit, setBase } from './approvals.ts';
 
 const PORT = Number(process.env.PORT) || 4477;
 const HOST = '127.0.0.1';
@@ -558,7 +558,15 @@ app.post('/api/remote', wrap(async (req) => {
 app.post('/api/approvals/:id', wrap((req) => {
   const d = req.body?.decision;
   if (d !== 'approve' && d !== 'deny') throw new Error('decision must be approve or deny');
-  decide(req.params.id, d, !!req.body?.always, String(req.body?.note ?? '').slice(0, 300));
+  const note = String(req.body?.note ?? '').slice(0, 300);
+  // Approving with changes: an edit that makes the step riskier needs a second, confirmed click.
+  if (d === 'approve' && req.body?.input !== undefined) {
+    const p = prepareEdit(req.params.id, req.body.input);
+    if (p.risk && req.body?.confirm !== true) return { confirm: p.risk, changes: p.note };
+    decide(req.params.id, d, false, note, req.body.input);
+    return { changes: p.note };
+  }
+  decide(req.params.id, d, !!req.body?.always, note);
 }));
 
 app.post('/api/devices/:id', wrap((req) => {

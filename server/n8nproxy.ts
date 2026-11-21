@@ -3,7 +3,7 @@
 // never sees. Reading and checking is free; building a new, unpublished workflow is free; changing
 // his workflows, test runs (their nodes really run), publishing and restoring ask him first.
 import type { Agent } from '../shared/types.ts';
-import { askUser } from './approvals.ts';
+import { askUser, editedMessage } from './approvals.ts';
 import { buildEnabled, buildSlots, call, connected, callRaw, findWorkflow, isBuilt, listTools, recordBuilt, refOf, type Slot } from './n8n.ts';
 import { addEvent, state } from './store.ts';
 import { actionKey, findRepeat, record } from './ledger.ts';
@@ -71,10 +71,18 @@ async function details(slot: Slot, id: string): Promise<{ name: string; publishe
   }
 }
 
-async function ok(agent: Agent, tool: string, summary: string, reason: string, input: unknown) {
+/** Ask first. Returns the arguments to run with (the user's edited ones, if they changed the
+ *  step), or the refusal to hand back. */
+async function ok(agent: Agent, tool: string, summary: string, reason: string, input: unknown, args: any): Promise<{ denied: object } | { args: any; note?: string }> {
   const r = await askUser(agent, { tool: `n8n-build:${tool}`, summary, reason, input });
-  return r.allow ? null : fail(r.message ?? 'Carlos didn’t approve this, so it wasn’t done.');
+  if (!r.allow) return { denied: fail(r.message ?? 'Carlos didn’t approve this, so it wasn’t done.') };
+  if (!r.input) return { args };
+  const { workflow_id: _w, ...changed } = r.input;
+  const a = state.approvals.find((x) => x.agentId === agent.id && x.editedInput === r.input);
+  return { args: { ...args, ...changed }, note: a?.editNote };
 }
+/** The result, with a note to the agent when the user changed the step before approving. */
+const told = (r: any, note?: string) => (note && r && Array.isArray(r.content) ? { ...r, content: [{ type: 'text', text: editedMessage(note) }, ...r.content] } : r);
 
 /** One tools/call from an agent. */
 async function callFor(agent: Agent, slot: Slot, name: string, args: any) {
@@ -108,8 +116,9 @@ async function callFor(agent: Agent, slot: Slot, name: string, args: any) {
     const n = Array.isArray(args?.operations) ? args.operations.length : 0;
     // A draft Chief built itself and nobody relies on yet: no need to ask about each edit.
     if (!(isBuilt(slot, id) && !d.published)) {
-      const denied = await ok(agent, name, `Change n8n workflow “${d.name}”${where} (${n} edit${n === 1 ? '' : 's'})`, d.published ? 'It’s published, so the change affects it right away' : 'It’s one of your workflows', { workflow_id: id, operations: args?.operations });
-      if (denied) return denied;
+      const r = await ok(agent, name, `Change n8n workflow “${d.name}”${where} (${n} edit${n === 1 ? '' : 's'})`, d.published ? 'It’s published, so the change affects it right away' : 'It’s one of your workflows', { workflow_id: id, operations: args?.operations }, args ?? {});
+      if ('denied' in r) return r.denied;
+      return told(await callRaw(slot, name, r.args), r.note);
     }
     return callRaw(slot, name, args ?? {});
   }
@@ -127,9 +136,9 @@ async function callFor(agent: Agent, slot: Slot, name: string, args: any) {
     const repeated = mode === 'auto' && args?.executionMode !== 'manual' && !!findRepeat(key, { projectId: agent.projectId, agentId: agent.id }, 30 * 60_000);
     if (mode !== 'auto' || args?.executionMode === 'manual' || repeated) {
       const d = await details(slot, id);
-      const denied = await ok(agent, name, `Run n8n workflow “${d.name}”${where}${args?.executionMode === 'manual' ? ' (its draft)' : ''}`, 'It runs in n8n and can change things in other apps', { workflow_id: id, ...args });
-      if (denied) return denied;
-      return callRaw(slot, name, args ?? {});
+      const r = await ok(agent, name, `Run n8n workflow “${d.name}”${where}${args?.executionMode === 'manual' ? ' (its draft)' : ''}`, 'It runs in n8n and can change things in other apps', { workflow_id: id, ...args }, args ?? {});
+      if ('denied' in r) return r.denied;
+      return told(await callRaw(slot, name, r.args), r.note);
     }
     const r = await callRaw(slot, name, args ?? {});
     if (!r?.isError) {
@@ -149,9 +158,9 @@ async function callFor(agent: Agent, slot: Slot, name: string, args: any) {
         : name === 'restore_workflow_version'
           ? 'Puts an older version back as the draft'
           : `It ${name === 'archive_workflow' ? 'moves the workflow to the archive' : 'stops its trigger'}`;
-  const denied = await ok(agent, name, `${ASK[name]} n8n workflow “${d.name}”${where}`, reason, { workflow_id: id, ...(name === 'test_workflow' ? { pinData: args?.pinData } : {}), ...(args?.versionId ? { versionId: args.versionId } : {}) });
-  if (denied) return denied;
-  return callRaw(slot, name, args ?? {});
+  const r = await ok(agent, name, `${ASK[name]} n8n workflow “${d.name}”${where}`, reason, { workflow_id: id, ...(name === 'test_workflow' ? { pinData: args?.pinData } : {}), ...(args?.versionId ? { versionId: args.versionId } : {}) }, args ?? {});
+  if ('denied' in r) return r.denied;
+  return told(await callRaw(slot, name, r.args), r.note);
 }
 
 /** The MCP endpoint at /mcp/n8n/<agent token>. */

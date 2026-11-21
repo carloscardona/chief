@@ -17,7 +17,7 @@ import { PM_SYSTEM, snapshot } from './prompts.ts';
 /** An automatic n8n run repeated this soon, with the same input, asks first. */
 const AUTO_REPEAT_MS = 30 * 60_000;
 import { addNote, notebookFor, raiseFlag, refreshNotebooks, resolveFlag, reviseNote, setNotes } from './notebook.ts';
-import { askUser } from './approvals.ts';
+import { askUser, editedMessage } from './approvals.ts';
 import { buildEnabled, buildSlots, connected, findWorkflow, labelOf, runWorkflow, workflowDetails, workflowsForPM, type RunArgs, type RunResult } from './n8n.ts';
 import { grantable } from './connectors.ts';
 import { createSchedule, describeSchedule, parseRepeat, parseWhen, updateSchedule } from './schedules.ts';
@@ -622,7 +622,13 @@ async function runN8n(a: RunArgs & { why?: string }) {
       if (!ok.allow) {
         return tellPM(`n8n workflow "${w.name}" was NOT run: the user ${/declined/.test(ok.message ?? '') ? 'declined it' : 'didn’t answer in time'}. Don't try another way; tell the user if it mattered.`, `${label} not run`);
       }
-      later(go(false), `n8n workflow "${w.name}" ran after the user approved it. Result:`);
+      // Approved with changes: run with the user's inputs, and say so.
+      let changedNote = '';
+      if (ok.input) {
+        for (const k of ['chat_input', 'form_data', 'body', 'query'] as const) (a as any)[k] = ok.input[k];
+        changedNote = state.approvals.find((x) => x.editedInput === ok.input)?.editNote ?? '';
+      }
+      later(go(false), `n8n workflow "${w.name}" ran after the user approved it${changedNote ? `. ${editedMessage(changedNote)}` : ''}. Result:`);
     })();
     return {
       status: 'waiting_for_ok',

@@ -8,6 +8,7 @@ import { check, ruleKey } from './policy.ts';
 import { notify } from './notify.ts';
 import { setMode } from './n8n.ts';
 import { actionKey, findRepeat, record, repeatNote } from './ledger.ts';
+import { applyEdit, describeEdit } from '../shared/approvalEdit.ts';
 
 const KEEP_DECIDED = 60;
 /** Each waiting approval's fingerprint, recorded in the ledger if it's approved. */
@@ -58,6 +59,12 @@ const careful = () => state.settings.autonomy === 'edits';
 /** PreToolUse hook: tell Claude Code to ask (which reaches our approval tool) for risky steps.
  *  Anything else gets no opinion, so Claude Code's own judgement decides as before. */
 export function hookDecision(agent: Agent, body: any): object {
+  // After a step ran: if the user changed it before approving, tell the agent what ran.
+  if (body?.hook_event_name === 'PostToolUse') {
+    const a = state.approvals.find((x) => x.id === byToolUse.get(String(body?.tool_use_id ?? '')));
+    if (!a?.editNote || a.agentId !== agent.id) return {};
+    return { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: editedMessage(a.editNote) } };
+  }
   const tool = String(body?.tool_name ?? '');
   const input = body?.tool_input ?? {};
   if (!tool || allowedInProject(agent, tool, input)) return {};
@@ -66,11 +73,20 @@ export function hookDecision(agent: Agent, body: any): object {
   return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: `Needs Carlos's OK: ${v.reason}` } };
 }
 
-interface Waiter {
-  resolve: (r: { allow: boolean; message?: string }) => void;
-  timer: NodeJS.Timeout;
-  promise: Promise<{ allow: boolean; message?: string }>;
+/** An answer: allowed or not, and the changed input if the user edited the step first. */
+export interface Answer {
+  allow: boolean;
+  message?: string;
+  input?: Record<string, unknown>;
 }
+interface Waiter {
+  resolve: (r: Answer) => void;
+  timer: NodeJS.Timeout;
+  promise: Promise<Answer>;
+}
+
+/** What an agent is told when its step ran in a changed form. */
+export const editedMessage = (note: string) => `The user changed this step before approving it (${note}). What ran is the changed version, not what you sent: take that into account, and don't redo the original.`;
 const waiters = new Map<string, Waiter>();
 /** Claude Code may ask twice for one tool call; both get the same answer. */
 const byToolUse = new Map<string, string>();
@@ -84,7 +100,7 @@ function trim() {
 }
 
 /** The approval tool: Claude Code calls it for every action that needs permission. */
-export async function gate(agent: Agent, args: any): Promise<{ allow: boolean; message?: string }> {
+export async function gate(agent: Agent, args: any): Promise<Answer> {
   const tool = String(args?.tool_name ?? '');
   const input = args?.input ?? {};
   const v = check(tool, input, agent.cwd, careful());
@@ -106,7 +122,7 @@ let onAsk: ((a: Approval, agent: Agent) => void) | null = null;
 export const onApprovalAsked = (fn: (a: Approval, agent: Agent) => void) => (onAsk = fn);
 
 /** Put a step in the approval inbox and wait for Carlos's answer (or the timeout). */
-export async function askUser(agent: Agent, q: { tool: string; summary: string; reason: string; input: unknown; toolUseId?: string }): Promise<{ allow: boolean; message?: string }> {
+export async function askUser(agent: Agent, q: { tool: string; summary: string; reason: string; input: unknown; toolUseId?: string }): Promise<Answer> {
   const now = Date.now();
   const timeoutMs = Math.max(1, state.settings.approvalTimeoutMin) * 60_000;
   // The same step done before (a retry, a provider switch, a restart)? Say so; Carlos still decides.
@@ -141,7 +157,7 @@ export async function askUser(agent: Agent, q: { tool: string; summary: string; 
   }
 
   let resolve!: Waiter['resolve'];
-  const promise = new Promise<{ allow: boolean; message?: string }>((r) => (resolve = r));
+  const promise = new Promise<Answer>((r) => (resolve = r));
   const timer = setTimeout(() => finish(a.id, 'expired', 'timeout'), timeoutMs);
   waiters.set(a.id, { resolve, timer, promise });
   const result = await promise;
@@ -161,27 +177,79 @@ function finish(id: string, status: 'approved' | 'denied' | 'expired', by: Appro
   // An approved step happens now: remember it, so a later identical one is flagged as a repeat.
   const k = pendingKeys.get(id);
   pendingKeys.delete(id);
-  if (status === 'approved' && k) record({ key: k.key, tool: a.tool, summary: k.summary, agentId: a.agentId, projectId: a.projectId, taskId: k.taskId, via: 'approved' });
+  // What ran is the edited version, so that's what a repeat would look like.
+  if (status === 'approved' && k)
+    record({ key: a.editedInput ? actionKey(a.tool, a.editedInput) : k.key, tool: a.tool, summary: a.editNote ? `${k.summary} (changed: ${a.editNote})` : k.summary, agentId: a.agentId, projectId: a.projectId, taskId: k.taskId, via: 'approved' });
   if (w) clearTimeout(w.timer);
   const agent = getAgent(a.agentId);
-  const label = status === 'approved' ? 'You approved' : status === 'denied' ? 'You declined' : by === 'timeout' ? 'No answer in time for' : 'Cancelled';
-  if (agent) addEvent(agent.id, { kind: 'notice', text: `${label}: ${a.summary}` });
+  const label = status === 'approved' ? (a.editNote ? 'You approved with changes' : 'You approved') : status === 'denied' ? 'You declined' : by === 'timeout' ? 'No answer in time for' : 'Cancelled';
+  if (agent) addEvent(agent.id, { kind: 'notice', text: `${label}: ${a.summary}${a.editNote ? ` (${a.editNote})` : ''}` });
   const skip =
     status === 'denied'
       ? `Carlos declined this step${note ? ` (“${note}”)` : ''}. Don't try it another way. Skip it, carry on with the rest, and say in your report that it was skipped.`
       : `No answer from Carlos in time, so this step was not done. Don't try it another way. Skip it, carry on with the rest, and say in your report that it was skipped and still needs his OK.`;
-  w?.resolve(status === 'approved' ? { allow: true } : { allow: false, message: skip });
+  w?.resolve(status === 'approved' ? { allow: true, input: a.editedInput as Record<string, unknown> | undefined } : { allow: false, message: skip });
   if (status !== 'approved' && agent && agent.role === 'worker' && by !== 'stopped')
     notePMHook?.(`${status === 'denied' ? 'The user declined' : 'Nobody approved in time'}: agent ${agent.id} "${agent.name}" wanted to ${a.summary.replace(/^Run: /, 'run ')}. It was told to skip that step. Don't mark the work done if that step mattered; ask the user if it's still needed.`);
   trim();
   changed();
 }
 
-/** The user's answer, from the app or phone. */
-export function decide(id: string, decision: 'approve' | 'deny', always = false, note = '') {
+const emailsIn = (v: unknown) => new Set((JSON.stringify(v ?? '').match(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g) ?? []).map((x) => x.toLowerCase()));
+const hostsIn = (v: unknown) => new Set([...JSON.stringify(v ?? '').matchAll(/\b(?:https?|ftp|wss?):\/\/([\w.-]+)/gi)].map((m) => m[1].toLowerCase()));
+const pushTarget = (cmd: string) => /\bgit\s+push\b((?:\s+-{1,2}[\w-]+(?:=\S+)?)*)\s+([^\s;&|-][^\s;&|]*)/.exec(cmd)?.[2] ?? 'origin';
+
+/** Does the edit make the step riskier than what was shown? Then it needs a second click.
+ *  A new recipient, a new web address, a different git remote, or a risk Chief's rules didn't
+ *  see in the original. */
+export function editRisk(a: Approval, edited: Record<string, unknown>): string | null {
+  const cwd = getAgent(a.agentId)?.cwd ?? process.cwd();
+  if (a.tool.startsWith('mcp__claude_ai_Gmail__')) {
+    const before = emailsIn([(a.input as any)?.to, (a.input as any)?.cc, (a.input as any)?.bcc]);
+    const added = [...emailsIn([edited.to, edited.cc, edited.bcc])].filter((x) => !before.has(x));
+    if (added.length) return `It now also goes to ${added.join(', ')}`;
+  } else {
+    const before = emailsIn(a.input);
+    const added = [...emailsIn(edited)].filter((x) => !before.has(x));
+    if (added.length) return `It now mentions ${added.join(', ')}`;
+  }
+  const hosts = hostsIn(a.input);
+  const newHosts = [...hostsIn(edited)].filter((h) => !hosts.has(h));
+  if (newHosts.length) return `It now reaches ${newHosts.join(', ')}`;
+  if (a.tool === 'Bash') {
+    const o = String((a.input as any)?.command ?? '');
+    const e = String(edited.command ?? '');
+    if (/\bgit\s+push\b/.test(e) && pushTarget(e) !== (/\bgit\s+push\b/.test(o) ? pushTarget(o) : '')) return `It now pushes to “${pushTarget(e)}”`;
+  }
+  const v0 = check(a.tool, a.input, cwd);
+  const v1 = check(a.tool, edited, cwd);
+  if (v1.ask && (!v0.ask || v1.reason !== v0.reason)) return v1.reason;
+  return null;
+}
+
+/** Check an edit before approving it: the merged input, and whether it needs a second click. */
+export function prepareEdit(id: string, edited: unknown): { input: Record<string, unknown>; risk: string | null; note: string } {
   const a = state.approvals.find((x) => x.id === id);
   if (!a) throw new Error('No such approval');
   if (a.status !== 'pending') throw new Error(`Already ${a.status}`);
+  const input = applyEdit(a.tool, a.input, edited);
+  return { input, risk: editRisk(a, input), note: describeEdit(a.input, input) };
+}
+
+/** The user's answer, from the app or phone. With `edited`, the step runs with those changes. */
+export function decide(id: string, decision: 'approve' | 'deny', always = false, note = '', edited?: unknown) {
+  const a = state.approvals.find((x) => x.id === id);
+  if (!a) throw new Error('No such approval');
+  if (a.status !== 'pending') throw new Error(`Already ${a.status}`);
+  if (decision === 'approve' && edited !== undefined) {
+    if (always) throw new Error('“Always allow” isn’t available for a step you changed; approve it once.');
+    const p = prepareEdit(id, edited);
+    if (p.note) {
+      a.editedInput = p.input;
+      a.editNote = p.note;
+    }
+    return finish(id, 'approved', 'user', note);
+  }
   if (decision === 'approve' && always && a.tool.startsWith('mcp__claude_ai_')) throw new Error('Each email and calendar change needs its own OK; “always allow” isn’t available for them.');
   if (decision === 'approve' && always && a.tool.startsWith('n8n-build:')) throw new Error('Building and changing n8n workflows needs your OK each time.');
   if (decision === 'approve' && always && a.tool.startsWith('n8n:')) {
@@ -230,7 +298,8 @@ export async function gateRpc(agent: Agent, msg: any): Promise<object | null> {
       });
     case 'tools/call': {
       const r = await gate(agent, msg.params?.arguments ?? {});
-      const out = r.allow ? { behavior: 'allow', updatedInput: msg.params?.arguments?.input ?? {} } : { behavior: 'deny', message: r.message ?? 'Not allowed.' };
+      // An edited step runs with the user's changes (Claude Code's updatedInput replaces the input).
+      const out = r.allow ? { behavior: 'allow', updatedInput: r.input ?? msg.params?.arguments?.input ?? {} } : { behavior: 'deny', message: r.message ?? 'Not allowed.' };
       return reply({ content: [{ type: 'text', text: JSON.stringify(out) }] });
     }
     default:

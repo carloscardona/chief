@@ -1,7 +1,8 @@
 import { inView } from './bits';
 import { useState } from 'react';
-import { Check, ChevronRight, ShieldAlert, X } from 'lucide-react';
+import { Check, ChevronRight, Pencil, ShieldAlert, X } from 'lucide-react';
 import type { AppState, Approval } from '../shared/types';
+import { editFields, editKind } from '../shared/approvalEdit';
 import { api, useNow } from './store';
 
 /** Agents waiting for the user's yes. */
@@ -25,8 +26,10 @@ export function Approvals({ app, projectId, agentId, onOpenAgent }: { app: AppSt
 
 function Card({ a, app, now, showAgent, onOpenAgent }: { a: Approval; app: AppState; now: number; showAgent: boolean; onOpenAgent?: (id: string) => void }) {
   const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const kind = editKind(a.tool, a.input);
   const agent = app.agents.find((x) => x.id === a.agentId);
   const project = app.projects.find((p) => p.id === a.projectId);
   const mins = Math.max(0, Math.ceil((a.expiresAt - now) / 60_000));
@@ -66,10 +69,18 @@ function Card({ a, app, now, showAgent, onOpenAgent }: { a: Approval; app: AppSt
         </div>
       )}
       {open && <pre className="approval-input">{typeof a.input === 'string' ? a.input : JSON.stringify(a.input, null, 2)}</pre>}
+      {editing ? (
+        <EditForm a={a} onCancel={() => setEditing(false)} />
+      ) : (
       <div className="approval-actions">
         <button className="btn primary small" disabled={busy} onClick={() => answer('approve')}>
           <Check size={12} /> Approve
         </button>
+        {kind && (
+          <button className="btn small" disabled={busy} title="Change what it will do, then approve" onClick={() => setEditing(true)}>
+            <Pencil size={12} /> Edit
+          </button>
+        )}
         <button className="btn small" disabled={busy} onClick={() => answer('deny')}>
           <X size={12} /> Decline
         </button>
@@ -94,7 +105,162 @@ function Card({ a, app, now, showAgent, onOpenAgent }: { a: Approval; app: AppSt
           </button>
         )}
       </div>
+      )}
       {err && <p className="hint err">{err}</p>}
+    </div>
+  );
+}
+
+/** Change the step before approving it: a form for emails, commands, file content and n8n inputs,
+ *  raw JSON for anything else. An edit that makes the step riskier asks for a second click. */
+function EditForm({ a, onCancel }: { a: Approval; onCancel: () => void }) {
+  const input = (a.input ?? {}) as Record<string, any>;
+  const kind = editKind(a.tool, input)!;
+  const fields = editFields(kind, a.tool, input);
+  const show = (v: any, json?: boolean) => (json ? JSON.stringify(v ?? {}, null, 2) : Array.isArray(v) ? v.join(', ') : v == null ? '' : String(v));
+  const [vals, setVals] = useState<Record<string, string>>(() =>
+    kind === 'json' ? { _json: JSON.stringify(input, null, 2) } : Object.fromEntries(fields.map((f) => [f.key, show(input[f.key], f.json)])),
+  );
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [risk, setRisk] = useState<{ reason: string; edited: unknown } | null>(null);
+
+  const build = (): unknown => {
+    if (kind === 'json') {
+      try {
+        const v = JSON.parse(vals._json);
+        if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error();
+        return v;
+      } catch {
+        throw new Error('That isn’t valid JSON (it should be an object, in { }).');
+      }
+    }
+    const out: Record<string, unknown> = {};
+    for (const f of fields) {
+      if (!f.json) out[f.key] = vals[f.key];
+      else if (vals[f.key].trim()) {
+        try {
+          out[f.key] = JSON.parse(vals[f.key]);
+        } catch {
+          throw new Error(`${f.label} isn’t valid JSON.`);
+        }
+      }
+    }
+    return out;
+  };
+  const send = async (edited: unknown, confirm = false) => {
+    setBusy(true);
+    setErr('');
+    try {
+      const r = await api('POST', `/approvals/${a.id}`, { decision: 'approve', input: edited, confirm });
+      if (r?.confirm) {
+        setRisk({ reason: r.confirm, edited });
+        setBusy(false);
+      }
+    } catch (e: any) {
+      setErr(e.message);
+      setBusy(false);
+    }
+  };
+  const submit = () => {
+    try {
+      void send(build());
+    } catch (e: any) {
+      setErr(e.message);
+    }
+  };
+
+  if (risk)
+    return (
+      <div className="approval-edit">
+        <p className="approval-risk">
+          <ShieldAlert size={13} /> Your change makes this riskier: {risk.reason}. Approve it anyway?
+        </p>
+        <div className="approval-actions">
+          <button className="btn primary small" disabled={busy} onClick={() => send(risk.edited, true)}>
+            <Check size={12} /> Yes, approve with changes
+          </button>
+          <button className="btn small" disabled={busy} onClick={() => setRisk(null)}>
+            Back to editing
+          </button>
+        </div>
+        {err && <p className="hint err">{err}</p>}
+      </div>
+    );
+  return (
+    <div className="approval-edit">
+      {kind === 'json' ? (
+        <label className="approval-field">
+          <span>What it will run (JSON)</span>
+          <textarea rows={8} spellCheck={false} className="mono" value={vals._json} onChange={(e) => setVals({ _json: e.target.value })} />
+        </label>
+      ) : (
+        fields.map((f) => (
+          <label key={f.key} className="approval-field">
+            <span>{f.label}</span>
+            {f.multiline ? (
+              <textarea
+                rows={f.json ? 4 : f.key === 'command' ? 3 : 6}
+                spellCheck={!f.json && f.key !== 'command'}
+                className={f.json || f.key === 'command' ? 'mono' : ''}
+                value={vals[f.key]}
+                onChange={(e) => setVals({ ...vals, [f.key]: e.target.value })}
+              />
+            ) : (
+              <input value={vals[f.key]} placeholder={f.list ? 'name@example.com, …' : ''} onChange={(e) => setVals({ ...vals, [f.key]: e.target.value })} />
+            )}
+          </label>
+        ))
+      )}
+      <div className="approval-actions">
+        <button className="btn primary small" disabled={busy} onClick={submit}>
+          <Check size={12} /> Approve with changes
+        </button>
+        <button className="btn small" disabled={busy} onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+      {err && <p className="hint err">{err}</p>}
+    </div>
+  );
+}
+
+/** The last answers, with what changed when a step was approved with changes. */
+export function ApprovalHistory({ app }: { app: AppState }) {
+  const done = app.approvals.filter((a) => a.status !== 'pending').slice(-12).reverse();
+  if (!done.length) return null;
+  const label = (a: Approval) =>
+    a.status === 'approved' ? (a.editNote ? 'Approved with changes' : a.always ? 'Approved, always' : 'Approved') : a.status === 'denied' ? 'Declined' : a.decidedBy === 'timeout' ? 'No answer, skipped' : 'Cancelled';
+  return (
+    <div className="approval-history">
+      {done.map((a) => (
+        <div key={a.id} className="approval-past">
+          <div className="approval-past-head">
+            <span className={`approval-tag ${a.status}${a.editNote ? ' edited' : ''}`}>{label(a)}</span>
+            <span className="approval-past-what">{a.summary}</span>
+            <span className="approval-past-when">{new Date(a.decidedAt ?? a.createdAt).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span>
+          </div>
+          {a.editNote && <BeforeAfter before={a.input} after={a.editedInput} />}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function BeforeAfter({ before, after }: { before: unknown; after: unknown }) {
+  const b = (before ?? {}) as Record<string, unknown>;
+  const n = (after ?? {}) as Record<string, unknown>;
+  const text = (v: unknown) => (typeof v === 'string' ? v : Array.isArray(v) ? v.join(', ') : v == null ? '(none)' : JSON.stringify(v, null, 1));
+  const keys = [...new Set([...Object.keys(b), ...Object.keys(n)])].filter((k) => JSON.stringify(b[k]) !== JSON.stringify(n[k]));
+  return (
+    <div className="before-after">
+      {keys.map((k) => (
+        <div key={k} className="ba-row">
+          <span className="ba-key">{k}</span>
+          <del>{text(b[k])}</del>
+          <ins>{text(n[k])}</ins>
+        </div>
+      ))}
     </div>
   );
 }

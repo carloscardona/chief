@@ -102,6 +102,26 @@ Codex agents can't pause to ask, so Chief prefers Claude agents for risky work.
 `send_email` or `edit_calendar` access, and each send, reply, forward or calendar change waits
 for your yes, showing the recipients, subject and text. These can't be "always allowed".
 
+**Edit before approving.** Most cards have an **Edit** button next to Approve and Decline. It opens
+what the agent is about to do as a form: recipients, subject and body for an email; the command for
+a shell step; the content for a file write or edit; the inputs for an n8n run; raw JSON (checked
+before it's sent) for anything else. **Approve with changes** runs your version instead:
+- **What you can't change:** the file a write goes to, the message being replied to, or which
+  workflow runs. Steps that only name their target, like deleting a calendar event or publishing a
+  workflow, have no Edit button. Decline those instead.
+- **A second click for riskier edits:** Chief's rules check your edit again. If it makes the step
+  riskier (a new recipient, a new web address, a different git remote, or a risk the original
+  didn't have), it asks you to confirm.
+- **The agent is told:** after the step runs, a Claude agent gets a note saying what you changed.
+  Local agents can't take that note (they run without hooks), so they only see the result. An n8n
+  run's note comes back with its result.
+- **The record:** the agent's transcript says "You approved with changes", and Settings › Safety ›
+  *Recent answers* shows a before/after of each edited step. *Always allow* isn't offered for a
+  step you changed.
+
+Under the hood: Claude Code's approval tool answers `{"behavior":"allow","updatedInput":…}`, and a
+PostToolUse hook adds the note. Tests are in `server/approvalEdit.test.ts`.
+
 ## Mac app
 
 `npm run mac` builds Chief.app (Swift, no Xcode needed) and installs it to `~/Applications/Chief.app`. The app:
