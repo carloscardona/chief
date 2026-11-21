@@ -157,13 +157,15 @@ t('it picks up its earlier session on the provider Chief is on now', pm.sessionI
 t('… and keeps the other provider’s session for later', pm.savedSessions?.codex?.id === 'dv-codex', pm.savedSessions);
 await until(idle);
 agents.userMessage('Back to main.');
-await until(() => state.pmActiveThread === 'main' && idle());
-t(
-  'leaving it saves both sessions with the conversation',
-  state.pmThreads[denver.id]?.sessionId === 'dv-mock-earlier' && state.pmThreads[denver.id]?.savedSessions?.codex?.id === 'dv-codex',
-  state.pmThreads[denver.id],
-);
-t('… and the main chat gets its own session back', pm.sessionId === 'main-mock', pm.sessionId);
+// Wait for Chief's answer in the main chat. Reports from agents the demo Chief started may move it
+// to other conversations meanwhile, so read each conversation's session wherever Chief is now.
+await until(() => readEvents('pm').some((e) => e.kind === 'text' && readEvents('pm').findIndex((u) => u.text === 'Back to main.') < readEvents('pm').indexOf(e)) && idle());
+const sessionOf = (th: string) =>
+  (state.pmActiveThread || 'main') === th
+    ? { sessionId: pm.sessionId, savedSessions: pm.savedSessions }
+    : { sessionId: state.pmThreads[th]?.sessionId, savedSessions: state.pmThreads[th]?.savedSessions };
+t('leaving it saves both sessions with the conversation', sessionOf(denver.id).sessionId === 'dv-mock-earlier' && sessionOf(denver.id).savedSessions?.codex?.id === 'dv-codex', sessionOf(denver.id));
+t('… and the main chat keeps its own session', sessionOf('main').sessionId === 'main-mock', sessionOf('main'));
 // A session on the other provider that's too old to pick up: a fresh one, told the recent chat.
 state.pmThreads[denver.id] = { sessionId: 'dv-codex', sessionLive: true, provider: 'codex', savedSessions: { mock: { id: 'dv-mock-stale', live: true, at: Date.now() - 2 * 86_400_000 } } };
 agents.userMessage('And now?', undefined, denver.id);
