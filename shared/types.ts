@@ -224,6 +224,20 @@ export interface Notebook {
   exists: boolean;
 }
 
+/** An action with effects outside Chief that was done: approved by the user, or run automatically.
+ *  Used to catch repeats after a retry, a provider switch or a restart. */
+export interface LedgerEntry {
+  /** Hash of the tool and its input. */
+  key: string;
+  tool: string;
+  summary: string;
+  agentId: string;
+  projectId?: string;
+  taskId?: string;
+  at: number;
+  via: 'approved' | 'auto';
+}
+
 /** One thing waiting for Chief's next turn. */
 export interface PMQueued {
   kind: 'user' | 'update' | 'scheduled' | 'bot';
@@ -295,6 +309,9 @@ export interface Settings {
   models: Record<RealProvider, { on: Record<string, boolean>; added: string[] }>;
   /** Where local agents' web searches go (Chief runs them; local models have no search of their own). */
   localSearch: 'duckduckgo' | 'brave' | 'off';
+  /** Limits on each worker turn (a follow-up gets a fresh allowance). 0 means no limit. Time spent
+   *  waiting for the user's approvals doesn't count. Cost applies to Claude workers. */
+  agentLimits: { minutes: number; toolCalls: number; costUsd: number };
 }
 
 /** One check-in: what Chief's review found, and whether it woke Chief to deal with it. */
@@ -445,6 +462,8 @@ export interface AppState {
   /** What waits for Chief's next turn (your messages, agent reports, scheduled runs). Saved, so a
    *  restart doesn't lose it; bot messages aren't kept (they're answered as failed on restart). */
   pmInbox: PMQueued[];
+  /** Actions with outside effects that were done (see LedgerEntry). */
+  ledger: LedgerEntry[];
   /** Recent check-ins, newest last. */
   checkins: CheckinRun[];
   /** When the next scheduled check-in is. */

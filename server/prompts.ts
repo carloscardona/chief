@@ -121,6 +121,11 @@ const clip = (s: string, n: number) => {
   return one.length > n ? one.slice(0, n - 1) + '…' : one;
 };
 
+/** How much of memory goes into each Chief turn; the rest is a recall_memory away. */
+export const MEMORY_BUDGET = 2500;
+/** Finished agents shown per project (busy ones always are). */
+const RECENT_AGENTS = 3;
+
 export function snapshot(state: AppState): string {
   const lines: string[] = [`now: ${new Date().toString()}`];
   const h = state.health;
@@ -171,8 +176,17 @@ export function snapshot(state: AppState): string {
     for (const p of state.playbooks) lines.push(`  - ${p.slug}: ${p.name}. Use when: ${p.useWhen || p.description}`);
   }
   if (state.memory.length) {
+    // The newest memories, up to a budget; recall_memory finds the rest.
+    const shown: string[] = [];
+    let used = 0;
+    for (const m of [...state.memory].reverse()) {
+      if (used + m.length > MEMORY_BUDGET && shown.length) break;
+      shown.unshift(m);
+      used += m.length;
+    }
     lines.push('memory:');
-    for (const m of state.memory) lines.push(`  - ${m}`);
+    for (const m of shown) lines.push(`  - ${m}`);
+    if (shown.length < state.memory.length) lines.push(`  … ${state.memory.length - shown.length} older memories (recall_memory to search them)`);
   }
   const now = Date.now();
   const active = state.schedules.filter((s) => s.status !== 'done').sort((a, b) => a.nextRun - b.nextRun);
@@ -189,20 +203,36 @@ export function snapshot(state: AppState): string {
     const tail = a.status === 'running' ? clip(a.activity, 80) : a.status === 'failed' ? clip(a.error, 120) : '';
     return `    agent ${a.id} "${a.name}" [${a.provider}] ${a.status}${a.taskId ? ` task=${a.taskId}` : ''}${tail ? ` — ${tail}` : ''}`;
   };
+  // Busy agents, then the most recently finished few; the rest are a count (list_projects / get_agent).
+  const agentLines = (list: Agent[], indent = '') => {
+    const live = list.filter((a) => a.status === 'running' || a.status === 'queued');
+    const ended = list.filter((a) => !live.includes(a)).sort((a, b) => (b.endedAt ?? b.updatedAt) - (a.endedAt ?? a.updatedAt));
+    const out = [...live, ...ended.slice(0, RECENT_AGENTS)].map((a) => indent + describe(a));
+    if (ended.length > RECENT_AGENTS) out.push(`${indent}    … ${ended.length - RECENT_AGENTS} older agents (list_projects / get_agent)`);
+    return out;
+  };
   if (!state.projects.length) lines.push('projects: none yet');
   for (const p of state.projects) {
+    const tasks = state.tasks.filter((t) => t.projectId === p.id);
+    const done = tasks.filter((t) => t.status === 'done');
+    if (p.status === 'done') {
+      // A finished project: one line.
+      lines.push(`project ${p.id} "${p.name}" [done] ${tasks.length} tasks; details with list_projects / read_notebook`);
+      continue;
+    }
     lines.push(`project ${p.id} "${p.name}" [${p.status}] path=${p.path}`);
     if (p.description) lines.push(`  about: ${clip(p.description, 300)}`);
     if (p.notes) lines.push(`  notes: ${clip(p.notes, 400)}`);
     lines.push(...notebookLines(p));
-    for (const t of state.tasks.filter((t) => t.projectId === p.id))
+    for (const t of tasks.filter((t) => t.status !== 'done'))
       lines.push(`  task ${t.id} [${t.status}]${t.due ? ` due ${t.due}` : ''} ${clip(t.title, 120)}${t.notes ? ` — ${clip(t.notes, 160)}` : ''}`);
-    for (const a of workers.filter((a) => a.projectId === p.id)) lines.push(describe(a));
+    if (done.length) lines.push(`  + ${done.length} done task${done.length > 1 ? 's' : ''}: ${done.map((t) => t.id).join(', ')}`);
+    lines.push(...agentLines(workers.filter((a) => a.projectId === p.id)));
   }
   const loose = workers.filter((a) => !a.projectId);
   if (loose.length) {
     lines.push('agents without a project:');
-    for (const a of loose) lines.push(describe(a));
+    lines.push(...agentLines(loose));
   }
   return lines.join('\n');
 }

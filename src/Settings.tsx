@@ -142,6 +142,16 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
       }
       continue;
     }
+    if (k === 'agentLimits') {
+      const names: Record<string, [string, (x: number) => string]> = {
+        minutes: ['Time per agent turn', (x) => (x ? `${x} min` : 'no limit')],
+        toolCalls: ['Tool calls per agent turn', (x) => (x ? String(x) : 'no limit')],
+        costUsd: ['Cost per Claude agent turn', (x) => (x ? `$${x}` : 'no limit')],
+      };
+      for (const f of ['minutes', 'toolCalls', 'costUsd'] as const)
+        if (v?.[f] !== undefined && v[f] !== was?.[f]) changes.push({ key: `agentLimits.${f}`, section: 'models', text: `${names[f][0]}: ${names[f][1](was?.[f])} → ${names[f][1](v[f])}` });
+      continue;
+    }
     if (k === 'connectors') {
       for (const c of ['email', 'calendar'] as const)
         if (v?.[c] !== undefined && v[c] !== was[c]) changes.push({ key: `connectors.${c}`, section: 'email', text: `${c === 'email' ? 'Gmail' : 'Google Calendar'}: ${v[c] ? 'on' : 'off'}` });
@@ -328,6 +338,26 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
             </div>
           )}
 
+          {!app.mock && (
+            <div className="agent-limits">
+              <h4>Limits per agent turn</h4>
+              <p className="hint">
+                An agent that reaches one is stopped and Chief is told, so a stuck agent can’t run on. Each message to an agent starts a fresh allowance. Time spent waiting for your OK doesn’t count. Cost applies to Claude agents (Codex and local ones have no cost figure). 0 means no limit.
+              </p>
+              <div className="grid3">
+                <Field label="Minutes">
+                  <input type="number" min={0} max={1440} value={s.agentLimits.minutes} onChange={(e) => save({ agentLimits: { ...s.agentLimits, minutes: Number(e.target.value) } })} />
+                </Field>
+                <Field label="Tool calls">
+                  <input type="number" min={0} max={5000} value={s.agentLimits.toolCalls} onChange={(e) => save({ agentLimits: { ...s.agentLimits, toolCalls: Number(e.target.value) } })} />
+                </Field>
+                <Field label="Cost (US$)">
+                  <input type="number" min={0} max={1000} step={0.5} value={s.agentLimits.costUsd} onChange={(e) => save({ agentLimits: { ...s.agentLimits, costUsd: Number(e.target.value) } })} />
+                </Field>
+              </div>
+            </div>
+          )}
+
           {!app.mock && <LocalSearch app={app} value={s.localSearch} onChange={(v) => save({ localSearch: v })} />}
 
           {!app.mock && (
@@ -501,6 +531,7 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
           </>)}
 
           {section === 'memory' && (<>
+          <ContextSize />
           <h3>What Chief remembers about you</h3>
           {app.memory.length === 0 ? (
             <p className="hint">Nothing yet. Chief saves durable facts and preferences here as it learns them; you can also just tell it to remember something.</p>
@@ -562,6 +593,24 @@ function Detail({ text, ok }: { text: string; ok: boolean }) {
     <span className={`provider-detail ${ok ? 'ok' : ''}`}>
       {parts.map((p, i) => (i % 2 ? <code key={i}>{p}</code> : p))}
     </span>
+  );
+}
+
+/** What Chief reads at the start of every turn, so its growth is visible. */
+function ContextSize() {
+  const [c, setC] = useState<{ tokens: number; parts: { instructions: number; tools: number; status: number }; memories: number } | null>(null);
+  useEffect(() => {
+    fetch('/api/context')
+      .then((r) => (r.ok ? r.json() : null))
+      .then(setC)
+      .catch(() => setC(null));
+  }, []);
+  if (!c) return null;
+  const k = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
+  return (
+    <p className={`hint context-size ${c.tokens > 20_000 ? 'warn' : ''}`}>
+      Chief reads about <b>{k(c.tokens)} tokens</b> at the start of every turn: instructions {k(c.parts.instructions)}, tools {k(c.parts.tools)}, and the current status (projects, agents, memory) {k(c.parts.status)}. Only your newest memories are included each time; Chief can search the rest.
+    </p>
   );
 }
 

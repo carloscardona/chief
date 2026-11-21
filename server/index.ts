@@ -16,7 +16,7 @@ import { setMacAppCheck } from './notify.ts';
 import { stopLocal } from './lmstudio.ts';
 import { connectTools, deleteAgent, resumePM, messageAgent, pm, redoAgent, resetPM, retryLimited, stopAgent, undoAgent, userMessage } from './agents.ts';
 import { fileDiff } from './checkpoints.ts';
-import { callTool, mcpHandler, toolsVersion, workerMcpHandler } from './tools.ts';
+import { callTool, contextSize, mcpHandler, toolsVersion, warnIfLarge, workerMcpHandler } from './tools.ts';
 import { checkHealth, childEnv, killAll, testModel } from './providers.ts';
 import { publishSearch, saveBraveKey, searchWeb } from './search.ts';
 import { startBackups } from './backup.ts';
@@ -45,6 +45,8 @@ startCheckins();
 startN8n();
 startNotebooks();
 startBackups();
+// Chief's per-turn context: logged if it grows unusually large.
+setInterval(warnIfLarge, 10 * 60_000).unref();
 setChiefUrl(`http://${HOST}:${PORT}`);
 onApprovalAsked((a, agent) => {
   const project = state.projects.find((p) => p.id === agent.projectId);
@@ -389,6 +391,15 @@ app.post('/api/settings', wrap(async (req) => {
     }
   if (b.models && typeof b.models === 'object') s.models = cleanModelPrefs(b.models, s.models);
   if (['duckduckgo', 'brave', 'off'].includes(b.localSearch)) s.localSearch = b.localSearch;
+  if (b.agentLimits && typeof b.agentLimits === 'object') {
+    const n = (v: unknown, max: number) => (Number.isFinite(Number(v)) && Number(v) >= 0 ? Math.min(max, Number(v)) : undefined);
+    const L = b.agentLimits;
+    s.agentLimits = {
+      minutes: Math.round(n(L.minutes, 24 * 60) ?? s.agentLimits.minutes),
+      toolCalls: Math.round(n(L.toolCalls, 5000) ?? s.agentLimits.toolCalls),
+      costUsd: Math.round((n(L.costUsd, 1000) ?? s.agentLimits.costUsd) * 100) / 100,
+    };
+  }
   resetOffDefaults(s, state.health);
   if (typeof b.localBaseUrl === 'string') {
     const url = b.localBaseUrl.trim().replace(/\/+$/, '') || 'http://localhost:1234';
@@ -571,6 +582,8 @@ app.post('/api/search/test', wrap(async (req) => {
   const results = await searchWeb(q, 3);
   return { query: q, results };
 }));
+// What Chief reads at the start of each turn, by part (Settings › Memory shows it).
+app.get('/api/context', wrap(() => contextSize()));
 // Settings › Models: load the Codex and LM Studio model lists again.
 app.post('/api/models/refresh', wrap(async () => {
   await refreshHealth(true);

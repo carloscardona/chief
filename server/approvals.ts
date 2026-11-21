@@ -7,8 +7,11 @@ import { addEvent, changed, getAgent, state, uid } from './store.ts';
 import { check, ruleKey } from './policy.ts';
 import { notify } from './notify.ts';
 import { setMode } from './n8n.ts';
+import { actionKey, findRepeat, record, repeatNote } from './ledger.ts';
 
 const KEEP_DECIDED = 60;
+/** Each waiting approval's fingerprint, recorded in the ledger if it's approved. */
+const pendingKeys = new Map<string, { key: string; summary: string; taskId?: string }>();
 
 let base = '';
 /** Chief's own address, set once the server knows its port. */
@@ -106,19 +109,23 @@ export const onApprovalAsked = (fn: (a: Approval, agent: Agent) => void) => (onA
 export async function askUser(agent: Agent, q: { tool: string; summary: string; reason: string; input: unknown; toolUseId?: string }): Promise<{ allow: boolean; message?: string }> {
   const now = Date.now();
   const timeoutMs = Math.max(1, state.settings.approvalTimeoutMin) * 60_000;
+  // The same step done before (a retry, a provider switch, a restart)? Say so; Carlos still decides.
+  const key = actionKey(q.tool, q.input);
+  const repeat = repeatNote(findRepeat(key, { projectId: agent.projectId, agentId: agent.id }));
   const a: Approval = {
     id: uid('ap'),
     agentId: agent.id,
     projectId: agent.projectId,
     tool: q.tool,
-    summary: q.summary,
-    reason: q.reason,
+    summary: repeat ? `Looks like a repeat: ${q.summary}` : q.summary,
+    reason: repeat ? `${q.reason}. Careful: ${repeat}` : q.reason,
     input: q.input,
     status: 'pending',
     createdAt: now,
     expiresAt: now + timeoutMs,
   };
   state.approvals.push(a);
+  pendingKeys.set(a.id, { key, summary: q.summary, taskId: agent.taskId });
   if (q.toolUseId) byToolUse.set(q.toolUseId, a.id);
   const before = agent.activity;
   if (agent.role === 'worker') agent.activity = `Waiting for your OK: ${a.summary}`;
@@ -151,6 +158,10 @@ function finish(id: string, status: 'approved' | 'denied' | 'expired', by: Appro
   a.decidedBy = by;
   a.decidedAt = Date.now();
   waiters.delete(id);
+  // An approved step happens now: remember it, so a later identical one is flagged as a repeat.
+  const k = pendingKeys.get(id);
+  pendingKeys.delete(id);
+  if (status === 'approved' && k) record({ key: k.key, tool: a.tool, summary: k.summary, agentId: a.agentId, projectId: a.projectId, taskId: k.taskId, via: 'approved' });
   if (w) clearTimeout(w.timer);
   const agent = getAgent(a.agentId);
   const label = status === 'approved' ? 'You approved' : status === 'denied' ? 'You declined' : by === 'timeout' ? 'No answer in time for' : 'Cancelled';

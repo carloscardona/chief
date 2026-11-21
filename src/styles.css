@@ -3132,3 +3132,28 @@ p {
 .nb-old {
   margin: 4px 0;
 }
+
+/* Settings › Models: limits per agent turn */
+.agent-limits {
+  margin-top: 16px;
+}
+.agent-limits h4 {
+  margin: 0 0 4px;
+  font-size: 13px;
+}
+.grid3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.grid3 input {
+  width: 100%;
+}
+@media (max-width: 560px) {
+  .grid3 {
+    grid-template-columns: 1fr;
+  }
+}
+.context-size {
+  margin-bottom: 14px;
+}

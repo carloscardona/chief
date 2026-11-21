@@ -1,6 +1,7 @@
 import { modelState } from '../shared/models.ts';
 import { newTurn, recordProblem, turnPlaybooks } from './playbooks.ts';
 import { fileReport } from './notebook.ts';
+import { doneFor } from './ledger.ts';
 import { emit } from './n8n.ts';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -22,6 +23,36 @@ import { PROVIDER_NAME, clearLimit, fallbackFor, fmtTime, isLimitText, isLimited
 const handles = new Map<string, TurnHandle>();
 /** Turns that have started but are still getting ready (LM Studio loading a model) before their process runs. */
 const preparing = new Set<string>();
+/** Each worker turn's start, for the per-turn limits (Settings › Models). */
+const turnInfo = new Map<string, { at: number; tools0: number }>();
+/** Workers stopped because they reached a limit, and which one: reported, not silent. */
+const limitStops = new Map<string, string>();
+
+/** Time a worker spent waiting for Carlos's answers since `since`: it doesn't count against its limit. */
+function approvalWaitMs(agentId: string, since: number) {
+  const now = Date.now();
+  return state.approvals
+    .filter((a) => a.agentId === agentId && a.createdAt >= since)
+    .reduce((ms, a) => ms + Math.max(0, (a.decidedAt ?? now) - a.createdAt), 0);
+}
+
+/** Stop a worker's turn if it went past a limit. */
+export function checkLimits(agent: Agent, now = Date.now()) {
+  if (agent.role !== 'worker' || agent.quick || agent.status !== 'running' || limitStops.has(agent.id)) return;
+  const t = turnInfo.get(agent.id);
+  if (!t) return;
+  const L = state.settings.agentLimits;
+  let reason = '';
+  if (L.toolCalls > 0 && agent.toolCalls - t.tools0 >= L.toolCalls) reason = `the limit of ${L.toolCalls} tool calls per turn`;
+  else if (L.minutes > 0 && now - t.at - approvalWaitMs(agent.id, t.at) > L.minutes * 60_000) reason = `the limit of ${L.minutes} minute${L.minutes === 1 ? '' : 's'} per turn`;
+  if (!reason) return;
+  limitStops.set(agent.id, reason);
+  addEvent(agent.id, { kind: 'notice', text: `Stopped at ${reason} (Settings › Models)` });
+  stopAgent(agent.id);
+}
+setInterval(() => {
+  for (const a of state.agents) if (a.role === 'worker' && a.status === 'running') checkLimits(a);
+}, 30_000).unref();
 /** Follow-ups that arrived while a worker was mid-turn. */
 const inbox = new Map<string, string[]>();
 /** Chief's waiting line. It lives in the saved state, so a restart doesn't lose it. */
@@ -230,6 +261,12 @@ export function messageAgent(id: string, text: string, from: 'user' | 'manager')
   if (agent.status === 'running' || agent.status === 'queued') {
     inbox.set(id, [...(inbox.get(id) ?? []), text]);
     return agent.status === 'running' ? 'queued: the agent is mid-turn and will get this when it finishes' : 'queued';
+  }
+  // Carrying on after it was stopped (a restart, a limit, the Stop button) or failed: say what's
+  // already been done, so nothing with outside effects happens twice.
+  if (agent.status === 'stopped' || agent.status === 'failed') {
+    const done = doneFor(agent);
+    if (done) text = `(Note from Chief: ${done})\n\n${text}`;
   }
   if (!routeAround(agent)) {
     inbox.set(id, [...(inbox.get(id) ?? []), text]);
@@ -455,7 +492,7 @@ function startTurn(agent: Agent, message: string, retried = false) {
   const movedFrom = agent.role === 'worker' ? handoff.get(agent.id) : undefined;
   if (movedFrom) handoff.delete(agent.id);
   const note = movedFrom
-    ? `(Note from Chief: this work started on ${PROVIDER_NAME[movedFrom]}, which stopped when its usage limit ran out. You're taking over in the same folder${resume ? '' : ' with a fresh conversation'}: check what's already done there before redoing anything, then carry on.)`
+    ? `(Note from Chief: this work started on ${PROVIDER_NAME[movedFrom]}, which stopped when its usage limit ran out. You're taking over in the same folder${resume ? '' : ' with a fresh conversation'}: check what's already done there before redoing anything, then carry on.${doneFor(agent) ? ` ${doneFor(agent)}` : ''})`
     : '';
   // A worker with no conversation to resume needs its original brief again.
   const prompt = agent.quick
@@ -470,6 +507,7 @@ function startTurn(agent: Agent, message: string, retried = false) {
   agent.activity = 'Starting…';
   agent.error = '';
   agent.startedAt = now;
+  if (agent.role === 'worker' && !agent.quick) turnInfo.set(agent.id, { at: now, tools0: agent.toolCalls });
   agent.endedAt = undefined;
   agent.updatedAt = now;
   agent.subagents = agent.subagents.filter((s) => s.done);
@@ -509,6 +547,7 @@ function startTurn(agent: Agent, message: string, retried = false) {
         break;
       case 'tool': {
         agent.toolCalls++;
+        checkLimits(agent);
         const d = describeTool(n.name, n.input);
         agent.activity = d.detail ? `${d.label} · ${d.detail}` : d.label;
         if (!n.parent && (n.name === 'Agent' || n.name === 'Task'))
@@ -571,6 +610,13 @@ function startTurn(agent: Agent, message: string, retried = false) {
     Promise.all(prep).finally(() => {
       preparing.delete(agent.id);
       if (stopping.delete(agent.id)) {
+        // A limit reached while it was still getting ready: reported like any other limit stop.
+        const reason = limitStops.get(agent.id);
+        if (reason) {
+          limitStops.delete(agent.id);
+          turnInfo.delete(agent.id);
+          return failBeforeStart(agent, `Stopped at ${reason} (Settings › Models), before it started. Decide whether it needs more room: message it to continue, or narrow the job.`);
+        }
         agent.status = agent.role === 'pm' ? 'done' : 'stopped';
         agent.activity = '';
         agent.endedAt = Date.now();
@@ -587,6 +633,7 @@ function startTurn(agent: Agent, message: string, retried = false) {
   const handle = runTurn({
     provider: agent.provider,
     role: agent.role,
+    maxBudgetUsd: agent.role === 'worker' && !agent.quick ? state.settings.agentLimits.costUsd : undefined,
     prompt,
     systemPrompt: agent.role === 'pm' ? PM_SYSTEM : workerSystem(agent, project),
     cwd: agent.cwd,
@@ -622,16 +669,26 @@ function startTurn(agent: Agent, message: string, retried = false) {
     // (e.g. a tool call that gave up waiting) instead of leaving them in Carlos's inbox.
     if (agent.role === 'worker') cancelFor(agent.id);
     if (agent.role === 'worker' && !agent.quick) void afterSnapshot(agent);
-    const wasStopped = stopping.delete(agent.id);
+    const stoppedByUser = stopping.delete(agent.id);
     const res = result as Extract<Norm, { kind: 'result' }> | null;
-    const ok = !wasStopped && !!res && !res.isError;
-    const failure = ok || wasStopped ? '' : res?.text || lastError || stderr || `The agent process exited with code ${code} before finishing.`;
+    // A limit (Settings › Models) ended the turn: Chief's own stop, or Claude Code's budget cap.
+    const budgetHit = agent.role === 'worker' && !stoppedByUser && /max[_ -]?budget|budget (limit|exceeded)|exceeded.*budget/i.test(`${res?.text ?? ''} ${lastError} ${stderr ?? ''}`);
+    const limitReason = limitStops.get(agent.id) ?? (budgetHit ? `the cost limit of $${state.settings.agentLimits.costUsd} per turn` : '');
+    limitStops.delete(agent.id);
+    turnInfo.delete(agent.id);
+    const wasStopped = stoppedByUser && !limitReason;
+    const ok = !wasStopped && !limitReason && !!res && !res.isError;
+    const failure = limitReason
+      ? `Stopped at ${limitReason} (Settings › Models). Decide whether it needs more room: message it to continue (a new turn gets a fresh allowance), or narrow the job.`
+      : ok || wasStopped
+        ? ''
+        : res?.text || lastError || stderr || `The agent process exited with code ${code} before finishing.`;
 
     // It worked, so whatever limit Chief thought this provider had is over.
     if (ok && isLimited(agent.provider)) clearLimit(agent.provider);
     // The subscription's usage limit is used up: move the work to another provider, or hold it.
     const lim = limit as Extract<Norm, { kind: 'limit' }> | null;
-    if (!ok && !wasStopped && agent.provider !== 'mock' && (lim || isLimitText(failure) || isLimitText(lastError))) {
+    if (!ok && !wasStopped && !limitReason && agent.provider !== 'mock' && (lim || isLimitText(failure) || isLimitText(lastError))) {
       limitHit(agent, { resetsAt: lim?.resetsAt, kind: lim?.type, text: [failure, lastError].find(isLimitText) || failure });
       agent.activity = '';
       agent.subagents.forEach((s) => (s.done = true));
@@ -667,7 +724,7 @@ function startTurn(agent: Agent, message: string, retried = false) {
 
     // The CLI and Chief can disagree about whether a session exists (e.g. a first turn that died
     // before the session was saved). Flip our belief and try once more.
-    if (!ok && !wasStopped && !retried && viaClaude(agent)) {
+    if (!ok && !wasStopped && !limitReason && !retried && viaClaude(agent)) {
       const missing = /no conversation found/i.test(failure);
       const taken = /already in use/i.test(failure);
       if (missing || taken) {

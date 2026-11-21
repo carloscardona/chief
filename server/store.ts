@@ -61,6 +61,7 @@ const defaultSettings: Settings = {
   checkins: { mode: 'morning', morning: '08:00', evening: '18:00', allClear: false },
   models: emptyModelPrefs(),
   localSearch: 'duckduckgo',
+  agentLimits: { minutes: 60, toolCalls: 250, costUsd: 5 },
 };
 
 const blankHealth = { installed: false, loggedIn: false, version: '', detail: 'checking…' };
@@ -116,6 +117,7 @@ function load(): AppState {
       checkins: { ...defaultSettings.checkins, ...(saved.settings?.checkins ?? {}) },
       paused: { ...(saved.settings?.paused ?? {}) },
       models: withModels(saved.settings),
+      agentLimits: { ...defaultSettings.agentLimits, ...(saved.settings?.agentLimits ?? {}) },
     },
     limits: saved.limits ?? {},
     bot: { enabled: false },
@@ -125,6 +127,7 @@ function load(): AppState {
     playbooks: [],
     notebooks: {},
     botMessages: saved.botMessages ?? [],
+    ledger: Array.isArray(saved.ledger) ? saved.ledger : [],
     pmInbox: (Array.isArray(saved.pmInbox) ? saved.pmInbox : []).filter((i: any) => i && i.kind !== 'bot' && ['user', 'update', 'scheduled'].includes(i.kind) && typeof i.text === 'string'),
     checkins: saved.checkins ?? [],
     memory: saved.memory ?? [],

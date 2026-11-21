@@ -12,6 +12,10 @@ import { gatherInputs } from './quick.ts';
 import { getPlaybook, listPlaybooks, savePlaybook, recordProblem } from './playbooks.ts';
 import { fetchUrl } from './web.ts';
 import { searchText } from './search.ts';
+import { actionKey, findRepeat, record } from './ledger.ts';
+import { PM_SYSTEM, snapshot } from './prompts.ts';
+/** An automatic n8n run repeated this soon, with the same input, asks first. */
+const AUTO_REPEAT_MS = 30 * 60_000;
 import { addNote, notebookFor, raiseFlag, refreshNotebooks, resolveFlag, reviseNote, setNotes } from './notebook.ts';
 import { askUser } from './approvals.ts';
 import { buildEnabled, buildSlots, connected, findWorkflow, labelOf, runWorkflow, workflowDetails, workflowsForPM, type RunArgs, type RunResult } from './n8n.ts';
@@ -568,6 +572,16 @@ export const tools: Record<string, Tool> = {
       return { ok: true, saved: state.memory.length };
     },
   },
+  recall_memory: {
+    description: 'Search everything you remembered about the user, including older memories the <state> block leaves out. With no query, lists them all (oldest first).',
+    schema: { query: str('Optional words to look for, e.g. "seats" or "hotel"') },
+    run: ({ query }) => {
+      const words = String(query ?? '').toLowerCase().split(/\s+/).filter(Boolean);
+      const all = state.memory.map((m, i) => ({ n: i + 1, text: m }));
+      const hits = words.length ? all.filter((m) => words.some((w) => m.text.toLowerCase().includes(w))) : all;
+      return { total: state.memory.length, found: hits.length, memories: hits.slice(-200) };
+    },
+  },
 };
 
 const sleep = (ms: number) => new Promise<null>((r) => setTimeout(() => r(null), ms));
@@ -577,29 +591,42 @@ const short = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…
 async function runN8n(a: RunArgs & { why?: string }) {
   const w = await findWorkflow(String(a.workflow ?? ''));
   if (!w.active) throw new Error(`"${w.name}" isn't published in n8n, so it can't run. Ask the user to publish it in n8n.`);
-  if (w.mode === 'ask' && inBotTurn()) throw new Error(`A bot asked for this, and "${w.name}" needs the user's OK. Tell the bot the user has to ask for it (or set the workflow to run without asking in Settings › n8n).`);
   const name = labelOf(w);
   const label = `n8n “${name}”`;
-  const go = async (): Promise<RunResult> => {
+  const tool = `n8n:${name}`;
+  const input = { workflow_id: w.ref, trigger: a.trigger, input_type: a.input_type, chat_input: a.chat_input, form_data: a.form_data, body: a.body, query: a.query };
+  // The same run, with the same input, a moment ago (a retry, a repeated request)? Ask instead of running it again.
+  const key = actionKey(tool, input);
+  const repeated = w.mode === 'auto' && !!findRepeat(key, { agentId: 'pm' }, AUTO_REPEAT_MS);
+  const asks = w.mode === 'ask' || repeated;
+  if (asks && inBotTurn())
+    throw new Error(`A bot asked for this, and "${w.name}" ${repeated ? 'just ran with the same input, so running it again' : ''} needs the user's OK. Tell the bot the user has to ask for it${repeated ? '' : ' (or set the workflow to run without asking in Settings › n8n)'}.`);
+  const go = async (auto: boolean): Promise<RunResult> => {
     addEvent('pm', { kind: 'notice', text: `Running ${label}…` });
     const r = await runWorkflow(w, a).catch((e: any): RunResult => ({ workflow: w.name, status: 'error', seconds: 0, error: e.message }));
     addEvent('pm', { kind: 'notice', text: `Ran ${label}: ${r.status}${r.seconds ? `, ${r.seconds} s` : ''}${r.error ? ` (${short(r.error, 140)})` : ''}` });
+    // It started, so whatever it does happened: remember it (an approved run is remembered by the approval).
+    if (auto && r.execution_id) record({ key, tool, summary: `Run n8n workflow “${name}”`, agentId: 'pm', via: 'auto' });
     return r;
   };
   const later = (p: Promise<RunResult>, intro: string) =>
     void p.then((r) => tellPM(`${intro}\n${JSON.stringify(r, null, 1)}\nTell the user what came of it if it matters to them.`, `${label}: ${r.status}`));
-  const input = { workflow_id: w.ref, trigger: a.trigger, input_type: a.input_type, chat_input: a.chat_input, form_data: a.form_data, body: a.body, query: a.query };
-  if (w.mode === 'ask') {
+  if (asks) {
     void (async () => {
-      const ok = await askUser(pm(), { tool: `n8n:${name}`, summary: `Run n8n workflow “${name}”`, reason: a.why ? short(String(a.why), 240) : 'It runs in n8n and can change things in other apps', input });
+      const ok = await askUser(pm(), { tool, summary: `Run n8n workflow “${name}”`, reason: a.why ? short(String(a.why), 240) : 'It runs in n8n and can change things in other apps', input });
       if (!ok.allow) {
         return tellPM(`n8n workflow "${w.name}" was NOT run: the user ${/declined/.test(ok.message ?? '') ? 'declined it' : 'didn’t answer in time'}. Don't try another way; tell the user if it mattered.`, `${label} not run`);
       }
-      later(go(), `n8n workflow "${w.name}" ran after the user approved it. Result:`);
+      later(go(false), `n8n workflow "${w.name}" ran after the user approved it. Result:`);
     })();
-    return { status: 'waiting_for_ok', message: `The user was asked to approve running "${w.name}". It runs once they say yes, and you'll get the result in a later message. Tell the user it's waiting for their OK in the approvals inbox.` };
+    return {
+      status: 'waiting_for_ok',
+      message: repeated
+        ? `"${w.name}" already ran with the same input in the last ${AUTO_REPEAT_MS / 60_000} minutes, so this run waits for the user's OK. If it's a deliberate second run, tell them; you'll get the result in a later message.`
+        : `The user was asked to approve running "${w.name}". It runs once they say yes, and you'll get the result in a later message. Tell the user it's waiting for their OK in the approvals inbox.`,
+    };
   }
-  const p = go();
+  const p = go(true);
   const r = await Promise.race([p, sleep(100_000)]);
   if (r) return r;
   later(p, `n8n workflow "${w.name}" finished. Result:`);
@@ -641,6 +668,26 @@ async function callIn(set: Record<string, Tool>, name: string, args: any): Promi
 }
 
 export const callTool = (name: string, args: any) => callIn(tools, name, args);
+
+/** What Chief reads at the start of each turn: its instructions, its tools and the <state> snapshot.
+ *  Tokens are a rough estimate (about 4 characters each). */
+export function contextSize() {
+  const instructions = PM_SYSTEM.length;
+  const toolText = JSON.stringify(Object.entries(tools).map(([n, t]) => [n, t.description, t.schema])).length;
+  const status = snapshot(state).length;
+  const chars = instructions + toolText + status;
+  const tok = (c: number) => Math.round(c / 4);
+  return { tokens: tok(chars), parts: { instructions: tok(instructions), tools: tok(toolText), status: tok(status) }, memories: state.memory.length };
+}
+let warnedAt = 0;
+/** Logs once an hour while Chief's per-turn context is unusually large. */
+export function warnIfLarge() {
+  const c = contextSize();
+  if (c.tokens > 20_000 && Date.now() - warnedAt > 3_600_000) {
+    warnedAt = Date.now();
+    console.log(`[chief] Chief reads about ${c.tokens} tokens each turn (instructions ${c.parts.instructions}, tools ${c.parts.tools}, status ${c.parts.status}).`);
+  }
+}
 
 /** Changes whenever a tool's name, description or options change. */
 export const toolsVersion = createHash('sha1')

@@ -6,6 +6,7 @@ import type { Agent } from '../shared/types.ts';
 import { askUser } from './approvals.ts';
 import { buildEnabled, buildSlots, call, connected, callRaw, findWorkflow, isBuilt, listTools, recordBuilt, refOf, type Slot } from './n8n.ts';
 import { addEvent, state } from './store.ts';
+import { actionKey, findRepeat, record } from './ledger.ts';
 
 /** Only read or check: no OK needed. */
 const FREE = new Set([
@@ -121,12 +122,21 @@ async function callFor(agent: Agent, slot: Slot, name: string, args: any) {
     } catch {
       /* not one Chief may run on its own */
     }
-    if (mode !== 'auto' || args?.executionMode === 'manual') {
+    // A run that doesn't need an OK, repeated with the same input within 30 minutes, asks anyway.
+    const key = actionKey(`n8n-build:${name}`, { workflow_id: id, ...args });
+    const repeated = mode === 'auto' && args?.executionMode !== 'manual' && !!findRepeat(key, { projectId: agent.projectId, agentId: agent.id }, 30 * 60_000);
+    if (mode !== 'auto' || args?.executionMode === 'manual' || repeated) {
       const d = await details(slot, id);
       const denied = await ok(agent, name, `Run n8n workflow “${d.name}”${where}${args?.executionMode === 'manual' ? ' (its draft)' : ''}`, 'It runs in n8n and can change things in other apps', { workflow_id: id, ...args });
       if (denied) return denied;
+      return callRaw(slot, name, args ?? {});
     }
-    return callRaw(slot, name, args ?? {});
+    const r = await callRaw(slot, name, args ?? {});
+    if (!r?.isError) {
+      const d = await details(slot, id);
+      record({ key, tool: `n8n-build:${name}`, summary: `Run n8n workflow “${d.name}”${where}`, agentId: agent.id, projectId: agent.projectId, taskId: agent.taskId, via: 'auto' });
+    }
+    return r;
   }
 
   // test_workflow, publish, unpublish, restore, archive.

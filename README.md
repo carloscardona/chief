@@ -328,6 +328,23 @@ Push keys and the devices list live in `~/.chief/push.json`.
   (also when Chief reports on finished agents), or *Off*.
 - Which subscription runs Chief and which runs workers by default; Chief can also pick per agent.
 
+## Guardrails
+
+- **Limits per agent turn** (Settings › Models):
+  - **Settings:** time (60 min), tool calls (250) and cost (US$5, Claude agents only; Codex and local agents have no cost figure). 0 means no limit.
+  - **What happens:** an agent that reaches one is stopped and reported as failed, with the reason, and Chief decides whether it needs more room.
+  - **What counts:** time spent waiting for your OK doesn't, and each message to an agent starts a fresh allowance.
+- **Repeats of outside actions:**
+  - **What's recorded:** every step you approved, and every n8n run Chief made on its own, goes into a ledger (`state.ledger`, 30 days).
+  - **A repeat in the same project within 7 days:** the approval says **"Looks like a repeat"** and when it was done before.
+  - **An automatic n8n run repeated with the same input within 30 minutes:** it waits for your OK.
+  - **Resumed or moved agents:** an agent that resumes, after a restart, a limit or a usage-limit switch to another provider, is told what's already been done.
+  - **With approvals off, workers' steps aren't seen**, so they aren't recorded.
+- **What Chief reads each turn is capped:**
+  - **Memory:** only the newest memories, about 2,500 characters. Chief searches the rest with `recall_memory`.
+  - **Projects:** only open tasks and busy agents, plus the 3 latest finished. Finished projects get one line.
+  - **The size:** Settings › Memory shows it, and Chief logs a warning past about 20,000 tokens.
+
 ## Security notes
 
 - **Who can reach Chief:** Chief listens on 127.0.0.1 only. It refuses requests from other websites (it checks the Host and Origin headers, and writes must be JSON). From other devices, only your Tailscale account on devices you've allowed gets in.
@@ -376,6 +393,7 @@ Project folders themselves aren't copied. `README.txt` in each backup says how t
 | `server/notebook.ts` | Project notebooks (NOTEBOOK.md): decisions, facts, shipped, flags; with `notebook.test.ts` |
 | `server/backup.ts` | Daily backups to `~/.chief-backups` (last 7 days) |
 | `server/confirm.ts` | A yes asked on the Mac's screen before safety is turned off |
+| `server/ledger.ts` | The ledger of done outside actions, for spotting repeats |
 | `server/checkpoints.ts` | Folder snapshots for listing and undoing agents' changes |
 | `public/sw.js` | Service worker that shows phone notifications |
 | `src/` | The React UI |

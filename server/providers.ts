@@ -51,6 +51,8 @@ export interface TurnOpts {
   approvalWaitMs?: number;
   /** A quick job: straight to the local model's chat API, no agent. */
   quick?: { json: boolean };
+  /** Claude workers: Claude Code stops the turn once it has cost this much (Settings › Models). */
+  maxBudgetUsd?: number;
   onEvent: (n: Norm) => void;
   /** Used by the mock provider to act as the PM without a model. */
   callTool?: (name: string, args: any) => Promise<string>;
@@ -91,6 +93,7 @@ function claudeArgs(o: TurnOpts): string[] {
     if (!validModelId(o.model)) throw new Error(`"${o.model}" isn't a valid model name.`);
     args.push(`--model=${o.model}`);
   }
+  if (!local && o.role === 'worker' && o.maxBudgetUsd && o.maxBudgetUsd > 0) args.push(`--max-budget-usd=${o.maxBudgetUsd}`);
   if (local) {
     // --bare skips the user's plugins, hooks and CLAUDE.md and never reads the subscription login.
     // Replacing Claude Code's long default prompt keeps the context small enough for local models.
