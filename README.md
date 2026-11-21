@@ -345,6 +345,21 @@ Push keys and the devices list live in `~/.chief/push.json`.
   - **Projects:** only open tasks and busy agents, plus the 3 latest finished. Finished projects get one line.
   - **The size:** Settings › Memory shows it, and Chief logs a warning past about 20,000 tokens.
 
+## Memory review, resuming after restarts, quiet hours
+
+- **Nightly memory review** (Settings › Memory, on by default at 06:30):
+  - **What it does:** a model reads the chat since the last review (yours and Chief's, never bots') and suggests memory changes: new durable facts about you, corrections, duplicates to drop.
+  - **Nothing changes on its own:** each suggestion waits for **Keep** or **Skip**, and the check-in mentions waiting ones.
+  - **Which model:** the local model when it can (free, stays on this Mac), otherwise Claude Haiku, then Codex, skipping any that's paused or out of usage. The last run shows which model did it and why others were skipped.
+  - **Checks on suggestions:** secrets and duplicates are dropped, and at most 5 of each kind come per night.
+  - **Review now** runs it on demand.
+- **Resume agents after a restart** (Settings › Models, on):
+  - **When:** if Chief restarts while agents are working or queued, it carries on with them by itself, once each, if they were active in the last 6 hours.
+  - **Safety:** they're told what was already done (from the ledger), and steps that need your OK still ask.
+- **Quiet hours** (Settings › Phone & alerts, off until you turn them on):
+  - **What's held:** notifications wait and arrive as one summary when quiet hours end.
+  - **What still comes through:** reminders you set for a time always go off. Approvals still notify you, or wait until morning if you choose, in which case they can time out and the agent skips that step.
+
 ## Security notes
 
 - **Who can reach Chief:** Chief listens on 127.0.0.1 only. It refuses requests from other websites (it checks the Host and Origin headers, and writes must be JSON). From other devices, only your Tailscale account on devices you've allowed gets in.
@@ -394,6 +409,7 @@ Project folders themselves aren't copied. `README.txt` in each backup says how t
 | `server/backup.ts` | Daily backups to `~/.chief-backups` (last 7 days) |
 | `server/confirm.ts` | A yes asked on the Mac's screen before safety is turned off |
 | `server/ledger.ts` | The ledger of done outside actions, for spotting repeats |
+| `server/memoryReview.ts` | The nightly memory review (local model first, then Claude Haiku, then Codex) |
 | `server/checkpoints.ts` | Folder snapshots for listing and undoing agents' changes |
 | `public/sw.js` | Service worker that shows phone notifications |
 | `src/` | The React UI |

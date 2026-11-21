@@ -3157,3 +3157,69 @@ p {
 .context-size {
   margin-bottom: 14px;
 }
+
+/* Settings › Memory: nightly review */
+.memory-review {
+  margin-bottom: 18px;
+}
+.memory-review-row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.memory-review-row input[type='time'] {
+  width: auto;
+}
+.memory-proposals {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+}
+.memory-proposals li {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+.memory-proposals .grow {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 13px;
+}
+.memory-proposals .tag {
+  align-self: flex-start;
+  font-size: 10.5px;
+  padding: 0 6px;
+  border-radius: 6px;
+  border: 1px solid var(--line-strong);
+  color: var(--text-2);
+}
+.memory-proposals .mp-old {
+  text-decoration: line-through;
+  color: var(--text-3);
+}
+
+/* Settings: quiet hours, resume after restart */
+.quiet-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.quiet-row input[type='time'] {
+  width: auto;
+}
+.resume-switch {
+  margin-top: 12px;
+  align-items: flex-start;
+}
+.resume-switch span {
+  font-size: 12.5px;
+  color: var(--text-2);
+  line-height: 1.4;
+}

@@ -114,11 +114,17 @@ export function review(now = Date.now()): { section: string; items: string[] }[]
     'Playbooks not used in a while',
     pb.filter((p) => p.kind === 'unused').map((p) => `playbook "${p.name}" (${p.slug}) ${p.text}`),
   );
+  // The nightly memory review's suggestions: a quiet note, not a reason to wake Chief.
+  add(
+    'Memory suggestions waiting',
+    state.memoryProposals.length ? [`${state.memoryProposals.length} suggested memory change${state.memoryProposals.length > 1 ? 's' : ''} from the nightly review, waiting for Keep or Skip in Settings › Memory`] : [],
+  );
   return out;
 }
 
 /** Only "coming up" items: worth a mention, not a reason to wake Chief on their own. */
-const needsChief = (r: ReturnType<typeof review>) => r.some((g) => !g.section.startsWith('Coming up') && g.section !== 'Playbooks not used in a while');
+const QUIET = ['Playbooks not used in a while', 'Memory suggestions waiting'];
+const needsChief = (r: ReturnType<typeof review>) => r.some((g) => !g.section.startsWith('Coming up') && !QUIET.includes(g.section));
 
 function record(run: CheckinRun) {
   state.checkins = [...state.checkins, run].slice(-KEEP);
@@ -137,8 +143,9 @@ export function runCheckin(why: 'scheduled' | 'now', slot?: string): CheckinRun 
   if (!needsChief(found)) {
     const coming = found.filter((g) => g.section.startsWith('Coming up')).reduce((n, g) => n + g.items.length, 0);
     const idle = found.filter((g) => g.section === 'Playbooks not used in a while').reduce((n, g) => n + g.items.length, 0);
+    const mem = state.memoryProposals.length;
     run.summary =
-      [coming ? `Nothing needs you. ${coming} thing${coming > 1 ? 's' : ''} coming up today.` : 'All clear: nothing needs you.', idle ? `${idle} playbook${idle > 1 ? 's haven’t' : ' hasn’t'} been used in a while; delete ${idle > 1 ? 'them' : 'it'} in Playbooks if no longer needed.` : '']
+      [coming ? `Nothing needs you. ${coming} thing${coming > 1 ? 's' : ''} coming up today.` : 'All clear: nothing needs you.', idle ? `${idle} playbook${idle > 1 ? 's haven’t' : ' hasn’t'} been used in a while; delete ${idle > 1 ? 'them' : 'it'} in Playbooks if no longer needed.` : '', mem ? `${mem} memory suggestion${mem > 1 ? 's' : ''} waiting in Settings › Memory.` : '']
         .filter(Boolean)
         .join(' ');
     record(run);

@@ -14,12 +14,13 @@ import { proxyRpc } from './n8nproxy.ts';
 import { emit as emitN8n, setBuild, refreshN8n, removeEvents, removeN8n, saveEvents, saveN8n, setChiefUrl, setMode, startN8n, testEvents } from './n8n.ts';
 import { setMacAppCheck } from './notify.ts';
 import { stopLocal } from './lmstudio.ts';
-import { connectTools, deleteAgent, resumePM, messageAgent, pm, redoAgent, resetPM, retryLimited, stopAgent, undoAgent, userMessage } from './agents.ts';
+import { connectTools, deleteAgent, resumeInterrupted, resumePM, messageAgent, pm, redoAgent, resetPM, retryLimited, stopAgent, undoAgent, userMessage } from './agents.ts';
 import { fileDiff } from './checkpoints.ts';
 import { callTool, contextSize, mcpHandler, toolsVersion, warnIfLarge, workerMcpHandler } from './tools.ts';
 import { checkHealth, childEnv, killAll, testModel } from './providers.ts';
 import { publishSearch, saveBraveKey, searchWeb } from './search.ts';
 import { startBackups } from './backup.ts';
+import { decideProposal, runMemoryReview, startMemoryReview } from './memoryReview.ts';
 import { confirmOnMac } from './confirm.ts';
 import { addNote, raiseFlag, refreshNotebooks, resolveFlag, reviseNote, setNotes, startNotebooks } from './notebook.ts';
 import { available, probeClaude, probeCodex } from './connectors.ts';
@@ -45,6 +46,7 @@ startCheckins();
 startN8n();
 startNotebooks();
 startBackups();
+startMemoryReview();
 // Chief's per-turn context: logged if it grows unusually large.
 setInterval(warnIfLarge, 10 * 60_000).unref();
 setChiefUrl(`http://${HOST}:${PORT}`);
@@ -391,6 +393,26 @@ app.post('/api/settings', wrap(async (req) => {
     }
   if (b.models && typeof b.models === 'object') s.models = cleanModelPrefs(b.models, s.models);
   if (['duckduckgo', 'brave', 'off'].includes(b.localSearch)) s.localSearch = b.localSearch;
+  if (typeof b.resumeAfterRestart === 'boolean') s.resumeAfterRestart = b.resumeAfterRestart;
+  if (b.quietHours && typeof b.quietHours === 'object') {
+    const q = b.quietHours;
+    const hhmm = (v: unknown, what: string) => {
+      if (typeof v !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(v)) throw new Error(`The quiet hours ${what} time should look like 22:00.`);
+      return v;
+    };
+    if (typeof q.on === 'boolean') s.quietHours.on = q.on;
+    if (q.from !== undefined) s.quietHours.from = hhmm(q.from, 'start');
+    if (q.to !== undefined) s.quietHours.to = hhmm(q.to, 'end');
+    if (q.approvals === 'through' || q.approvals === 'hold') s.quietHours.approvals = q.approvals;
+  }
+  if (b.memoryReview && typeof b.memoryReview === 'object') {
+    const r = b.memoryReview;
+    if (typeof r.on === 'boolean') s.memoryReview.on = r.on;
+    if (r.at !== undefined) {
+      if (typeof r.at !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(r.at)) throw new Error('The memory review time should look like 06:30.');
+      s.memoryReview.at = r.at;
+    }
+  }
   if (b.agentLimits && typeof b.agentLimits === 'object') {
     const n = (v: unknown, max: number) => (Number.isFinite(Number(v)) && Number(v) >= 0 ? Math.min(max, Number(v)) : undefined);
     const L = b.agentLimits;
@@ -560,6 +582,9 @@ app.post('/api/remote/refresh', wrap(async () => {
   await refreshRemote();
 }));
 
+// The nightly memory review: run it now, and keep or skip what it proposed.
+app.post('/api/memory/review', wrap(() => runMemoryReview()));
+app.post('/api/memory/proposals/:id', wrap((req) => decideProposal(req.params.id, req.body?.keep === true)));
 app.post('/api/memory', wrap((req) => {
   if (!Array.isArray(req.body?.memory)) throw new Error('memory must be a list');
   state.memory = req.body.memory.map(String).filter((m: string) => m.trim());
@@ -617,6 +642,8 @@ server.listen(PORT, HOST, () => {
   }
   // Whatever was waiting for Chief when it stopped (saved with its state).
   setTimeout(resumePM, 3000).unref();
+  // Agents a restart interrupted carry on (Settings › Models › Resume agents after a restart).
+  setTimeout(() => resumeInterrupted(), 4000).unref();
   console.log(`\n  Chief is running at http://localhost:${PORT}${state.mock ? '  (mock providers)' : ''}\n  Data: ${HOME}\n`);
 });
 

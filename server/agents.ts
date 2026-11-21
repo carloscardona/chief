@@ -350,6 +350,33 @@ function notifyPM(text: string, label: string, links?: string[]) {
 }
 
 /** After a restart: carry on with whatever was waiting for Chief. */
+/** After a restart: carry on with the workers it interrupted (Settings › Models). Each is resumed at
+ *  most once per interruption, only if it was active in the last 6 hours, and is told what's already
+ *  been done so nothing with outside effects happens twice. */
+export function resumeInterrupted(now = Date.now()): string[] {
+  const resumed: string[] = [];
+  for (const a of state.agents) {
+    if (a.role !== 'worker' || a.quick || !a.interruptedAt) continue;
+    const recent = now - a.interruptedAt < 6 * 3_600_000;
+    const at = a.interruptedAt;
+    a.interruptedAt = undefined;
+    if (!state.settings.resumeAfterRestart || !recent || a.autoResumed || a.status !== 'stopped') continue;
+    a.autoResumed = true;
+    messageAgent(
+      a.id,
+      `Chief restarted while you were working (last active ${fmtTime(at)}), so your last step may not have finished. Check what's already done in the folder, then carry on with the task. Don't redo anything with outside effects that's already done.`,
+      'manager',
+    );
+    resumed.push(a.name);
+  }
+  if (resumed.length) {
+    addEvent('pm', { kind: 'notice', text: `Resumed ${resumed.length} agent${resumed.length > 1 ? 's' : ''} interrupted by the restart: ${resumed.join(', ')}` });
+    notePM(`Chief restarted, and these agents that were working were resumed automatically: ${resumed.join(', ')}. You'll get their reports as usual.`);
+  }
+  changed();
+  return resumed;
+}
+
 export function resumePM() {
   if (!pmInbox.length) return;
   addEvent('pm', { kind: 'notice', text: `Picked up ${pmInbox.length} waiting message${pmInbox.length === 1 ? '' : 's'} from before Chief restarted` });
@@ -740,6 +767,7 @@ function startTurn(agent: Agent, message: string, retried = false) {
     agent.subagents.forEach((s) => (s.done = true));
     if (ok) {
       agent.status = 'done';
+      agent.autoResumed = undefined;
       if (!agent.quick) agent.sessionLive = true;
       agent.turns++;
       agent.result = res!.text || lastText;

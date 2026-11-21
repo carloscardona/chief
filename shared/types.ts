@@ -102,6 +102,10 @@ export interface Agent {
   modelWhy?: string;
   /** The playbook Chief was following when it started this agent. */
   playbook?: string;
+  /** Set when a restart interrupted this worker mid-turn (or while queued): when it was last active. */
+  interruptedAt?: number;
+  /** Chief already resumed it once after a restart; it won't again until a turn finishes. */
+  autoResumed?: boolean;
   /** Bot messages this agent's work was started for (directly, or as follow-up work). */
   botMessageIds?: string[];
   /** A quick job: one direct request to the local model, no tools. */
@@ -238,6 +242,31 @@ export interface LedgerEntry {
   via: 'approved' | 'auto';
 }
 
+/** A memory change the nightly review proposed, waiting for Keep or Skip. */
+export interface MemoryProposal {
+  id: string;
+  kind: 'add' | 'update' | 'remove';
+  /** The memory it changes (update, remove), as it was. */
+  old?: string;
+  /** The new memory (add, update). */
+  text?: string;
+  why: string;
+  at: number;
+  /** Which model proposed it. */
+  by: string;
+}
+/** One run of the memory review. */
+export interface MemoryReviewRun {
+  at: number;
+  by?: string;
+  proposals: number;
+  error?: string;
+  /** Models that couldn't do it, and why (e.g. the local model wasn't available). */
+  skipped?: string[];
+  /** The newest chat event it read: the next review starts after it. */
+  until?: number;
+}
+
 /** One thing waiting for Chief's next turn. */
 export interface PMQueued {
   kind: 'user' | 'update' | 'scheduled' | 'bot';
@@ -312,6 +341,12 @@ export interface Settings {
   /** Limits on each worker turn (a follow-up gets a fresh allowance). 0 means no limit. Time spent
    *  waiting for the user's approvals doesn't count. Cost applies to Claude workers. */
   agentLimits: { minutes: number; toolCalls: number; costUsd: number };
+  /** Nightly memory review: a model reads the day's chat and proposes memory changes for the user to keep or skip. */
+  memoryReview: { on: boolean; at: string };
+  /** After a restart, carry on with agents it interrupted (once each, if they were active in the last 6 hours). */
+  resumeAfterRestart: boolean;
+  /** Quiet hours: notifications (except reminders, and approvals if allowed) wait and arrive as one summary. Times are HH:MM, local. */
+  quietHours: { on: boolean; from: string; to: string; approvals: 'through' | 'hold' };
 }
 
 /** One check-in: what Chief's review found, and whether it woke Chief to deal with it. */
@@ -464,6 +499,10 @@ export interface AppState {
   pmInbox: PMQueued[];
   /** Actions with outside effects that were done (see LedgerEntry). */
   ledger: LedgerEntry[];
+  memoryProposals: MemoryProposal[];
+  /** Notifications held during quiet hours, sent as one summary when they end. */
+  quietHeld: { title: string; body: string; reason: string; at: number; url?: string }[];
+  memoryReviews: MemoryReviewRun[];
   /** Recent check-ins, newest last. */
   checkins: CheckinRun[];
   /** When the next scheduled check-in is. */

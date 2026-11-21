@@ -62,6 +62,9 @@ const defaultSettings: Settings = {
   models: emptyModelPrefs(),
   localSearch: 'duckduckgo',
   agentLimits: { minutes: 60, toolCalls: 250, costUsd: 5 },
+  memoryReview: { on: true, at: '06:30' },
+  resumeAfterRestart: true,
+  quietHours: { on: false, from: '22:00', to: '07:00', approvals: 'through' },
 };
 
 const blankHealth = { installed: false, loggedIn: false, version: '', detail: 'checking…' };
@@ -118,6 +121,8 @@ function load(): AppState {
       paused: { ...(saved.settings?.paused ?? {}) },
       models: withModels(saved.settings),
       agentLimits: { ...defaultSettings.agentLimits, ...(saved.settings?.agentLimits ?? {}) },
+      memoryReview: { ...defaultSettings.memoryReview, ...(saved.settings?.memoryReview ?? {}) },
+      quietHours: { ...defaultSettings.quietHours, ...(saved.settings?.quietHours ?? {}) },
     },
     limits: saved.limits ?? {},
     bot: { enabled: false },
@@ -128,6 +133,9 @@ function load(): AppState {
     notebooks: {},
     botMessages: saved.botMessages ?? [],
     ledger: Array.isArray(saved.ledger) ? saved.ledger : [],
+    memoryProposals: Array.isArray(saved.memoryProposals) ? saved.memoryProposals : [],
+    quietHeld: Array.isArray(saved.quietHeld) ? saved.quietHeld : [],
+    memoryReviews: Array.isArray(saved.memoryReviews) ? saved.memoryReviews : [],
     pmInbox: (Array.isArray(saved.pmInbox) ? saved.pmInbox : []).filter((i: any) => i && i.kind !== 'bot' && ['user', 'update', 'scheduled'].includes(i.kind) && typeof i.text === 'string'),
     checkins: saved.checkins ?? [],
     memory: saved.memory ?? [],
@@ -149,7 +157,10 @@ function load(): AppState {
     if (a.status === 'running' || a.status === 'queued') {
       a.status = a.role === 'pm' ? 'done' : 'stopped';
       a.activity = '';
-      if (a.role === 'worker') a.error = 'Interrupted when Chief restarted. Message the agent to resume.';
+      if (a.role === 'worker') {
+        a.error = 'Interrupted when Chief restarted. Message the agent to resume.';
+        if (!a.quick) a.interruptedAt = a.updatedAt || Date.now();
+      }
       a.endedAt = Date.now();
     }
   }

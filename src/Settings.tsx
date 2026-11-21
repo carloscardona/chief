@@ -59,6 +59,7 @@ const LABEL: Partial<Record<keyof Settings, string>> = {
   localModel: 'Local model',
   localBaseUrl: 'LM Studio server',
   localSearch: 'Web search for local agents',
+  resumeAfterRestart: 'Resume agents after a restart',
   maxConcurrentAgents: 'Agents working at once',
   fallback: 'When a subscription runs out',
   autonomy: 'How much agents may do',
@@ -76,6 +77,7 @@ const SECTION_OF: Partial<Record<keyof Settings, Section>> = {
 };
 function show(k: keyof Settings, v: unknown): string {
   if (v === '' || v == null) return k === 'localModel' ? 'Auto' : 'CLI default';
+  if (typeof v === 'boolean') return v ? 'On' : 'Off';
   const named: Record<string, string> = {
     claude: 'Claude', codex: 'Codex', local: 'Local', duckduckgo: 'DuckDuckGo', brave: 'Brave', cloud: 'Switch to the other one', any: 'Also use the local model', off: 'Off',
     edits: 'Careful', auto: 'Balanced', full: 'Unrestricted', risky: 'Ask me', all: 'Everything', scheduled: 'Scheduled',
@@ -140,6 +142,17 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
         const parts = [on.length && `on ${on.join(', ')}`, off.length && `off ${off.join(', ')}`, added.length && `add ${added.join(', ')}`, removed.length && `remove ${removed.join(', ')}`].filter(Boolean);
         if (parts.length) changes.push({ key: `models.${p}`, section: 'models', text: `${name[p]} models: ${parts.join('; ')}` });
       }
+      continue;
+    }
+    if (k === 'quietHours') {
+      if (v?.on !== was?.on) changes.push({ key: 'quietHours.on', section: 'phone', text: `Quiet hours: ${v?.on ? 'on' : 'off'}` });
+      if (v?.from !== was?.from || v?.to !== was?.to) changes.push({ key: 'quietHours.time', section: 'phone', text: `Quiet hours: ${was?.from}–${was?.to} → ${v?.from}–${v?.to}` });
+      if (v?.approvals !== was?.approvals) changes.push({ key: 'quietHours.approvals', section: 'phone', text: `Approvals during quiet hours: ${v?.approvals === 'hold' ? 'wait until morning' : 'still notify'}` });
+      continue;
+    }
+    if (k === 'memoryReview') {
+      if (v?.on !== was?.on) changes.push({ key: 'memoryReview.on', section: 'memory', text: `Nightly memory review: ${v?.on ? 'on' : 'off'}` });
+      if (v?.at !== was?.at) changes.push({ key: 'memoryReview.at', section: 'memory', text: `Memory review time: ${was?.at} → ${v?.at}` });
       continue;
     }
     if (k === 'agentLimits') {
@@ -355,6 +368,12 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
                   <input type="number" min={0} max={1000} step={0.5} value={s.agentLimits.costUsd} onChange={(e) => save({ agentLimits: { ...s.agentLimits, costUsd: Number(e.target.value) } })} />
                 </Field>
               </div>
+              <label className="n8n-switch resume-switch">
+                <input type="checkbox" checked={s.resumeAfterRestart} onChange={(e) => save({ resumeAfterRestart: e.target.checked })} />
+                <span>
+                  <b>Resume agents after a restart.</b> If Chief restarts (the Mac reboots, an update) while agents are working, they carry on by themselves, once each, if they were active in the last 6 hours. They’re told what was already done, and steps that need your OK still ask.
+                </span>
+              </label>
             </div>
           )}
 
@@ -528,10 +547,36 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
             ))}
           </div>
 
+          <h3>Quiet hours</h3>
+          <p className="hint">
+            During quiet hours, notifications on this Mac and your phone wait, and arrive as one summary when they end. Reminders you set for a time still go off.
+            {s.quietHours.approvals === 'hold' && ' Held approvals can time out before morning (Settings › Safety sets how long they wait), and the agent then skips that step.'}
+          </p>
+          <div className="quiet-row">
+            <label className="n8n-switch">
+              <input type="checkbox" checked={s.quietHours.on} onChange={(e) => save({ quietHours: { ...s.quietHours, on: e.target.checked } })} />
+              <span>From</span>
+            </label>
+            <input type="time" value={s.quietHours.from} disabled={!s.quietHours.on} onChange={(e) => save({ quietHours: { ...s.quietHours, from: e.target.value } })} />
+            <span>to</span>
+            <input type="time" value={s.quietHours.to} disabled={!s.quietHours.on} onChange={(e) => save({ quietHours: { ...s.quietHours, to: e.target.value } })} />
+          </div>
+          <Field label="Steps waiting for your OK during quiet hours">
+            <Seg
+              value={s.quietHours.approvals}
+              onChange={(v) => save({ quietHours: { ...s.quietHours, approvals: v as 'through' | 'hold' } })}
+              options={[
+                ['through', 'Still notify me'],
+                ['hold', 'Wait until morning'],
+              ]}
+            />
+          </Field>
+
           </>)}
 
           {section === 'memory' && (<>
           <ContextSize />
+          <MemoryReview app={app} value={s.memoryReview} onChange={(v) => save({ memoryReview: v })} />
           <h3>What Chief remembers about you</h3>
           {app.memory.length === 0 ? (
             <p className="hint">Nothing yet. Chief saves durable facts and preferences here as it learns them; you can also just tell it to remember something.</p>
@@ -593,6 +638,71 @@ function Detail({ text, ok }: { text: string; ok: boolean }) {
     <span className={`provider-detail ${ok ? 'ok' : ''}`}>
       {parts.map((p, i) => (i % 2 ? <code key={i}>{p}</code> : p))}
     </span>
+  );
+}
+
+/** The nightly memory review: on/off and time (saved with Save), its suggestions (Keep/Skip, right away). */
+function MemoryReview({ app, value, onChange }: { app: AppState; value: Settings['memoryReview']; onChange: (v: Settings['memoryReview']) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState('');
+  const last = app.memoryReviews?.at(-1);
+  const props = app.memoryProposals ?? [];
+  const by = (b?: string) => (b === 'local' ? 'the local model' : b === 'claude' ? 'Claude Haiku' : b === 'codex' ? 'Codex' : b ?? '');
+  const act = async (fn: () => Promise<unknown>) => {
+    setBusy(true);
+    setNote('');
+    try {
+      await fn();
+    } catch (e: any) {
+      setNote(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="memory-review">
+      <h3>Nightly memory review</h3>
+      <p className="hint">
+        Each morning a model reads yesterday’s chat and suggests memory changes: new preferences, corrections, duplicates to drop. Nothing changes until you keep a suggestion. It uses the local model when it can (free, stays on this Mac), and otherwise Claude Haiku or Codex.
+      </p>
+      <div className="memory-review-row">
+        <label className="n8n-switch">
+          <input type="checkbox" checked={value.on} onChange={(e) => onChange({ ...value, on: e.target.checked })} />
+          <span>Review every day at</span>
+        </label>
+        <input type="time" value={value.at} disabled={!value.on} onChange={(e) => onChange({ ...value, at: e.target.value })} />
+        <button className="btn ghost small" disabled={busy} onClick={() => act(() => api('POST', '/memory/review', {}).then((r: any) => setNote(r.error ? r.error : `${r.proposals} suggestion${r.proposals === 1 ? '' : 's'} from ${by(r.by)}.`)))}>
+          {busy ? 'Reviewing…' : 'Review now'}
+        </button>
+      </div>
+      {last && (
+        <p className="hint">
+          Last review {new Date(last.at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}: {last.error ?? `${last.proposals} suggestion${last.proposals === 1 ? '' : 's'} from ${by(last.by)}`}
+          {last.skipped?.length ? ` (${last.skipped.join('; ')})` : ''}.
+        </p>
+      )}
+      {note && <p className="hint">{note}</p>}
+      {props.length > 0 && (
+        <ul className="memory-proposals">
+          {props.map((p) => (
+            <li key={p.id} className={`mp-${p.kind}`}>
+              <div className="grow">
+                <small className="tag">{p.kind === 'add' ? 'New' : p.kind === 'update' ? 'Change' : 'Remove'}</small>
+                {p.kind === 'update' && <span className="mp-old">{p.old}</span>}
+                <span className={p.kind === 'remove' ? 'mp-old' : ''}>{p.kind === 'remove' ? p.old : p.text}</span>
+                {p.why && <small className="muted">Why: {p.why}</small>}
+              </div>
+              <button className="btn small" disabled={busy} onClick={() => act(() => api('POST', `/memory/proposals/${p.id}`, { keep: true }))}>
+                Keep
+              </button>
+              <button className="btn ghost small" disabled={busy} onClick={() => act(() => api('POST', `/memory/proposals/${p.id}`, { keep: false }))}>
+                Skip
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 
