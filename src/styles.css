@@ -3738,3 +3738,85 @@ p {
     padding: 18px 16px 8px;
   }
 }
+
+/* Phone access checklist (setup and Settings › Phone & alerts) */
+.phone-checklist {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: flex-start;
+}
+.phone-checklist > ol {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+}
+.pstep {
+  display: flex;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+}
+.pstep > div {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+.pstep b {
+  font-size: 13px;
+  font-weight: 500;
+}
+.pstep-mark {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-3);
+}
+.pstep.done .pstep-mark {
+  color: var(--ok, #3fb67a);
+}
+.pstep.done b,
+.pstep.later b {
+  color: var(--text-3);
+}
+.pstep.now {
+  background: var(--accent-soft);
+}
+.pstep.now .pstep-mark {
+  color: var(--accent);
+}
+.pstep .btn {
+  align-self: flex-start;
+}
+.pstep code {
+  word-break: break-all;
+}
+.pstep-phone {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+.pstep-phone .phone-qr {
+  width: 140px;
+  height: 140px;
+}
+.pstep-phone ol {
+  padding-left: 18px;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+  min-width: 200px;
+}

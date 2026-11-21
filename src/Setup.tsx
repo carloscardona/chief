@@ -6,8 +6,9 @@ import { Logo } from './bits';
 import { AUTONOMY, Field } from './Settings';
 import { ConnectorSettings } from './Connectors';
 import { SUGGESTIONS } from './Chat';
+import { PhoneChecklist } from './PhoneSetup';
 
-const STEPS = ['Welcome', 'AI accounts', 'Safety', 'Connectors', 'Extras', 'Done'] as const;
+const STEPS = ['Welcome', 'AI accounts', 'Safety', 'Connectors', 'Extras', 'Your phone', 'Done'] as const;
 
 /** First-run setup: the AI accounts Chief works with, how careful it is, connectors and extras.
  *  Every choice is also in Settings; "Run setup again" there brings this back. */
@@ -156,8 +157,14 @@ export function Setup({ app }: { app: AppState }) {
                   lmstudio.ai <ExternalLink size={11} />
                 </a>
               </p>
-              <h3>On your phone</h3>
-              <p className="hint">Use Chief from your phone through Tailscale, with notifications. Set it up any time in Settings › Phone & alerts.</p>
+            </>
+          )}
+
+          {STEPS[step] === 'Your phone' && (
+            <>
+              <h1>Chief on your phone</h1>
+              <p>Optional. Open Chief from your phone and get its notifications, through Tailscale: a free, private network between your own devices. Skip it if you only use this Mac.</p>
+              <PhoneChecklist app={app} />
             </>
           )}
 

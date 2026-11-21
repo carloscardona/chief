@@ -39,7 +39,8 @@ Security** and choose **Open Anyway** for Chief.
   The card turns green when it's ready. You need one of the two; Claude is recommended.
 - **How careful agents should be,** and whether they ask before risky steps.
 - **Which connectors Chief may read** (everything starts off).
-- **Extras:** a daily check-in, local models, your phone.
+- **Extras:** a daily check-in and local models.
+- **Your phone (optional):** a checklist for Tailscale: installed on the Mac, signed in, HTTPS on, phone access on, then a QR code for the phone. Each step has a link to the right page, and Chief notices when it's done. The same checklist is in **Settings › Phone & alerts**.
 
 Every choice is also in Settings. **Settings › Models › Run setup again** walks you through it again.
 Chief keeps its data in `~/.chief` and doesn't change anything else on your Mac. It installs Codex

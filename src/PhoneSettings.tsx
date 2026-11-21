@@ -4,6 +4,7 @@ import { BellRing, Copy, Monitor, ShieldQuestion, Smartphone, Trash2 } from 'luc
 import type { AppState, Settings } from '../shared/types';
 import { api } from './store';
 import { currentSubscription, disablePush, enablePush, pushState } from './phone';
+import { PhoneChecklist } from './PhoneSetup';
 
 const PHONE_NOTIFY: { id: Settings['phoneNotifications']; title: string; body: string }[] = [
   { id: 'scheduled', title: 'Scheduled', body: 'Reminders, briefings, and what Chief reports after a scheduled run or follow-up.' },
@@ -58,24 +59,8 @@ export function PhoneSettings({
   return (
     <>
       <h3>Phone</h3>
-      {!r.running || !r.host ? (
-        <p className="hint">{r.detail === 'checking…' ? 'Checking Tailscale…' : r.detail} Chief reaches your phone through Tailscale.</p>
-      ) : !r.https ? (
-        <p className="hint">
-          Turn on HTTPS for your Tailscale network: in the Tailscale admin console, open <b>DNS</b>, then <b>Enable HTTPS</b> under HTTPS Certificates. Then come back here.{' '}
-          <button className="link" onClick={() => act('check', () => api('POST', '/remote/refresh'))}>
-            Check again
-          </button>
-        </p>
-      ) : !r.serving ? (
-        <div className="phone-off">
-          <p className="hint">
-            Make Chief reachable at <code>{r.url}</code>. Only devices signed in to your own Tailscale account can open it; it isn’t on the public internet.
-          </p>
-          <button className="btn primary" disabled={!!busy} onClick={() => act('on', () => api('POST', '/remote', { on: true }))}>
-            <Smartphone size={14} /> {busy === 'on' ? 'Turning on…' : 'Turn on phone access'}
-          </button>
-        </div>
+      {!r.serving ? (
+        <PhoneChecklist app={app} />
       ) : (
         <div className="phone-on">
           {qr && !onPhoneAddress && <img className="phone-qr" src={qr} alt="QR code for Chief’s Tailscale address" />}
