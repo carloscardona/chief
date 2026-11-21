@@ -8,7 +8,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { Access, Agent, AgentEvent, BotMessage, PMQueued, Provider, RealProvider } from '../shared/types.ts';
 import { describeTool } from '../shared/describe.ts';
-import { HOME, WORKSPACES, addEvent, bus, changed, chatId, deleteEvents, evId, getAgent, readArchivedEvents, readEvents, state, uid, archiveEvents } from './store.ts';
+import { HOME, WORKSPACES, addEvent, bus, changed, chatId, deleteArchivedEvents, deleteEvents, evId, getAgent, readArchivedEvents, readEvents, state, uid, archiveEvents } from './store.ts';
 import { runTurn, type Norm, type TurnHandle } from './providers.ts';
 import { PM_SYSTEM, pmPrompt, workerSystem } from './prompts.ts';
 import { notify } from './notify.ts';
@@ -496,7 +496,23 @@ export function deleteAgent(id: string) {
   changed();
 }
 
-/** Start the PM over with a blank conversation. Projects, tasks and memory are kept. */
+/** A project is being removed: its conversation goes with it (history, session, waiting messages).
+ *  Call before the project leaves state.projects. */
+export function forgetThread(id: string) {
+  if (!id || id === 'main') return;
+  const p = pm();
+  if ((state.pmActiveThread || 'main') === id) {
+    if (turnTaken('pm')) stopAgent('pm');
+    enterThread(p, 'main');
+  }
+  for (let i = pmInbox.length - 1; i >= 0; i--) if (pmInbox[i].thread === id) pmInbox.splice(i, 1);
+  delete state.pmThreads[id];
+  deleteEvents(chatId(id));
+  deleteArchivedEvents(chatId(id));
+  changed();
+  bus.emit('reset', chatId(id));
+}
+
 /** Start a conversation over: the main chat, or one project's. The others are left alone. */
 export function resetPM(thread = 'main') {
   thread = threadFor(thread);

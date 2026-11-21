@@ -139,7 +139,17 @@ export function Chat({
           <div key={b.ev.id} className="msg-reminder">
             <Bell size={15} />
             <div>
-              <label>Reminder · {new Date(b.ev.ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</label>
+              <label>
+                Reminder · {new Date(b.ev.ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+                {b.ev.thread && b.ev.thread !== thread && app.projects.some((p) => p.id === b.ev.thread) && (
+                  <>
+                    {' · '}
+                    <button className="notice-link" onClick={() => onProject(b.ev.thread!)}>
+                      {app.projects.find((p) => p.id === b.ev.thread)!.name}
+                    </button>
+                  </>
+                )}
+              </label>
               <MD text={b.ev.text ?? ''} />
             </div>
           </div>

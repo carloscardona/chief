@@ -280,6 +280,15 @@ export function deleteEvents(agentId: string) {
   fs.rm(path.join(EVENTS_DIR, `${agentId}.jsonl`), { force: true }, () => {});
 }
 
+/** Remove an agent's archived conversations too (e.g. a deleted project's old chats). */
+export function deleteArchivedEvents(agentId: string) {
+  try {
+    for (const n of fs.readdirSync(ARCHIVE_DIR)) if (n.startsWith(`${agentId}-`) && n.endsWith('.jsonl')) fs.rmSync(path.join(ARCHIVE_DIR, n), { force: true });
+  } catch {
+    /* no archive yet */
+  }
+}
+
 export const getAgent = (id: string): Agent | undefined => state.agents.find((a) => a.id === id);
 
 export function slugify(name: string) {

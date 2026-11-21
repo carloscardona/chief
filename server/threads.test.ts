@@ -108,6 +108,52 @@ agents.resetPM(denver.id);
 t('starting a project’s conversation over empties only it', readEvents(chatId(denver.id)).length === 0 && readEvents('pm').length === 1);
 t('… and forgets its session', !state.pmThreads[denver.id]?.sessionId && (state.pmActiveThread !== denver.id || !pm.sessionId));
 
+// ---- a project's session made on another provider (Chief moved between Claude and Codex meanwhile)
+await until(idle);
+state.pmActiveThread = 'main';
+pm.sessionId = 'main-mock';
+pm.sessionLive = true;
+const recent = Date.now() - 60_000;
+state.pmThreads[denver.id] = { sessionId: 'dv-codex', sessionLive: true, provider: 'codex', savedSessions: { mock: { id: 'dv-mock-earlier', live: true, at: recent } } };
+agents.userMessage('Quick check on Denver.', undefined, denver.id);
+await until(() => state.pmActiveThread === denver.id);
+t('it picks up its earlier session on the provider Chief is on now', pm.sessionId === 'dv-mock-earlier', pm.sessionId);
+t('… and keeps the other provider’s session for later', pm.savedSessions?.codex?.id === 'dv-codex', pm.savedSessions);
+await until(idle);
+agents.userMessage('Back to main.');
+await until(() => state.pmActiveThread === 'main' && idle());
+t('leaving it saves both sessions with the conversation', state.pmThreads[denver.id]?.sessionId === 'dv-mock-earlier' && state.pmThreads[denver.id]?.savedSessions?.codex?.id === 'dv-codex', state.pmThreads[denver.id]);
+t('… and the main chat gets its own session back', pm.sessionId === 'main-mock', pm.sessionId);
+// A session on the other provider that's too old to pick up: a fresh one, told the recent chat.
+state.pmThreads[denver.id] = { sessionId: 'dv-codex', sessionLive: true, provider: 'codex', savedSessions: { mock: { id: 'dv-mock-stale', live: true, at: Date.now() - 2 * 86_400_000 } } };
+agents.userMessage('And now?', undefined, denver.id);
+await until(() => state.pmActiveThread === denver.id);
+t('a session over a day old isn’t picked up', pm.sessionId !== 'dv-mock-stale' && !pm.sessionLive, [pm.sessionId, pm.sessionLive]);
+const handed = readEvents(chatId(denver.id)).some((e) => e.kind === 'notice' && /back on|continues on/i.test(e.text ?? ''));
+await until(idle);
+t('… and the turn went ahead in the project’s conversation', readEvents(chatId(denver.id)).some((e) => e.kind === 'user' && e.text === 'And now?'), handed);
+
+// ---- reminders for a project show in its conversation and in the main chat
+const { fire } = await import('./schedules.ts');
+const now0 = Date.now();
+fire({ id: 'sc_t', projectId: denver.id, title: 'Book the rental car', kind: 'reminder', text: 'Book the rental car', startAt: now0, nextRun: now0, status: 'active', runs: 0, origin: 'user', createdAt: now0, updatedAt: now0 }, now0);
+t('a project reminder shows in the project’s conversation', readEvents(chatId(denver.id)).some((e) => e.kind === 'reminder' && /rental car/.test(e.text ?? '')));
+t('… and in the main chat, marked with the project', readEvents('pm').some((e) => e.kind === 'reminder' && e.thread === denver.id && /rental car/.test(e.text ?? '')));
+fire({ id: 'sc_u', title: 'Call the bank', kind: 'reminder', text: 'Call the bank', startAt: now0, nextRun: now0, status: 'active', runs: 0, origin: 'user', createdAt: now0, updatedAt: now0 }, now0);
+t('a reminder without a project shows only in the main chat', readEvents('pm').some((e) => e.kind === 'reminder' && !e.thread && /bank/.test(e.text ?? '')) && !readEvents(chatId(denver.id)).some((e) => /bank/.test(e.text ?? '')));
+
+// ---- removing a project removes its conversation
+await until(idle);
+state.pmThreads[denver.id] = { ...state.pmThreads[denver.id], sessionId: 'dv-x' };
+state.pmInbox.push({ kind: 'update', text: 'late report', thread: denver.id });
+agents.forgetThread(denver.id);
+await sleep(200);
+t('its history, session and waiting messages are gone', readEvents(chatId(denver.id)).length === 0 && !state.pmThreads[denver.id] && !state.pmInbox.some((i) => i.thread === denver.id));
+t('… the main chat is untouched', readEvents('pm').some((e) => /bank/.test(e.text ?? '')));
+state.pmActiveThread = denver.id;
+agents.forgetThread(denver.id);
+t('… and if Chief was in it, it’s back in the main chat', state.pmActiveThread === 'main');
+
 // ---- a message to a project that's gone
 threw = '';
 try {

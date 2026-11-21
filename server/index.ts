@@ -14,7 +14,7 @@ import { proxyRpc } from './n8nproxy.ts';
 import { emit as emitN8n, setBuild, refreshN8n, removeEvents, removeN8n, saveEvents, saveN8n, setChiefUrl, setMode, startN8n, testEvents } from './n8n.ts';
 import { setMacAppCheck } from './notify.ts';
 import { stopLocal } from './lmstudio.ts';
-import { backfillThreads, connectTools, deleteAgent, inBotTurn, resumeInterrupted, resumePM, messageAgent, pm, redoAgent, resetPM, retryLimited, stopAgent, undoAgent, userMessage } from './agents.ts';
+import { backfillThreads, connectTools, deleteAgent, forgetThread, inBotTurn, resumeInterrupted, resumePM, messageAgent, pm, redoAgent, resetPM, retryLimited, stopAgent, undoAgent, userMessage } from './agents.ts';
 import { fileDiff } from './checkpoints.ts';
 import { callTool, contextSize, mcpHandler, toolsVersion, warnIfLarge, workerMcpHandler } from './tools.ts';
 import { checkHealth, childEnv, killAll, testModel } from './providers.ts';
@@ -374,6 +374,8 @@ app.delete('/api/schedules/:id', wrap((req) => {
 // Removes the project from Chief. Its workspace directory on disk is left alone.
 app.delete('/api/projects/:id', wrap((req) => {
   const id = req.params.id;
+  // Its conversation with Chief goes too (while the project still exists).
+  forgetThread(id);
   for (const a of state.agents.filter((a) => a.projectId === id)) deleteAgent(a.id);
   state.tasks = state.tasks.filter((t) => t.projectId !== id);
   state.schedules = state.schedules.filter((s) => s.projectId !== id);

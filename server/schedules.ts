@@ -173,7 +173,11 @@ export function fire(s: Schedule, due = Date.now(), byHand = false) {
       : '';
 
   if (s.kind === 'reminder') {
-    addEvent(chatId(s.projectId && state.projects.some((p) => p.id === s.projectId) ? s.projectId : 'main'), { kind: 'reminder', text: `**${s.title}**${s.text && s.text !== s.title ? `\n\n${s.text}` : ''}${late && !byHand ? `\n\n_${lateNote.trim()}_` : ''}` });
+    const text = `**${s.title}**${s.text && s.text !== s.title ? `\n\n${s.text}` : ''}${late && !byHand ? `\n\n_${lateNote.trim()}_` : ''}`;
+    // A project's reminder shows in its conversation and in the main chat (marked with the project),
+    // so it isn't missed inside a project you don't have open.
+    if (project) addEvent(chatId(project.id), { kind: 'reminder', text });
+    addEvent('pm', { kind: 'reminder', text, thread: project?.id });
     notify({ title: `Reminder: ${s.title}`, body: s.text || s.title, reason: 'reminder' });
     emit('reminder', { title: `Reminder: ${s.title}`, text: s.text || s.title, path: '/' });
   } else {
