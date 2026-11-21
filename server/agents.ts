@@ -8,7 +8,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { Access, Agent, BotMessage, PMQueued, Provider, RealProvider } from '../shared/types.ts';
 import { describeTool } from '../shared/describe.ts';
-import { HOME, WORKSPACES, addEvent, bus, changed, deleteEvents, getAgent, readEvents, state, uid } from './store.ts';
+import { HOME, WORKSPACES, addEvent, bus, changed, deleteEvents, getAgent, readEvents, state, uid, archiveEvents } from './store.ts';
 import { runTurn, type Norm, type TurnHandle } from './providers.ts';
 import { PM_SYSTEM, pmPrompt, workerSystem } from './prompts.ts';
 import { notify } from './notify.ts';
@@ -322,7 +322,8 @@ export function resetPM() {
   p.turns = 0;
   p.result = '';
   p.error = '';
-  deleteEvents('pm');
+  // The old conversation is kept in the archive, not deleted: the memory review still reads it.
+  archiveEvents('pm');
   changed();
   bus.emit('reset', 'pm');
 }

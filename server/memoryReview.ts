@@ -6,7 +6,7 @@
 import { execFile } from 'node:child_process';
 import os from 'node:os';
 import type { MemoryProposal, MemoryReviewRun } from '../shared/types.ts';
-import { changed, readEvents, state, uid } from './store.ts';
+import { changed, readArchivedEvents, readEvents, state, uid } from './store.ts';
 import { childEnv } from './providers.ts';
 import { ensureLocal, isLocalLmStudio } from './lmstudio.ts';
 import { localModel } from './agents.ts';
@@ -17,7 +17,9 @@ const DAY = 86_400_000;
 /** A missed review still runs if it's at most this late (the Mac was asleep). */
 const LATE_OK = 12 * 3_600_000;
 /** How much of the day's chat the model reads. */
-const CHAT_CHARS = 24_000;
+const CHAT_CHARS = 30_000;
+/** Chief's replies are shortened to this: memories come mostly from what the user says. */
+const REPLY_CHARS = 160;
 const MAX_EACH = 5;
 const TIMEOUT_MS = 180_000;
 const KEEP_RUNS = 14;
@@ -40,8 +42,13 @@ Reply with only JSON, no other text:
 /** The chat after `since`: the user's messages and Chief's replies (not bots'), newest kept if long.
  *  `until` is the newest event read, where the next review starts. */
 export function chatSince(since: number): { text: string; until: number } {
-  const events = readEvents('pm').filter((e) => e.ts > since && ((e.kind === 'user' && !e.from) || (e.kind === 'text' && !e.parentToolId)) && e.text?.trim());
-  let out = events.map((e) => `${e.kind === 'user' ? 'User' : 'Chief'}: ${e.text!.replace(/\s+/g, ' ').trim()}`).join('\n');
+  // The current conversation, plus earlier ones kept in the archive (after "New conversation").
+  const events = [...readArchivedEvents('pm'), ...readEvents('pm')].sort((a, b) => a.ts - b.ts).filter((e) => e.ts > since && ((e.kind === 'user' && !e.from) || (e.kind === 'text' && !e.parentToolId)) && e.text?.trim());
+  const line = (e: (typeof events)[number]) => {
+    const text = e.text!.replace(/\s+/g, ' ').trim();
+    return e.kind === 'user' ? `User: ${text}` : `Chief: ${text.length > REPLY_CHARS ? text.slice(0, REPLY_CHARS - 1) + '…' : text}`;
+  };
+  let out = events.map(line).join('\n');
   if (out.length > CHAT_CHARS) out = '…\n' + out.slice(out.length - CHAT_CHARS);
   return { text: out, until: events.length ? Math.max(...events.map((e) => e.ts)) : since };
 }

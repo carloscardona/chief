@@ -229,6 +229,40 @@ export function addEvent(agentId: string, ev: Omit<AgentEvent, 'id' | 'agentId' 
   return full;
 }
 
+/** Chief's earlier conversations, kept when a new one starts (the memory review reads them). */
+export const ARCHIVE_DIR = path.join(EVENTS_DIR, 'archive');
+
+/** Keep an agent's events in the archive instead of deleting them (Chief's chat, on "New conversation"). */
+export function archiveEvents(agentId: string) {
+  cache.delete(agentId);
+  const from = path.join(EVENTS_DIR, `${agentId}.jsonl`);
+  if (!fs.existsSync(from)) return;
+  fs.mkdirSync(ARCHIVE_DIR, { recursive: true });
+  fs.renameSync(from, path.join(ARCHIVE_DIR, `${agentId}-${new Date().toISOString().replace(/[:.]/g, '-')}.jsonl`));
+}
+
+/** Archived events of an agent, oldest file first (for reading back old conversations). */
+export function readArchivedEvents(agentId: string): AgentEvent[] {
+  let names: string[] = [];
+  try {
+    names = fs.readdirSync(ARCHIVE_DIR).filter((n) => n.startsWith(`${agentId}-`) && n.endsWith('.jsonl')).sort();
+  } catch {
+    return [];
+  }
+  return names.flatMap((n) =>
+    fs
+      .readFileSync(path.join(ARCHIVE_DIR, n), 'utf8')
+      .split('\n')
+      .flatMap((l) => {
+        try {
+          return l.trim() ? [JSON.parse(l) as AgentEvent] : [];
+        } catch {
+          return [];
+        }
+      }),
+  );
+}
+
 export function deleteEvents(agentId: string) {
   cache.delete(agentId);
   fs.rm(path.join(EVENTS_DIR, `${agentId}.jsonl`), { force: true }, () => {});

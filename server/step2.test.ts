@@ -170,5 +170,13 @@ notifyMod.flushQuiet(new Date(to.getTime() + 60_000));
 await sleep(10);
 t('when quiet hours end, one summary goes out', sent.some((s) => /While quiet hours were on: 2 updates/.test(s)) && state.quietHeld.length === 0, sent);
 
+// ---- "New conversation" keeps the old chat, and the review still reads it
+const { archiveEvents, readArchivedEvents } = await import('./store.ts');
+addEvent('pm', { kind: 'user', text: 'My home airport is CLT.' });
+await sleep(20);
+archiveEvents('pm');
+t('the old conversation is archived, not deleted', readArchivedEvents('pm').some((e) => e.text === 'My home airport is CLT.'));
+t('… and the review still reads it', mr.chatSince(Date.now() - 60_000).text.includes('My home airport is CLT.'));
+
 console.log(fails ? `\n${fails} failed` : '\nall passed');
 process.exit(fails ? 1 : 0);
