@@ -583,7 +583,7 @@ app.post('/api/remote/refresh', wrap(async () => {
 }));
 
 // The nightly memory review: run it now, and keep or skip what it proposed.
-app.post('/api/memory/review', wrap(() => runMemoryReview()));
+app.post('/api/memory/review', wrap((req) => runMemoryReview(Date.now(), Math.max(0, Math.min(30, Number(req.body?.days) || 0)))));
 app.post('/api/memory/proposals/:id', wrap((req) => decideProposal(req.params.id, req.body?.keep === true)));
 app.post('/api/memory', wrap((req) => {
   if (!Array.isArray(req.body?.memory)) throw new Error('memory must be a list');

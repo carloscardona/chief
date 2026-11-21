@@ -671,7 +671,7 @@ function MemoryReview({ app, value, onChange }: { app: AppState; value: Settings
           <span>Review every day at</span>
         </label>
         <input type="time" value={value.at} disabled={!value.on} onChange={(e) => onChange({ ...value, at: e.target.value })} />
-        <button className="btn ghost small" disabled={busy} onClick={() => act(() => api('POST', '/memory/review', {}).then((r: any) => setNote(r.error ? r.error : `${r.proposals} suggestion${r.proposals === 1 ? '' : 's'} from ${by(r.by)}.`)))}>
+        <button className="btn ghost small" disabled={busy} onClick={() => act(() => api('POST', '/memory/review', {}))}>
           {busy ? 'Reviewing…' : 'Review now'}
         </button>
       </div>
@@ -679,6 +679,14 @@ function MemoryReview({ app, value, onChange }: { app: AppState; value: Settings
         <p className="hint">
           Last review {new Date(last.at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}: {last.error ?? `${last.proposals} suggestion${last.proposals === 1 ? '' : 's'} from ${by(last.by)}`}
           {last.skipped?.length ? ` (${last.skipped.join('; ')})` : ''}.
+          {last.error?.startsWith('No new conversation') && (
+            <>
+              {' '}It only reads chat since the last review.{' '}
+              <button className="link-btn" disabled={busy} onClick={() => act(() => api('POST', '/memory/review', { days: 7 }))}>
+                Look back over the last 7 days
+              </button>
+            </>
+          )}
         </p>
       )}
       {note && <p className="hint">{note}</p>}

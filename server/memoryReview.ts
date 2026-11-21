@@ -157,18 +157,20 @@ let running = false;
 const lastRun = () => state.memoryReviews.at(-1)?.at ?? 0;
 
 /** Review the chat since the last review. Tries the local model first, then the others. */
-export async function runMemoryReview(now = Date.now()): Promise<MemoryReviewRun> {
+export async function runMemoryReview(now = Date.now(), lookBackDays = 0): Promise<MemoryReviewRun> {
   if (running) throw new Error('A memory review is already running.');
   running = true;
   const run: MemoryReviewRun = { at: now, proposals: 0, skipped: [] };
   try {
     // After what the last successful review read (a failed one didn't count, so its stretch is read again).
+    // The first review looks back a week, so what was said before it isn't missed; "look back" does
+    // the same on demand.
     const done = state.memoryReviews.filter((r) => r.by).at(-1);
-    const since = done ? (done.until ?? done.at) : now - DAY;
+    const since = lookBackDays > 0 ? now - lookBackDays * DAY : done ? (done.until ?? done.at) : now - 7 * DAY;
     const { text: chat, until } = chatSince(since);
     run.until = until;
     if (!chat.trim()) {
-      run.error = 'No conversation since the last review.';
+      run.error = lookBackDays > 0 ? `No conversation in the last ${lookBackDays} days` : 'No new conversation since the last review';
       return run;
     }
     const memory = [...state.memory];
@@ -189,7 +191,7 @@ export async function runMemoryReview(now = Date.now()): Promise<MemoryReviewRun
         run.skipped!.push(`${step.name}: ${String(e?.message ?? e).slice(0, 160)}`);
       }
     }
-    run.error = 'No model could do the review.';
+    run.error = 'No model could do the review';
     return run;
   } finally {
     running = false;

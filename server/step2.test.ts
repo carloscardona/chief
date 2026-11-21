@@ -106,7 +106,10 @@ run = await mr.runMemoryReview();
 t('when local works, nothing else is called', calls.join() === 'local' && run.by === 'local' && run.proposals === 1, { calls, run });
 await sleep(5);
 run = await mr.runMemoryReview();
-t('nothing new since the last review: no model is called', /No conversation/.test(run.error ?? '') && calls.join() === 'local');
+t('nothing new since the last review: no model is called', /No new conversation since the last review$/.test(run.error ?? '') && calls.join() === 'local');
+calls.length = 0;
+run = await mr.runMemoryReview(Date.now(), 7);
+t('"look back 7 days" rereads the week', run.by === 'local' && calls.join() === 'local', run);
 
 // Quiet in check-ins.
 const { review } = await import('./checkins.ts');
