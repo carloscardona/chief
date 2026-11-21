@@ -317,10 +317,15 @@ export const tools: Record<string, Tool> = {
     },
   },
   message_agent: {
-    description: 'Send a follow-up to an existing worker. It keeps its earlier context. If it is idle it resumes; if it is mid-turn the message is delivered when the turn ends.',
-    schema: { agent_id: str('Agent id'), message: str('What you want it to do next') },
+    description:
+      'Send a follow-up to an existing worker. If it is idle it resumes; if it is mid-turn the message is delivered when the turn ends. mode "continue" (default) keeps its conversation. mode "fresh" starts a new conversation with just its brief, its earlier report and your message: use it when the conversation is long or went off track (fresh only works on an idle agent).',
+    schema: {
+      agent_id: str('Agent id'),
+      message: str('What you want it to do next'),
+      mode: { type: 'string', enum: ['continue', 'fresh'], description: 'continue (default): same conversation. fresh: new conversation with the brief, earlier report and this message.' },
+    },
     required: ['agent_id', 'message'],
-    run: ({ agent_id, message }) => ({ result: messageAgent(agent_id, message, 'manager') }),
+    run: ({ agent_id, message, mode }) => ({ result: messageAgent(agent_id, message, 'manager', mode === 'fresh' ? 'fresh' : 'continue') }),
   },
   get_agent: {
     description: 'Look at one agent: status, what it is doing, its plan, its latest report, and recent activity.',

@@ -92,6 +92,20 @@ export function changes(folder: string, from: string, to: string): Promise<FileC
   });
 }
 
+/** What changed between two snapshots, for an agent taking over: the file list, then the diff,
+ *  together under `max` characters. */
+export function summary(folder: string, from: string, to: string, max = 8000): Promise<string> {
+  const { gitDir, workTree } = repoFor(folder);
+  return serial(gitDir, async () => {
+    const stat = (await git(gitDir, workTree, ['diff', '--no-renames', '--stat=100', from || EMPTY_TREE, to])).trim();
+    if (!stat) return '';
+    const room = max - stat.length - 80;
+    if (room < 500) return stat.length > max ? stat.slice(0, max - 40) + '\n… (file list cut)' : stat;
+    const diff = await git(gitDir, workTree, ['diff', '--no-renames', '--no-color', '-U1', from || EMPTY_TREE, to]);
+    return `${stat}\n\n${diff.length > room ? diff.slice(0, room) + `\n… (diff cut: ${diff.length - room} more characters; read the files themselves)` : diff}`;
+  });
+}
+
 /** The diff of one file between two snapshots, for the drawer. */
 export function fileDiff(folder: string, from: string, to: string, file: string): Promise<string> {
   const { gitDir, workTree } = repoFor(folder);

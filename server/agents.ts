@@ -12,7 +12,7 @@ import { HOME, WORKSPACES, addEvent, bus, changed, deleteEvents, getAgent, readE
 import { runTurn, type Norm, type TurnHandle } from './providers.ts';
 import { PM_SYSTEM, pmPrompt, workerSystem } from './prompts.ts';
 import { notify } from './notify.ts';
-import { changes, restore, snapshot } from './checkpoints.ts';
+import { changes, restore, snapshot, summary } from './checkpoints.ts';
 import { ensureLocal, isLocalLmStudio } from './lmstudio.ts';
 import { localHealth } from './providers.ts';
 import { cancelFor, gateFor, n8nProxyFor, onPMNote } from './approvals.ts';
@@ -174,6 +174,53 @@ function switchProvider(a: Agent, to: RealProvider) {
   changed();
 }
 
+/** Most the <handoff> block may hold, and the part of it for the folder's changes. */
+export const HANDOFF_MAX = 12_000;
+const HANDOFF_DIFF = 8000;
+const one = (s: string, n: number) => {
+  const t = String(s ?? '').replace(/\s+/g, ' ').trim();
+  return t.length > n ? t.slice(0, n - 1) + '…' : t;
+};
+
+/** What a worker taking over from another provider needs: the brief, the steps and where they
+ *  stand, what changed in the folder since the work began, and the last few tool calls. */
+export async function handoffBlock(a: Agent, from: Provider, withBrief: boolean): Promise<string> {
+  const parts: string[] = [`This work started on ${PROVIDER_NAME[from] ?? from}, which stopped when its usage limit ran out. You're taking over in the same folder (${a.cwd}).`];
+  if (withBrief) parts.push(`<brief>\n${a.prompt}\n</brief>`);
+  if (a.todos?.length) {
+    const mark = { completed: 'done', in_progress: 'in progress', pending: 'pending' } as const;
+    parts.push(`<steps>\n${a.todos.map((t) => `- [${mark[t.status]}] ${t.text}`).join('\n')}\n</steps>`);
+  }
+  if (a.edits?.before && !a.edits.error) {
+    try {
+      const now = await snapshot(a.cwd, `Handoff ${a.name} (${a.id})`);
+      const diff = await summary(a.cwd, a.edits.before, now, HANDOFF_DIFF);
+      parts.push(diff ? `<changes_since_start>\n${diff}\n</changes_since_start>` : '<changes_since_start>No files changed yet.</changes_since_start>');
+    } catch (e: any) {
+      console.error('[chief] handoff diff failed for', a.id, e?.message ?? e);
+    }
+  }
+  // The last 3 top-level tool calls, each with the first line of its result.
+  const events = readEvents(a.id);
+  const results = new Map(events.filter((e) => e.kind === 'tool_result').map((e) => [e.toolId, e]));
+  const calls = events.filter((e) => e.kind === 'tool' && !e.parentToolId && !/^(TodoWrite|TaskCreate|TaskUpdate)$/.test(e.toolName ?? '')).slice(-3);
+  if (calls.length) {
+    const lines = calls.map((c) => {
+      const d = describeTool(c.toolName ?? '', c.input);
+      const r = results.get(c.toolId);
+      const out = r ? `${r.isError ? 'error: ' : ''}${one(String(r.text ?? '').split('\n').find((l) => l.trim()) ?? '', 140)}` : 'no result (it was cut off)';
+      return `- ${one(`${d.label} ${d.detail}`, 160)} → ${out}`;
+    });
+    parts.push(`<last_tool_calls>\n${lines.join('\n')}\n</last_tool_calls>`);
+  }
+  const done = doneFor(a);
+  if (done) parts.push(done);
+  parts.push('Verify each done step against the files before building on it, then carry on from where it stopped.');
+  let block = `<handoff>\n${parts.join('\n\n')}\n</handoff>`;
+  if (block.length > HANDOFF_MAX) block = block.slice(0, HANDOFF_MAX - 40) + '\n… (cut)\n</handoff>';
+  return block;
+}
+
 /** A turn stopped because the provider's limit is used up. */
 function limitHit(agent: Agent, info: { resetsAt?: number; kind?: string; text: string }) {
   const p = agent.provider;
@@ -254,13 +301,23 @@ export function createWorker(opts: {
 }
 
 /** Send a follow-up to a worker. Resumes it if idle, queues the message if it is mid-turn. */
-export function messageAgent(id: string, text: string, from: 'user' | 'manager') {
+export function messageAgent(id: string, text: string, from: 'user' | 'manager', mode: 'continue' | 'fresh' = 'continue') {
   const agent = getAgent(id);
   if (!agent || agent.role !== 'worker') throw new Error(`No worker agent with id ${id}`);
   addEvent(id, { kind: from, text });
   if (agent.status === 'running' || agent.status === 'queued') {
     inbox.set(id, [...(inbox.get(id) ?? []), text]);
-    return agent.status === 'running' ? 'queued: the agent is mid-turn and will get this when it finishes' : 'queued';
+    const busy = agent.status === 'running' ? 'queued: the agent is mid-turn and will get this when it finishes' : 'queued';
+    return mode === 'fresh' ? `${busy} (in its current conversation: a fresh start only works on an idle agent)` : busy;
+  }
+  // A fresh conversation: the brief (startTurn adds it when nothing is resumed), the earlier
+  // report and the follow-up, without the long or off-track history.
+  if (mode === 'fresh' && !agent.quick) {
+    if (agent.sessionId) agent.savedSessions = { ...agent.savedSessions, [agent.provider]: { id: agent.sessionId, live: !!agent.sessionLive, at: Date.now() } };
+    agent.sessionId = undefined;
+    agent.sessionLive = false;
+    text = `(Note from Chief: this is a fresh conversation about the task above. The work from before is in the folder; your earlier report is below. Check the files rather than trusting the report blindly.)\n\n<your_earlier_report>\n${agent.result || '(none)'}\n</your_earlier_report>\n\nFollow-up: ${text}`;
+    addEvent(id, { kind: 'notice', text: 'Started a fresh conversation with the brief, its earlier report and this follow-up.' });
   }
   // Carrying on after it was stopped (a restart, a limit, the Stop button) or failed: say what's
   // already been done, so nothing with outside effects happens twice.
@@ -519,18 +576,23 @@ function startTurn(agent: Agent, message: string, retried = false) {
   // A worker that moved provider: say why, and that some of the work may be done already.
   const movedFrom = agent.role === 'worker' ? handoff.get(agent.id) : undefined;
   if (movedFrom) handoff.delete(agent.id);
-  const note = movedFrom
-    ? `(Note from Chief: this work started on ${PROVIDER_NAME[movedFrom]}, which stopped when its usage limit ran out. You're taking over in the same folder${resume ? '' : ' with a fresh conversation'}: check what's already done there before redoing anything, then carry on.${doneFor(agent) ? ` ${doneFor(agent)}` : ''})`
+  // A quick job is a single chat call: never handed over with a <handoff>.
+  const handingOver = !!movedFrom && !agent.quick;
+  const note = handingOver
+    ? `(Note from Chief: this work started on ${PROVIDER_NAME[movedFrom!]}, which stopped when its usage limit ran out. You're taking over in the same folder${resume ? '' : ' with a fresh conversation'}: check what's already done there before redoing anything, then carry on.${doneFor(agent) ? ` ${doneFor(agent)}` : ''})`
     : '';
-  // A worker with no conversation to resume needs its original brief again.
-  const prompt = agent.quick
-    ? // No conversation to resume: a follow-up gets the job, the earlier answer and the new ask.
-      message
-      ? `${agent.prompt}\n\n<your_earlier_answer>\n${agent.result}\n</your_earlier_answer>\n\nFollow-up from Chief: ${message}`
-      : agent.prompt
-    : agent.role === 'worker' && !resume
-      ? [agent.prompt, note, message].filter(Boolean).join('\n\n')
-      : [note, message].filter(Boolean).join('\n\n');
+  // A worker with no conversation to resume needs its original brief again (inside the <handoff>
+  // block when there is one).
+  const compose = (handover: string) =>
+    agent.quick
+      ? // No conversation to resume: a follow-up gets the job, the earlier answer and the new ask.
+        message
+        ? `${agent.prompt}\n\n<your_earlier_answer>\n${agent.result}\n</your_earlier_answer>\n\nFollow-up from Chief: ${message}`
+        : agent.prompt
+      : agent.role === 'worker' && !resume
+        ? [handover.startsWith('<handoff>') ? '' : agent.prompt, handover, message].filter(Boolean).join('\n\n')
+        : [handover, message].filter(Boolean).join('\n\n');
+  let prompt = compose(note);
   agent.status = 'running';
   agent.activity = 'Starting…';
   agent.error = '';
@@ -615,6 +677,16 @@ function startTurn(agent: Agent, message: string, retried = false) {
   let prepError = '';
   // A quick job can't change files: no snapshot.
   if (agent.role === 'worker' && !retried && !agent.quick) prep.push(beforeSnapshot(agent));
+  // Taking over from another provider: the structured <handoff> replaces the short note.
+  if (handingOver)
+    prep.push(
+      handoffBlock(agent, movedFrom!, !resume)
+        .then((b) => {
+          prompt = compose(b);
+          addEvent(agent.id, { kind: 'notice', text: `Handed over with the brief, ${agent.todos?.length ? `${agent.todos.length} steps, ` : ''}the folder's changes and its last tool calls.` });
+        })
+        .catch((e) => console.error('[chief] handoff failed for', agent.id, e?.message ?? e)),
+    );
   const base = state.settings.localBaseUrl;
   if (agent.provider === 'local' && isLocalLmStudio(base)) {
     const wanted = state.settings.localModel || (agent.role === 'worker' ? agent.model : '') || localModel();

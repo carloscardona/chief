@@ -253,7 +253,7 @@ The local model also has **Stop**. It pauses the model, stops any local agents, 
 
 Claude and Codex subscriptions have usage limits (Claude's 5-hour and weekly windows, Codex's plan limits). Chief notices when either says its limit is used up, remembers when it resets, and by default moves the work to the other one:
 
-- **An agent that hits the limit partway** starts again on the other provider, in the same folder, with a note to check what's already done before redoing anything. Its card shows "from Claude".
+- **An agent that hits the limit partway** starts again on the other provider, in the same folder. Its first message is a `<handoff>` block: the original brief, its step list marked done / in progress / pending, what changed in the folder since it started (file list and diff, about 8,000 characters at most), its last 3 tool calls with one-line results, anything already done that mustn't be repeated, and "verify each done step against the files before building on it". Its card shows "from Claude".
 - **New agents** for a provider that's out go straight to the other one.
 - **Chief itself** moves too, taking the recent chat with it, and goes back to the provider chosen in Settings once the limit resets.
 - **Agents with email or calendar access** only work on Claude, so they wait for it.
@@ -261,7 +261,9 @@ Claude and Codex subscriptions have usage limits (Claude's 5-hour and weekly win
 
 Mission control shows a banner while a limit is in effect; **Try now** forgets it and starts whatever was waiting. Settings › *When a subscription hits its usage limit* also offers falling back to the local model. You get one notification when a limit is reached.
 
-Parsing tests: `npx tsx server/limits.test.ts`.
+**Follow-ups, continue or fresh.** When Chief messages a worker again (`message_agent`), it normally continues the same conversation. If that conversation got long or went off track, Chief can send it with mode `fresh`: the agent starts a new conversation with just its brief, its earlier report and the follow-up, and the files from before are still in the folder.
+
+Tests: `npx tsx server/limits.test.ts` (parsing), `npx tsx server/handoff.test.ts` (the handoff and fresh follow-ups, with stand-in `claude` and `codex` commands).
 
 ## Email and calendar
 
