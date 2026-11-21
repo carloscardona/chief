@@ -81,6 +81,27 @@ t('calendar create', 'mcp__claude_ai_Google_Calendar__create_event', { summary: 
 t('calendar delete', 'mcp__claude_ai_Google_Calendar__delete_event', { eventId: 'e1' }, true);
 t('calendar answer', 'mcp__claude_ai_Google_Calendar__respond_to_event', { eventId: 'e1', responseStatus: 'accepted' }, true);
 
+// Secrets: reading one asks
+t('read a project file', 'Read', { file_path: 'src/app.ts' }, false);
+t('read .env.example', 'Read', { file_path: '.env.example' }, false);
+t('read a public key', 'Read', { file_path: `${H}/.ssh/id_ed25519.pub` }, true); // inside ~/.ssh: still asks
+t('read README in Chief\'s errand folder', 'Read', { file_path: `${H}/.chief/workspaces/trip/notes.md` }, false);
+t('read .env', 'Read', { file_path: '.env' }, true);
+t('read .env.local', 'Read', { file_path: 'web/.env.local' }, true);
+t('read an ssh key', 'Read', { file_path: '~/.ssh/id_rsa' }, true);
+t('read a .pem', 'Read', { file_path: '/tmp/server.pem' }, true);
+t("read Chief's n8n token", 'Read', { file_path: `${H}/.chief/n8n.json` }, true);
+t("read Chief's state", 'Read', { file_path: `${H}/.chief/state.json` }, true);
+t('read the Claude login', 'Read', { file_path: `${H}/.claude/.credentials.json` }, true);
+t('grep in ~/.aws', 'Grep', { pattern: 'key', path: '~/.aws' }, true);
+t('grep the project', 'Grep', { pattern: 'TODO', path: '.' }, false);
+t('cat .env', 'Bash', sh('cat .env'), true);
+t('source .env', 'Bash', sh('set -a && source ./.env && npm start'), true);
+t('docker --env-file=.env', 'Bash', sh('docker run --env-file=.env app'), true);
+t('cat Chief bot keys', 'Bash', sh('cat $HOME/.chief/bot.json'), true);
+t('node reading process.env', 'Bash', sh('node -e "console.log(process.env.HOME)"'), false);
+t('ls .env.example', 'Bash', sh('ls .env.example'), false);
+
 // Careful mode: only read-only commands go unasked
 t('careful: ls', 'Bash', sh('ls'), false, true);
 t('careful: git status && git diff', 'Bash', sh('git status && git diff'), false, true);

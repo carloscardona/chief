@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Access, Provider, ProviderHealth, RealProvider, Settings, Todo } from '../shared/types.ts';
 import { claudeConnectorArgs, codexLockdownArgs } from './connectors.ts';
+import { secretDenyRules } from './policy.ts';
 import { validModelId } from '../shared/models.ts';
 import { runMockTurn } from './mock.ts';
 import { MIN_CONTEXT, downloadedModels, isLocalLmStudio, serverModels } from './lmstudio.ts';
@@ -70,7 +71,7 @@ const LOCAL_PM_BUILTINS = 'Read,Glob,Grep';
 const LOCAL_WORKER_TOOLS = 'Bash,Read,Write,Edit,Glob,Grep';
 
 /** Local models run through the same Claude Code CLI, pointed at LM Studio instead of Anthropic. */
-function claudeArgs(o: TurnOpts): string[] {
+export function claudeArgs(o: TurnOpts): string[] {
   const local = o.provider === 'local';
   const gate = o.role === 'worker' ? o.gate : null;
   // With approvals on, anything that needs permission goes to Chief's approval tool instead of
@@ -83,7 +84,7 @@ function claudeArgs(o: TurnOpts): string[] {
     if (!local)
       args.push(
         '--settings',
-        JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Bash|Write|Edit|MultiEdit|NotebookEdit|mcp__claude_ai_.*', hooks: [{ type: 'command', command: gate.hookCommand, timeout: 15 }] }] } }),
+        JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Bash|Write|Edit|MultiEdit|NotebookEdit|Read|Grep|NotebookRead|mcp__claude_ai_.*', hooks: [{ type: 'command', command: gate.hookCommand, timeout: 15 }] }] } }),
       );
   }
   const gateServer = gate ? { gate: { type: 'http', url: gate.gateUrl } } : {};
@@ -138,6 +139,14 @@ function claudeArgs(o: TurnOpts): string[] {
   } else {
     // A local model can't run auto mode's safety judge well; with approvals on, Chief's rules judge instead.
     args.push('--permission-mode', o.autonomy === 'auto' && !(local && gate) ? 'auto' : 'acceptEdits');
+  }
+  // Key, password and token files: workers with the approval hook ask first (policy.ts); anyone
+  // without it (local models skip hooks, Chief itself, approvals off) can't read them at all.
+  if (local || !gate) {
+    const i = args.indexOf('--disallowedTools');
+    const rules = secretDenyRules();
+    if (i >= 0) args[i + 1] = [args[i + 1], ...rules].filter(Boolean).join(',');
+    else args.push('--disallowedTools', rules.join(','));
   }
   return args;
 }

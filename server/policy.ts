@@ -50,6 +50,49 @@ function expand(p: string, cwd: string) {
   return path.resolve(cwd, s);
 }
 
+// ---- Secrets: reading one needs a yes, since what an agent reads it can also send out (a web
+// fetch, an email). Chief's own files hold its n8n token and bot keys; agents never need them.
+const CHIEF_HOME = path.resolve(process.env.CHIEF_HOME || path.join(HOME, '.chief'));
+const SECRET_DIRS = ['.ssh', '.aws', '.gnupg', '.kube', '.docker', '.config/gh', '.codex', 'Library/Keychains'].map((p) => path.join(HOME, p));
+const SECRET_FILES = ['.netrc', '.npmrc', '.pypirc', '.git-credentials', '.claude/.credentials.json'].map((p) => path.join(HOME, p));
+const SECRET_NAME = /^(\.env(\.[\w.-]+)?|.*\.(pem|key|p12|pfx|jks|keystore)|id_(rsa|ed25519|ecdsa|dsa)|credentials(\.json)?|service[-_]account.*\.json)$/i;
+const NOT_SECRET = /\.(example|sample|template|dist|pub)$/i;
+
+/** Is this path a key, password or token file? Errand folders inside Chief's home are fine. */
+export function isSecretPath(p: string, cwd: string): boolean {
+  if (!p) return false;
+  const abs = expand(p.replace(/^\$HOME(?=$|\/)|^\$\{HOME\}(?=$|\/)/, HOME), cwd);
+  const name = path.basename(abs);
+  if (SECRET_NAME.test(name) && !NOT_SECRET.test(name)) return true;
+  if (SECRET_DIRS.some((d) => within(abs, d)) || SECRET_FILES.includes(abs)) return true;
+  return within(abs, CHIEF_HOME) && !within(abs, path.join(CHIEF_HOME, 'workspaces')) && !within(abs, cwd);
+}
+
+/** A secret named anywhere in a shell command (`cat .env`, `cp ~/.chief/n8n.json x`). */
+function secretInCommand(cmd: string, cwd: string): string | null {
+  for (const w of cmd.split(/[\s'"`;|&<>()=,]+/)) {
+    if (w && !w.startsWith('-') && (w.includes('.') || w.includes('/')) && isSecretPath(w, cwd)) return w;
+  }
+  return null;
+}
+
+/** For agents with no approval hook (local models, Chief itself, approvals off): Claude Code's own
+ *  deny rules, so these files can't be read at all. They also cover Grep and Glob. */
+export function secretDenyRules(): string[] {
+  const abs = (p: string) => `Read(/${p})`; // "//abs/path" is an absolute path in Claude Code's rules
+  return [
+    'Read(**/.env)',
+    'Read(**/.env.*)',
+    'Read(**/*.pem)',
+    'Read(**/*.p12)',
+    'Read(**/id_rsa)',
+    'Read(**/id_ed25519)',
+    ...SECRET_DIRS.map((d) => abs(`${d}/**`)),
+    ...SECRET_FILES.map(abs),
+    abs(`${CHIEF_HOME}/*.json`),
+  ];
+}
+
 /** Paths a delete touches that are outside the project, or anything broad (/, ~, *). */
 function riskyDelete(cmd: string, cwd: string): boolean {
   for (const m of cmd.matchAll(/\b(rm|rmdir|unlink|trash|shred)\b([^;&|]*)/g)) {
@@ -162,7 +205,12 @@ const writtenText = (input: any): string =>
 export function check(tool: string, input: any, cwd: string, careful = false): Verdict {
   const summary = describeAction(tool, input);
   const no = { ask: false, reason: '', summary };
-  if (['Read', 'Glob', 'Grep', 'LS', 'WebSearch', 'WebFetch', 'TodoWrite', 'TaskCreate', 'TaskUpdate', 'Task', 'Agent'].includes(tool)) return no;
+  if (tool === 'Read' || tool === 'NotebookRead' || tool === 'Grep') {
+    const p = String(input?.file_path ?? input?.notebook_path ?? input?.path ?? '');
+    if (isSecretPath(p, cwd)) return { ask: true, reason: 'Reads a private key, password or token file', summary: `Read ${p}` };
+    return no;
+  }
+  if (['Glob', 'LS', 'WebSearch', 'WebFetch', 'TodoWrite', 'TaskCreate', 'TaskUpdate', 'Task', 'Agent'].includes(tool)) return no;
   if (tool === 'mcp__web__fetch_url' || tool === 'mcp__web__search_web') return no;
   const c = connectorAction(tool, input);
   if (c) return { ask: true, reason: c.reason, summary: c.summary };
@@ -185,6 +233,7 @@ export function check(tool: string, input: any, cwd: string, careful = false): V
       if (m) return { ask: true, reason, summary: focus(cmd, m.index) };
     }
     if (riskyDelete(cmd, cwd)) return { ask: true, reason: 'Deletes files outside the project folder', summary };
+    if (secretInCommand(cmd, cwd)) return { ask: true, reason: 'Reads a private key, password or token file', summary };
     if (SENSITIVE.some((s) => cmd.includes(s) || cmd.includes(s.replace(HOME, '~')))) return { ask: true, reason: 'Touches a private settings or key file', summary };
     const out = writesOutside(cmd, cwd);
     if (out) return { ask: true, reason: 'Writes a file outside the project folder', summary };

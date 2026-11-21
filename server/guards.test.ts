@@ -151,5 +151,19 @@ const { contextSize } = await import('./tools.ts');
 const c = contextSize();
 t('context size reports its parts', c.tokens > 0 && c.parts.instructions > 0 && c.parts.tools > 0 && c.parts.status > 0, c);
 
+// ---- secret files: asked about with the hook, blocked without it
+const { claudeArgs } = await import('./providers.ts');
+const base: any = { role: 'worker', prompt: 'x', systemPrompt: 'x', cwd: home, sessionId: 's', resume: false, autonomy: 'auto', onEvent: () => {} };
+const gateOpt = { gateUrl: 'http://127.0.0.1:1/gate', hookCommand: 'true' };
+const flag = (args: string[], f: string) => (args.includes(f) ? args[args.indexOf(f) + 1] : '');
+const hooked = claudeArgs({ ...base, provider: 'claude', gate: gateOpt });
+t('Claude worker with approvals: reads go through the hook', /Read\|Grep/.test(flag(hooked, '--settings')) && !flag(hooked, '--disallowedTools').includes('.env'));
+const localArgs = claudeArgs({ ...base, provider: 'local', gate: gateOpt, localBaseUrl: 'http://localhost:1234' });
+t('local worker (no hooks): secret files are denied', flag(localArgs, '--disallowedTools').includes('Read(**/.env)') && flag(localArgs, '--disallowedTools').includes(`Read(/${home}/*.json)`));
+const noGate = claudeArgs({ ...base, provider: 'claude', gate: null });
+t('approvals off: denied, in one --disallowedTools list', noGate.filter((a) => a === '--disallowedTools').length === 1 && flag(noGate, '--disallowedTools').includes('Read(**/.env)'));
+const pmArgs = claudeArgs({ ...base, role: 'pm', provider: 'claude', mcpUrl: 'http://127.0.0.1:1/mcp' });
+t('Chief itself can’t read them either', pmArgs.filter((a) => a === '--disallowedTools').length === 1 && flag(pmArgs, '--disallowedTools').includes('Read(**/.env)'));
+
 console.log(fails ? `\n${fails} failed` : '\nall passed');
 process.exit(fails ? 1 : 0);

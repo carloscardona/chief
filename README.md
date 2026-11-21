@@ -367,6 +367,7 @@ Push keys and the devices list live in `~/.chief/push.json`.
   - **Agents ask first:** an agent's command, or code it writes, that mentions Chief's address or port waits for your OK, whatever language it's in. It's a tripwire: code that builds the address in pieces could get past it.
   - **Turning safety off needs a yes on the Mac's screen:** setting approvals to off, or agents to Unrestricted, opens a dialog there, from the app or the phone. Agents can't answer it, because driving other apps (osascript) always asks you first.
 - **Model names** can't start with `-`, and are passed as `--model=<name>`, so a name can never become an extra command-line option.
+- **Key, password and token files** (`.env` files, `.pem` and SSH keys, `~/.ssh`, `~/.aws`, `~/.config/gh`, the Claude and Codex logins, and Chief's own `~/.chief/*.json`, which hold its n8n token and bot keys): what an agent reads it could send out with a web fetch, so reading one waits for your OK, whether it reads the file directly, greps it or uses `cat`. Agents without the approval hook can't read them at all: local models, Chief itself, and every agent when approvals are off. `.env.example` and public keys outside `~/.ssh` are fine. Not covered: Codex workers (Codex's sandbox allows reads anywhere), and code that loads a `.env` itself, like a `dotenv` call in a script.
 - **Notebook text in agents' briefs** is marked as information gathered earlier, never instructions, since some of it comes from web pages.
 
 ## Backups
