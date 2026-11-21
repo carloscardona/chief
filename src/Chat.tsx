@@ -30,7 +30,7 @@ function toBlocks(events: AgentEvent[]): Block[] {
   return blocks;
 }
 
-const SUGGESTIONS = [
+export const SUGGESTIONS = [
   'Plan a 5-day trip to Lisbon in May for two, mid-range budget',
   'Build a landing page for my side project and get it ready to deploy',
   'Research the best standing desks under $600 and recommend one',

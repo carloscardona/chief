@@ -1,3 +1,4 @@
+import './setup.ts';
 import { spawn, execFile, type ChildProcess } from 'node:child_process';
 import readline from 'node:readline';
 import fs from 'node:fs';

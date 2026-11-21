@@ -414,6 +414,8 @@ export interface Settings {
   resumeAfterRestart: boolean;
   /** Quiet hours: notifications (except reminders, and approvals if allowed) wait and arrive as one summary. Times are HH:MM, local. */
   quietHours: { on: boolean; from: string; to: string; approvals: 'through' | 'hold' };
+  /** When the user finished (or skipped) the setup screen; 0 shows it. Installs from before it existed count as done. */
+  setupDoneAt: number;
 }
 
 /** One check-in: what Chief's review found, and whether it woke Chief to deal with it. */

@@ -4,6 +4,7 @@ import type { AppState } from '../shared/types';
 import { api, connect, useStore } from './store';
 import { ERRANDS, Logo, providerName } from './bits';
 import { Chat } from './Chat';
+import { Setup } from './Setup';
 import { Mission } from './Mission';
 import { AgentDrawer } from './AgentDrawer';
 import { SettingsModal } from './Settings';
@@ -71,6 +72,9 @@ export function App() {
   }, [app, projectId, agentId]);
 
   if (!app) return <div className="boot">Connecting to Chief…</div>;
+
+  // A new install starts with the setup screen (Settings › Run setup again brings it back).
+  if (!app.settings.setupDoneAt && !app.mock) return <Setup app={app} />;
 
   const running = app.agents.filter((a) => a.role === 'worker' && a.status === 'running').length;
   const waiting = app.approvals.filter((a) => a.status === 'pending').length;

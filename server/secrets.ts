@@ -14,8 +14,11 @@ const SECURITY = '/usr/bin/security';
 const SERVICE = process.env.CHIEF_KEYCHAIN_SERVICE || 'Chief';
 export const MARK = 'keychain:';
 
-const realHome = !process.env.CHIEF_HOME || path.resolve(process.env.CHIEF_HOME) === path.join(os.homedir(), '.chief');
-const mode = process.env.CHIEF_SECRETS ?? (process.platform === 'darwin' && realHome ? 'keychain' : 'file');
+// The account's real home folder (not $HOME, which a test copy may point elsewhere): the Keychain
+// belongs to it, and a stand-in home has none (macOS would offer to "reset" the user's keychain).
+const accountHome = os.userInfo().homedir;
+const realHome = os.homedir() === accountHome && (!process.env.CHIEF_HOME || path.resolve(process.env.CHIEF_HOME) === path.join(accountHome, '.chief'));
+const mode = process.env.CHIEF_SECRETS || (process.platform === 'darwin' && realHome ? 'keychain' : 'file');
 export const usingKeychain = () => mode === 'keychain';
 
 /** Values read or saved this run. */

@@ -34,7 +34,7 @@ const fmtTime = (t: number) => {
   return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString([], { weekday: 'short' })} ${time}`;
 };
 
-const AUTONOMY: { id: Settings['autonomy']; title: string; body: string }[] = [
+export const AUTONOMY: { id: Settings['autonomy']; title: string; body: string }[] = [
   { id: 'edits', title: 'Careful', body: 'Agents can read and edit files in their workspace. Shell commands and anything else that needs approval is refused.' },
   { id: 'auto', title: 'Balanced', body: 'Claude agents use Claude Code’s auto mode, which judges each action; Codex agents are sandboxed to their workspace.' },
   { id: 'full', title: 'Unrestricted', body: 'All permission checks and sandboxes are off. Agents can run anything your user account can.' },
@@ -276,9 +276,20 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
               <>
                 <h3>
                   Subscriptions
-                  <button className="btn ghost small" onClick={recheck} disabled={checking}>
-                    <RefreshCw size={12} className={checking ? 'rot' : ''} /> Check again
-                  </button>
+                  <span className="h3-actions">
+                    {!app.mock && (
+                      <button
+                        className="btn ghost small"
+                        onClick={() => api('POST', '/setup/done', { done: false }).then(onClose)}
+                        title="Walk through setup again: AI accounts, safety, connectors, extras"
+                      >
+                        Run setup again
+                      </button>
+                    )}
+                    <button className="btn ghost small" onClick={recheck} disabled={checking}>
+                      <RefreshCw size={12} className={checking ? 'rot' : ''} /> Check again
+                    </button>
+                  </span>
                 </h3>
                 <p className="hint">
                   Chief runs agents through the Claude Code and Codex command-line tools, so usage counts against the subscription each one is signed in with. No API keys. Local models run on this
@@ -891,7 +902,7 @@ function ModelSelect({
   );
 }
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
+export function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label className="field">
       <span>{label}</span>
@@ -900,7 +911,7 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   );
 }
 
-function Seg({ value, onChange, options }: { value: string; onChange: (v: string) => void; options: [string, string][] }) {
+export function Seg({ value, onChange, options }: { value: string; onChange: (v: string) => void; options: [string, string][] }) {
   return (
     <div className="seg">
       {options.map(([v, label]) => (

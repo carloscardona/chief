@@ -66,6 +66,7 @@ const defaultSettings: Settings = {
   memoryReview: { on: true, at: '06:30' },
   resumeAfterRestart: true,
   quietHours: { on: false, from: '22:00', to: '07:00', approvals: 'through' },
+  setupDoneAt: 0,
 };
 
 const blankHealth = { installed: false, loggedIn: false, version: '', detail: 'checking…' };
@@ -119,6 +120,9 @@ function load(): AppState {
     settings: {
       ...defaultSettings,
       ...(saved.settings ?? {}),
+      // The setup screen is for new installs: one that already had settings before it existed (or
+      // whose state couldn't be read, so it started empty), and demo mode, count as set up.
+      setupDoneAt: typeof saved.settings?.setupDoneAt === 'number' ? saved.settings.setupDoneAt : saved.settings || problem || MOCK ? Date.now() : 0,
       connectors: { ...defaultSettings.connectors, ...(saved.settings?.connectors ?? {}) },
       connectorPrefs: { ...(saved.settings?.connectorPrefs ?? {}) },
       checkins: { ...defaultSettings.checkins, ...(saved.settings?.checkins ?? {}) },

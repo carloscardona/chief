@@ -33,6 +33,7 @@ import {
 } from './agents.ts';
 import { fileDiff } from './checkpoints.ts';
 import { callTool, contextSize, mcpHandler, toolsVersion, warnIfLarge, workerMcpHandler } from './tools.ts';
+import { ACTIONS, isAction, openInTerminal } from './setup.ts';
 import { checkHealth, childEnv, killAll, testModel } from './providers.ts';
 import { publishSearch, saveBraveKey, searchWeb } from './search.ts';
 import { startBackups } from './backup.ts';
@@ -179,6 +180,7 @@ app.use(async (req, res, next) => {
     remote = true;
   } else if (!LOCAL_HOST.test(host)) return void res.status(403).end();
   if (remote && (req.path.startsWith('/mcp/') || req.path.startsWith('/hook/'))) return void res.status(403).end();
+  res.locals.remote = remote;
   const origin = req.headers.origin;
   if (origin) {
     let o = '';
@@ -228,9 +230,9 @@ app.all('/mcp/n8n/:token', async (req, res) => {
   return void (out ? res.json(out) : res.status(202).end());
 });
 
-const wrap = (fn: (req: express.Request) => unknown) => async (req: express.Request, res: express.Response) => {
+const wrap = (fn: (req: express.Request, res: express.Response) => unknown) => async (req: express.Request, res: express.Response) => {
   try {
-    res.json((await fn(req)) ?? { ok: true });
+    res.json((await fn(req, res)) ?? { ok: true });
   } catch (e: any) {
     res.status(400).json({ error: e?.message ?? String(e) });
   }
@@ -791,8 +793,29 @@ app.post(
   }),
 );
 
-app.post('/api/health', async (_req, res) => {
-  await Promise.all([refreshHealth(true), refreshConnectors()]);
+// The setup screen: open Terminal with one of a fixed list of commands (install or sign in to
+// Claude Code or Codex). Only from this Mac: a phone can't start programs here.
+app.post(
+  '/api/setup/terminal',
+  wrap(async (req, res) => {
+    if (res.locals.remote) throw new Error('This only works on the Mac Chief runs on.');
+    const action = req.body?.action;
+    if (!isAction(action)) throw new Error('Unknown setup step.');
+    return openInTerminal(action);
+  }),
+);
+app.get('/api/setup/actions', (_req, res) => void res.json(ACTIONS));
+app.post(
+  '/api/setup/done',
+  wrap((req) => {
+    state.settings.setupDoneAt = req.body?.done === false ? 0 : Date.now();
+    changed();
+  }),
+);
+app.post('/api/health', async (req, res) => {
+  // quick: just whether Claude Code and Codex are installed and signed in (the setup screen asks every few seconds).
+  if (req.query.quick) await refreshHealth();
+  else await Promise.all([refreshHealth(true), refreshConnectors()]);
   res.json(state.health);
 });
 // Settings › Models › web search for local agents: the Brave key (kept in ~/.chief/search.json).
