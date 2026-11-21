@@ -11,6 +11,8 @@ export interface ModelInfo {
   added?: boolean;
   /** On until the user changes it. */
   defaultOn: boolean;
+  /** OpenRouter: USD per token. */
+  price?: { in: number; out: number; cacheRead?: number; cacheWrite?: number };
 }
 
 export type ModelPrefs = Settings['models'];
@@ -27,14 +29,20 @@ export const CLAUDE_MODELS: ModelInfo[] = [
   { id: 'claude-haiku-4-5-20251001', label: 'Haiku 4.5', defaultOn: false },
 ];
 
-export const PROVIDER_LABEL: Record<RealProvider, string> = { claude: 'Claude', codex: 'Codex', local: 'Local', plan: 'Coding plan' };
-export const ALL_PROVIDERS: RealProvider[] = ['claude', 'codex', 'local', 'plan'];
+export const PROVIDER_LABEL: Record<RealProvider, string> = { claude: 'Claude', codex: 'Codex', local: 'Local', plan: 'Coding plan', openrouter: 'OpenRouter' };
+export const ALL_PROVIDERS: RealProvider[] = ['claude', 'codex', 'local', 'plan', 'openrouter'];
 
 /** A model id that's safe to hand a command line: no spaces, and not starting with "-", which a CLI
  *  would read as an option of its own. */
 export const validModelId = (id: unknown): id is string => typeof id === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:/@\[\]+-]{0,119}$/.test(id);
 
-export const emptyModelPrefs = (): ModelPrefs => ({ claude: { on: {}, added: [] }, codex: { on: {}, added: [] }, local: { on: {}, added: [] }, plan: { on: {}, added: [] } });
+export const emptyModelPrefs = (): ModelPrefs => ({
+  claude: { on: {}, added: [] },
+  codex: { on: {}, added: [] },
+  local: { on: {}, added: [] },
+  plan: { on: {}, added: [] },
+  openrouter: { on: {}, added: [] },
+});
 
 const OLD = /legacy|previous generation/i;
 
@@ -46,7 +54,10 @@ export function catalog(p: RealProvider, prefs: ModelPrefs | undefined, health: 
       ? CLAUDE_MODELS
       : p === 'codex' || p === 'plan'
         ? (h?.catalog ?? []).map((m) => ({ ...m, defaultOn: !OLD.test(m.note ?? '') }))
-        : (h?.models ?? []).map((id) => ({ id, label: id, note: h?.loaded?.includes(id) ? 'Loaded now' : undefined, defaultOn: true }));
+        : p === 'openrouter'
+          ? // Hundreds of models, each costing credit: the user switches on the ones they want.
+            (h?.catalog ?? []).map((m) => ({ ...m, defaultOn: false }))
+          : (h?.models ?? []).map((id) => ({ id, label: id, note: h?.loaded?.includes(id) ? 'Loaded now' : undefined, defaultOn: true }));
   const seen = new Set(base.map((m) => m.id));
   const added = (prefs?.[p]?.added ?? []).filter((id) => !seen.has(id)).map((id) => ({ id, label: id, added: true, defaultOn: true }));
   return [...base, ...added];
@@ -88,4 +99,5 @@ export function resetOffDefaults(s: Settings, health: Partial<Record<RealProvide
   if (off('codex', s.codexWorkerModel)) s.codexWorkerModel = '';
   if (off('local', s.localModel)) s.localModel = '';
   if (off('plan', s.planModel)) s.planModel = '';
+  if (off('openrouter', s.openrouterModel)) s.openrouterModel = '';
 }

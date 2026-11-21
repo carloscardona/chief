@@ -228,8 +228,8 @@ function Sidebar({
       </nav>
 
       <div className="sidebar-foot">
-        {(['claude', 'codex', 'local', 'plan'] as const)
-          .filter((k) => !!app.health[k] && (k !== 'plan' || !!app.plan))
+        {(['claude', 'codex', 'local', 'plan', 'openrouter'] as const)
+          .filter((k) => !!app.health[k] && (k !== 'plan' || !!app.plan) && (k !== 'openrouter' || !!app.openrouter))
           .map((k) => {
             const h = app.health[k];
             const ok = h.installed && h.loggedIn;

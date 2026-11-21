@@ -7,6 +7,7 @@
 // The Keychain is used only for the real ~/.chief: tests and test copies (CHIEF_HOME set) keep
 // secrets in their own files. CHIEF_SECRETS=file|keychain overrides that.
 import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -101,4 +102,35 @@ export function forget(name: string) {
   } catch {
     /* already gone */
   }
+}
+
+/** A small JSON file in ~/.chief with one key kept in the Keychain (the file holds only its name)
+ *  and a few plain fields beside it. Used for the coding plan and OpenRouter keys. */
+export function keyFile(file: string, secret: string) {
+  const write = (fields: Record<string, unknown>, key: string) => {
+    fs.writeFileSync(file, JSON.stringify({ ...fields, key: hide(secret, key) }), { mode: 0o600 });
+    fs.chmodSync(file, 0o600);
+  };
+  return {
+    /** The key ('' if none or unreadable) and the other fields. */
+    read(): { key: string; fields: Record<string, unknown> } {
+      try {
+        const { key: stored, ...fields } = JSON.parse(fs.readFileSync(file, 'utf8'));
+        const key = reveal(secret, String(stored ?? '')) ?? '';
+        // A key left in the file from a test copy or an older Chief: move it into the Keychain.
+        if (isPlain(String(stored ?? ''))) write(fields, key);
+        return { key: isMissing(key) ? '' : key, fields };
+      } catch {
+        return { key: '', fields: {} };
+      }
+    },
+    write,
+    remove() {
+      this.read(); // so the Keychain item is known this run and can be deleted
+      forget(secret);
+      fs.rmSync(file, { force: true });
+    },
+    /** The command Claude Code runs to get the key (apiKeyHelper). */
+    command: () => printCommand(secret, file),
+  };
 }

@@ -16,7 +16,7 @@ const t = (label: string, good: boolean, got?: unknown) => {
 };
 
 const { CODING_PLANS, planById } = await import('../shared/plans.ts');
-const { claudeArgs, planEnv, planHealth, planTestCommand } = await import('./providers.ts');
+const { claudeArgs, hostedEnv, planHealth, hostedTestCommand } = await import('./providers.ts');
 const { state, HOME } = await import('./store.ts');
 const { cleanKey, currentPlan, planRun, publishPlan, removePlan, savePlan } = await import('./plans.ts');
 const { fallbackFor } = await import('./limits.ts');
@@ -78,7 +78,7 @@ const base = {
   onEvent: () => {},
 };
 const gate = { gateUrl: 'http://127.0.0.1:1/gate', hookCommand: 'hook' };
-const w = claudeArgs({ ...base, role: 'worker', model: 'glm-5.3', plan: run, gate, maxBudgetUsd: 5, webMcpUrl: 'http://127.0.0.1:1/web' });
+const w = claudeArgs({ ...base, role: 'worker', model: 'glm-5.3', hosted: run, gate, maxBudgetUsd: 5, webMcpUrl: 'http://127.0.0.1:1/web' });
 const after = (flag: string, a = w) => a[a.indexOf(flag) + 1];
 t('worker: bare, so the Claude login is never read', w.includes('--bare'));
 t('worker: key comes from apiKeyHelper', JSON.parse(after('--settings')).apiKeyHelper === run.keyCommand);
@@ -90,7 +90,7 @@ t('worker: Chief’s web search instead', JSON.parse(after('--mcp-config')).mcpS
 t('worker: Chief’s rules judge permissions (not auto mode)', after('--permission-mode') === 'acceptEdits');
 t('worker: key files can’t be read', after('--disallowedTools').includes('Read(**/.env)'));
 t('worker: model passed', w.includes('--model=glm-5.3'));
-const pm = claudeArgs({ ...base, role: 'pm', model: 'glm-5.3', plan: run, mcpUrl: 'http://127.0.0.1:1/mcp' });
+const pm = claudeArgs({ ...base, role: 'pm', model: 'glm-5.3', hosted: run, mcpUrl: 'http://127.0.0.1:1/mcp' });
 t('Chief on the plan: bare, read-only tools, its own tools only', pm.includes('--bare') && after('--tools', pm) === 'Read,Glob,Grep' && JSON.parse(after('--mcp-config', pm)).mcpServers.chief);
 threw = '';
 try {
@@ -101,14 +101,14 @@ try {
 t('no plan given: refuses to start', !!threw, threw);
 
 // ---- the environment
-const env = planEnv({ model: 'glm-5.3', plan: run });
+const env = hostedEnv({ model: 'glm-5.3', hosted: run });
 t('env: the plan’s address', env.ANTHROPIC_BASE_URL === 'https://api.z.ai/api/anthropic');
 t('env: Chief’s own Anthropic key and token removed', !('ANTHROPIC_API_KEY' in env) && !('ANTHROPIC_AUTH_TOKEN' in env));
 t('env: the plan key is not in it', !Object.values(env).includes(KEY));
 t('env: background calls use the plan’s model', env.ANTHROPIC_SMALL_FAST_MODEL === 'glm-5.3' && env.ANTHROPIC_DEFAULT_HAIKU_MODEL === 'glm-5.3');
 
 // ---- testing a key before it's saved
-const test = planTestCommand('glm-5.3', { baseUrl: run.baseUrl }, 'new-key-0123456789abcdef');
+const test = hostedTestCommand('glm-5.3', { baseUrl: run.baseUrl }, 'new-key-0123456789abcdef');
 const helper = JSON.parse(test.args[test.args.indexOf('--settings') + 1]).apiKeyHelper;
 t('key test: no tools at all', test.args[test.args.indexOf('--tools') + 1] === '' && test.args.includes('--bare'));
 t('key test: the helper prints the new key', execFileSync('/bin/sh', ['-c', helper], { encoding: 'utf8', env: test.env }) === 'new-key-0123456789abcdef');

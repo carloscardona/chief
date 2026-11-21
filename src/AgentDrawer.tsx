@@ -92,6 +92,9 @@ export function AgentDrawer({ app, agentId, onClose }: { app: AppState; agentId:
             {agent.startedAt && <span>{fmtDuration(elapsed)}</span>}
             <span>{agent.toolCalls} tool calls</span>
             {agent.tokensIn + agent.tokensOut > 0 && <span>{fmtTokens(agent.tokensIn + agent.tokensOut)} tokens</span>}
+            {agent.provider === 'openrouter' && agent.costUsd > 0 && (
+              <span title="Worked out from OpenRouter’s prices for this model">≈ ${agent.costUsd < 0.01 ? agent.costUsd.toFixed(4) : agent.costUsd.toFixed(2)} of credit</span>
+            )}
             <span title={agent.activeModel || agent.model || ''}>{modelLabel(agent)}</span>
             {agent.access?.length ? <span>{agent.access.map((x) => accessText(x, app.connectorCatalog).does).join(' · ')}</span> : null}
           </div>

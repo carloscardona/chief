@@ -1,6 +1,7 @@
-export type Provider = 'claude' | 'codex' | 'local' | 'plan' | 'mock';
-/** plan: a coding plan (GLM, Kimi, MiniMax…), a subscription run through Claude Code with its own key. */
-export type RealProvider = 'claude' | 'codex' | 'local' | 'plan';
+export type Provider = 'claude' | 'codex' | 'local' | 'plan' | 'openrouter' | 'mock';
+/** plan: a coding plan (GLM, Kimi, MiniMax…), a subscription run through Claude Code with its own key.
+ *  openrouter: OpenRouter, pay-as-you-go credit for many companies' models, also through Claude Code. */
+export type RealProvider = 'claude' | 'codex' | 'local' | 'plan' | 'openrouter';
 
 export type AgentStatus = 'queued' | 'running' | 'done' | 'failed' | 'stopped';
 export type TaskStatus = 'todo' | 'in_progress' | 'blocked' | 'done';
@@ -375,6 +376,8 @@ export interface Settings {
   lastLocalModel?: string;
   /** Coding plan model id; empty means the plan's first model switched on. */
   planModel: string;
+  /** OpenRouter model id; empty means the first one switched on. */
+  openrouterModel: string;
   /** How much workers may do without anyone approving it.
    *  edits: edit files in their workspace; anything else that needs approval is denied.
    *  auto:  Claude Code's auto mode decides per action (Codex: sandboxed to the workspace).
@@ -455,8 +458,9 @@ export interface ProviderHealth {
   loaded?: string[];
   /** The CLI is too old for options Chief uses (and why): it counts as not ready. */
   outdated?: string;
-  /** Codex only: its model list, with names and descriptions. */
-  catalog?: { id: string; label: string; note?: string }[];
+  /** Codex, coding plans and OpenRouter: the model list, with names and descriptions (and, for
+   *  OpenRouter, prices in USD per token). */
+  catalog?: { id: string; label: string; note?: string; price?: { in: number; out: number; cacheRead?: number; cacheWrite?: number } }[];
 }
 
 /** Something an agent wants to do that waits for the user's yes. */
@@ -603,6 +607,8 @@ export interface AppState {
   search: { braveKey: string | null };
   /** The coding plan set up in Settings › Models: which one, and the end of its key (never the key itself). */
   plan: { id: string; key: string } | null;
+  /** OpenRouter: the end of its key and the key's credit, as OpenRouter last reported it (USD). */
+  openrouter: { key: string; usage?: number; limit?: number | null; remaining?: number | null; free?: boolean; checkedAt?: number; error?: string } | null;
   health: Record<RealProvider, ProviderHealth>;
   remote: RemoteInfo;
   /** Devices on the user's tailnet that tried to open Chief but aren't allowed (yet). */

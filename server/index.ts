@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes } from 'node:crypto';
 import express from 'express';
-import type { AgentEvent } from '../shared/types.ts';
+import type { AgentEvent, RealProvider } from '../shared/types.ts';
 import { ALL_PROVIDERS, cleanModelPrefs, resetOffDefaults, validModelId } from '../shared/models.ts';
 import { addEvent, bus, changed, flush, loadProblem, readEvents, state, HOME } from './store.ts';
 import { botRoutes, newKey, turnOff } from './bot.ts';
@@ -36,6 +36,7 @@ import { callTool, contextSize, mcpHandler, toolsVersion, warnIfLarge, workerMcp
 import { ACTIONS, isAction, openInTerminal } from './setup.ts';
 import { checkHealth, childEnv, killAll, testModel } from './providers.ts';
 import { cleanKey, currentPlan, planRun, publishPlan, removePlan, savePlan } from './plans.ts';
+import { hasOpenRouter, openrouterModels, openrouterRun, publishOpenRouter, refreshCredit, refreshOpenRouterModels, removeOpenRouter, saveOpenRouterKey } from './openrouter.ts';
 import { planById } from '../shared/plans.ts';
 import { publishSearch, saveBraveKey, searchWeb } from './search.ts';
 import { startBackups } from './backup.ts';
@@ -95,7 +96,10 @@ startPush();
 state.remote = tailnet;
 
 async function refreshHealth(refreshModels = false) {
-  state.health = await checkHealth(state.settings.localBaseUrl, refreshModels, currentPlan());
+  // OpenRouter's model list is only loaded for someone using it (daily, or when asked to refresh).
+  const openrouter = hasOpenRouter();
+  if (openrouter) await Promise.all([refreshOpenRouterModels(refreshModels), refreshCredit(refreshModels)]);
+  state.health = await checkHealth(state.settings.localBaseUrl, refreshModels, currentPlan(), { hasKey: openrouter, models: openrouterModels() });
   // Remember what's loaded, so Chief reloads the same model if LM Studio is restarted.
   const loaded = state.health.local.loaded?.[0];
   if (loaded) state.settings.lastLocalModel = loaded;
@@ -105,6 +109,7 @@ refreshHealth();
 setInterval(refreshHealth, 120_000).unref();
 publishSearch();
 publishPlan();
+publishOpenRouter();
 
 // What the user's Claude account and Codex would load into an agent, so Chief can switch it off.
 async function refreshConnectors() {
@@ -466,12 +471,12 @@ app.post(
     if (weakens.length && !(await confirmOnMac(`Allow Chief to ${weakens.join(' and ')}?\n\nOnly do this if you just changed it yourself.`, 'Allow'))) {
       throw new Error(`Not saved: ${weakens.length > 1 ? 'these need' : 'this needs'} a yes on the Mac’s screen. Chief asks there because programs on the Mac can call its settings too.`);
     }
-    const provider = (v: unknown) => (v === 'claude' || v === 'codex' || v === 'local' || v === 'plan' ? v : undefined);
+    const provider = (v: unknown) => (v === 'claude' || v === 'codex' || v === 'local' || v === 'plan' || v === 'openrouter' ? v : undefined);
     if (!state.mock) {
       s.pmProvider = provider(b.pmProvider) ?? s.pmProvider;
       s.defaultWorkerProvider = provider(b.defaultWorkerProvider) ?? s.defaultWorkerProvider;
     }
-    for (const k of ['pmModel', 'claudeWorkerModel', 'codexWorkerModel', 'localModel', 'planModel'] as const)
+    for (const k of ['pmModel', 'claudeWorkerModel', 'codexWorkerModel', 'localModel', 'planModel', 'openrouterModel'] as const)
       if (typeof b[k] === 'string') {
         const v = b[k].trim();
         if (v && !validModelId(v)) throw new Error(`"${v}" isn’t a valid model name.`);
@@ -677,8 +682,8 @@ app.post(
   '/api/limits/:provider/clear',
   wrap((req) => {
     const p = req.params.provider;
-    if (p !== 'claude' && p !== 'codex' && p !== 'local' && p !== 'plan') throw new Error('Unknown provider');
-    retryLimited(p);
+    if (!(ALL_PROVIDERS as string[]).includes(p)) throw new Error('Unknown provider');
+    retryLimited(p as RealProvider);
   }),
 );
 
@@ -849,7 +854,7 @@ app.post(
   '/api/models/refresh',
   wrap(async () => {
     await refreshHealth(true);
-    return { codex: state.health.codex.models?.length ?? 0, local: state.health.local.models?.length ?? 0 };
+    return { codex: state.health.codex.models?.length ?? 0, local: state.health.local.models?.length ?? 0, openrouter: state.health.openrouter.models?.length ?? 0 };
   }),
 );
 // One tiny request with a model, to check its id works.
@@ -858,9 +863,14 @@ app.post(
   wrap(async (req) => {
     const p = req.body?.provider;
     const id = String(req.body?.id ?? '').trim();
-    if (p !== 'claude' && p !== 'codex' && p !== 'plan') throw new Error('Only Claude, Codex and coding plan models can be tested here.');
+    if (p !== 'claude' && p !== 'codex' && p !== 'plan' && p !== 'openrouter') throw new Error('Only Claude, Codex, coding plan and OpenRouter models can be tested here.');
     if (!validModelId(id)) throw new Error('That doesn’t look like a model id.');
     if (state.mock) throw new Error('Demo mode has no real models.');
+    if (p === 'openrouter') {
+      const r = await testModel('openrouter', id, openrouterRun());
+      refreshCredit(true);
+      return r;
+    }
     return p === 'plan' ? testModel('plan', id, planRun()) : testModel(p, id);
   }),
 );
@@ -889,6 +899,30 @@ app.post(
     savePlan(plan.id, key);
     await refreshHealth();
     return { ok: true, message: b.force ? 'Key saved (not tested).' : 'Key works and is saved.' };
+  }),
+);
+
+// Settings › Models › OpenRouter: save its key (after OpenRouter accepts it), or remove it.
+app.post(
+  '/api/openrouter',
+  wrap(async (req) => {
+    const b = req.body ?? {};
+    if (state.mock) throw new Error('Demo mode can’t use OpenRouter.');
+    if (b.off) {
+      const running = state.agents.filter((a) => a.provider === 'openrouter' && (a.status === 'running' || a.status === 'queued'));
+      if (running.length) throw new Error(`${running.length} agent${running.length > 1 ? 's are' : ' is'} working on OpenRouter. Stop ${running.length > 1 ? 'them' : 'it'} first.`);
+      removeOpenRouter();
+      await refreshHealth();
+      return { ok: true, message: 'OpenRouter removed.' };
+    }
+    if (b.credit) {
+      await refreshCredit(true);
+      return { ok: !state.openrouter?.error, message: state.openrouter?.error ?? 'Credit updated.' };
+    }
+    await saveOpenRouterKey(b.key);
+    const n = await refreshOpenRouterModels(true);
+    await refreshHealth();
+    return { ok: true, message: `Key accepted and saved. ${n} models that can use tools are listed below: switch on the ones you want.` };
   }),
 );
 

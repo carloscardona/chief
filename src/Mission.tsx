@@ -11,7 +11,7 @@ import { NotebookSection, OpenFlags } from './Notebook';
 
 const order: Record<Agent['status'], number> = { running: 0, queued: 1, failed: 2, stopped: 3, done: 4 };
 
-const NAME: Record<string, string> = { claude: 'Claude', codex: 'Codex', local: 'Local', plan: 'Coding plan', mock: 'Mock' };
+const NAME: Record<string, string> = { claude: 'Claude', codex: 'Codex', local: 'Local', plan: 'Coding plan', openrouter: 'OpenRouter', mock: 'Mock' };
 
 const fmtTime = (t: number) => {
   const d = new Date(t);
@@ -22,7 +22,7 @@ const fmtTime = (t: number) => {
 /** A subscription that's out of usage, and where its work is going meanwhile. */
 function Limits({ app }: { app: AppState }) {
   useNow(true, 30_000);
-  const out = (['claude', 'codex', 'local', 'plan'] as const).filter((p) => (app.limits?.[p]?.until ?? 0) > Date.now());
+  const out = (['claude', 'codex', 'local', 'plan', 'openrouter'] as const).filter((p) => (app.limits?.[p]?.until ?? 0) > Date.now());
   if (!out.length) return null;
   const f = app.settings.fallback;
   return (
@@ -32,7 +32,7 @@ function Limits({ app }: { app: AppState }) {
         const other = p === 'claude' ? 'codex' : 'claude';
         const otherOk = f !== 'off' && app.health[other].installed && app.health[other].loggedIn && !((app.limits[other]?.until ?? 0) > Date.now());
         const where =
-          p === 'plan' || p === 'local'
+          p === 'plan' || p === 'local' || p === 'openrouter'
             ? 'Agents on it wait until then.'
             : f === 'off'
               ? 'Its work waits until then (fallback is off in Settings).'
@@ -340,7 +340,7 @@ function AgentCard({
         </span>
         {a.tokensIn + a.tokensOut > 0 && (
           <span>
-            <Coins size={11} /> {fmtTokens(a.tokensIn + a.tokensOut)}
+            <Coins size={11} /> {a.provider === 'openrouter' && a.costUsd > 0 ? `$${a.costUsd < 0.01 ? a.costUsd.toFixed(4) : a.costUsd.toFixed(2)}` : fmtTokens(a.tokensIn + a.tokensOut)}
           </span>
         )}
       </div>

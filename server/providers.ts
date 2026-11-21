@@ -12,6 +12,7 @@ import { runMockTurn } from './mock.ts';
 import { MIN_CONTEXT, downloadedModels, isLocalLmStudio, serverModels } from './lmstudio.ts';
 import { runQuickTurn } from './quick.ts';
 import type { CodingPlan } from '../shared/plans.ts';
+import type { OpenRouterModel, Usage } from '../shared/openrouter.ts';
 
 /** Provider-neutral stream of what an agent is doing. */
 export type Norm =
@@ -23,7 +24,9 @@ export type Norm =
   | { kind: 'tool'; toolId: string; name: string; input: unknown; parent?: string }
   | { kind: 'tool_result'; toolId: string; output: string; isError: boolean; parent?: string }
   | { kind: 'todos'; todos: Todo[] }
-  | { kind: 'result'; text: string; isError: boolean; costUsd?: number; tokensIn?: number; tokensOut?: number }
+  | { kind: 'result'; text: string; isError: boolean; costUsd?: number; tokensIn?: number; tokensOut?: number; usage?: Usage }
+  /** Token counts of one answer from the model (repeated as it streams: the last one counts). */
+  | { kind: 'usage'; id: string; usage: Usage }
   | { kind: 'error'; text: string }
   /** The subscription refused a request: its usage limit is used up. */
   | { kind: 'limit'; resetsAt?: number; type?: string };
@@ -44,8 +47,8 @@ export interface TurnOpts {
   webMcpUrl?: string;
   /** Local provider: base URL of the Anthropic-compatible server. */
   localBaseUrl?: string;
-  /** Coding plan: its address, and the shell command that prints its key (Claude Code runs it). */
-  plan?: { baseUrl: string; keyCommand: string };
+  /** A coding plan or OpenRouter: its address, and the shell command that prints its key (Claude Code runs it). */
+  hosted?: { baseUrl: string; keyCommand: string };
   /** Connectors this run may read. Anything not listed is switched off. */
   access?: Access[];
   /** Workers: route permission requests to Chief's approval inbox. */
@@ -76,13 +79,14 @@ const PM_BUILTINS = 'Read,Glob,Grep,WebSearch,WebFetch';
 const LOCAL_PM_BUILTINS = 'Read,Glob,Grep';
 const LOCAL_WORKER_TOOLS = 'Bash,Read,Write,Edit,Glob,Grep';
 
-/** Local models and coding plans run through the same Claude Code CLI, pointed at LM Studio or the
- *  plan's server instead of Anthropic. */
+/** Local models, coding plans and OpenRouter run through the same Claude Code CLI, pointed at LM
+ *  Studio, the plan's server or OpenRouter instead of Anthropic. */
+export const isHosted = (p: string) => p === 'plan' || p === 'openrouter';
 export function claudeArgs(o: TurnOpts): string[] {
   const local = o.provider === 'local';
-  const plan = o.provider === 'plan';
+  const hosted = isHosted(o.provider);
   // Not Anthropic: no Claude login, hooks, web tools or Claude-account connectors.
-  const other = local || plan;
+  const other = local || hosted;
   const gate = o.role === 'worker' ? o.gate : null;
   // With approvals on, anything that needs permission goes to Chief's approval tool instead of
   // being refused; Chief answers itself or waits for the user.
@@ -113,18 +117,20 @@ export function claudeArgs(o: TurnOpts): string[] {
     args.push(`--model=${o.model}`);
   }
   // Claude Code prices turns at Anthropic's rates, which mean nothing for another server.
+  // OpenRouter agents: the streamed events carry each answer's token counts, for live pricing.
+  if (o.provider === 'openrouter' && o.role === 'worker') args.push('--include-partial-messages');
   if (!other && o.role === 'worker' && o.maxBudgetUsd && o.maxBudgetUsd > 0) args.push(`--max-budget-usd=${o.maxBudgetUsd}`);
   if (local) {
     // --bare skips the user's plugins, hooks and CLAUDE.md and never reads the subscription login.
     // Replacing Claude Code's long default prompt keeps the context small enough for local models.
     args.push('--bare', '--system-prompt', o.systemPrompt);
-  } else if (plan) {
-    // --bare also means the Claude login is never read, so it can't be sent to the plan's server.
-    // The key comes from apiKeyHelper: Claude Code runs the command itself, so the key never sits
-    // in the environment that the agent's own commands inherit. Plan models are big enough for
-    // Claude Code's own instructions, so Chief's are added to them.
-    if (!o.plan) throw new Error('No coding plan is set up.');
-    args.push('--bare', '--settings', JSON.stringify({ apiKeyHelper: o.plan.keyCommand }), '--append-system-prompt', o.systemPrompt);
+  } else if (hosted) {
+    // --bare also means the Claude login is never read, so it can't be sent to another company's
+    // server. The key comes from apiKeyHelper: Claude Code runs the command itself, so the key never
+    // sits in the environment that the agent's own commands inherit. These models are big enough
+    // for Claude Code's own instructions, so Chief's are added to them.
+    if (!o.hosted) throw new Error(o.provider === 'plan' ? 'No coding plan is set up.' : 'OpenRouter isn’t set up.');
+    args.push('--bare', '--settings', JSON.stringify({ apiKeyHelper: o.hosted.keyCommand }), '--append-system-prompt', o.systemPrompt);
   } else {
     args.push('--append-system-prompt', o.systemPrompt);
   }
@@ -219,7 +225,18 @@ const asText = (content: unknown): string => {
 
 const clip = (s: string, n = 6000) => (s.length > n ? s.slice(0, n) + `\n… (${s.length - n} more characters)` : s);
 
-function parseClaude(j: any, emit: (n: Norm) => void, st: { todos: Todo[] }) {
+const usageOf = (u: any): Usage => ({
+  input: Number(u?.input_tokens) || 0,
+  output: Number(u?.output_tokens) || 0,
+  cacheRead: Number(u?.cache_read_input_tokens) || 0,
+  cacheWrite: Number(u?.cache_creation_input_tokens) || 0,
+});
+
+/** What parseClaude remembers between lines: the agent's to-do list, and each answer being streamed
+ *  (by subagent), so its token counts can be reported as they grow. */
+export type ClaudeState = { todos: Todo[]; answers?: Record<string, { id: string; start: any }> };
+
+export function parseClaude(j: any, emit: (n: Norm) => void, st: ClaudeState) {
   const parent: string | undefined = j.parent_tool_use_id || undefined;
   switch (j.type) {
     case 'system':
@@ -231,8 +248,19 @@ function parseClaude(j: any, emit: (n: Norm) => void, st: { todos: Todo[] }) {
       break;
     }
     case 'stream_event': {
-      const d = j.event?.delta;
-      if (!parent && j.event?.type === 'content_block_delta' && d?.type === 'text_delta') emit({ kind: 'delta', text: d.text });
+      const e = j.event;
+      const d = e?.delta;
+      if (!parent && e?.type === 'content_block_delta' && d?.type === 'text_delta') emit({ kind: 'delta', text: d.text });
+      // An answer's real output count only arrives at its end (message_delta); the assistant line
+      // before it says 1. Report both, so a long answer is priced while it's still running.
+      const key = parent ?? '';
+      if (e?.type === 'message_start' && typeof e.message?.id === 'string') {
+        st.answers = { ...st.answers, [key]: { id: e.message.id, start: e.message.usage ?? {} } };
+        emit({ kind: 'usage', id: e.message.id, usage: usageOf(e.message.usage) });
+      } else if (e?.type === 'message_delta' && e.usage && st.answers?.[key]) {
+        const a = st.answers[key];
+        emit({ kind: 'usage', id: a.id, usage: usageOf({ ...a.start, ...e.usage }) });
+      }
       break;
     }
     case 'assistant':
@@ -246,6 +274,7 @@ function parseClaude(j: any, emit: (n: Norm) => void, st: { todos: Todo[] }) {
         if (t) emit({ kind: 'error', text: t });
         break;
       }
+      if (typeof j.message?.id === 'string' && j.message.usage) emit({ kind: 'usage', id: j.message.id, usage: usageOf(j.message.usage) });
       for (const b of j.message?.content ?? []) {
         if (b.type === 'text' && b.text?.trim()) emit({ kind: 'text', text: b.text, parent });
         else if (b.type === 'thinking' && b.thinking?.trim()) emit({ kind: 'thinking', text: b.thinking, parent });
@@ -269,6 +298,7 @@ function parseClaude(j: any, emit: (n: Norm) => void, st: { todos: Todo[] }) {
         costUsd: j.total_cost_usd,
         tokensIn: (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0),
         tokensOut: u.output_tokens ?? 0,
+        usage: j.usage ? usageOf(u) : undefined,
       });
       break;
     }
@@ -357,15 +387,15 @@ function localEnv(o: TurnOpts): NodeJS.ProcessEnv {
   };
 }
 
-/** A coding plan: Claude Code talks to the plan's server, with the key from apiKeyHelper. Any
- *  Anthropic key or token in Chief's own environment is removed, or Claude Code would send that
+/** A coding plan or OpenRouter: Claude Code talks to its server, with the key from apiKeyHelper.
+ *  Any Anthropic key or token in Chief's own environment is removed, or Claude Code would send that
  *  instead (and to the wrong company). */
-export function planEnv(o: { model?: string; plan?: TurnOpts['plan'] }): NodeJS.ProcessEnv {
-  if (!o.plan) throw new Error('No coding plan is set up.');
-  const env: NodeJS.ProcessEnv = { ...childEnv, ANTHROPIC_BASE_URL: o.plan.baseUrl, DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1' };
+export function hostedEnv(o: { model?: string; hosted?: TurnOpts['hosted'] }): NodeJS.ProcessEnv {
+  if (!o.hosted) throw new Error('No coding plan or OpenRouter key is set up.');
+  const env: NodeJS.ProcessEnv = { ...childEnv, ANTHROPIC_BASE_URL: o.hosted.baseUrl, DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1' };
   delete env.ANTHROPIC_API_KEY;
   delete env.ANTHROPIC_AUTH_TOKEN;
-  // Claude Code's background calls use its "small" model: keep those on the plan too.
+  // Claude Code's background calls use its "small" model: keep those on the same model (and account).
   if (o.model) for (const k of ['ANTHROPIC_DEFAULT_HAIKU_MODEL', 'ANTHROPIC_DEFAULT_SONNET_MODEL', 'ANTHROPIC_DEFAULT_OPUS_MODEL', 'ANTHROPIC_SMALL_FAST_MODEL']) env[k] = o.model;
   return env;
 }
@@ -379,6 +409,18 @@ export function planHealth(plan: CodingPlan | undefined, claudeInstalled: boolea
     detail: !claudeInstalled ? 'Needs the Claude Code CLI, which runs coding plans too' : claudeOld ? `Coding plans run through Claude Code: ${claudeOld}` : plan ? 'Key saved' : 'Not set up',
     models: plan?.models.map((m) => m.id) ?? [],
     catalog: plan?.models ?? [],
+  };
+}
+
+/** OpenRouter is ready when its key is saved and Claude Code, which runs it, works. */
+export function openrouterHealth(hasKey: boolean, models: OpenRouterModel[], claudeInstalled: boolean, claudeOld: string): ProviderHealth {
+  return {
+    installed: claudeInstalled,
+    loggedIn: hasKey && claudeInstalled && !claudeOld,
+    version: models.length ? `${models.length} models` : '',
+    detail: !claudeInstalled ? 'Needs the Claude Code CLI, which runs OpenRouter models too' : claudeOld ? `OpenRouter runs through Claude Code: ${claudeOld}` : hasKey ? 'Key saved' : 'Not set up',
+    models: models.map((m) => m.id),
+    catalog: models,
   };
 }
 
@@ -413,10 +455,10 @@ export function runTurn(o: TurnOpts): TurnHandle {
   if (o.provider === 'mock') return runMockTurn(o);
   if (o.quick) return runQuickTurn({ ...o, json: o.quick.json });
 
-  const viaClaude = o.provider === 'claude' || o.provider === 'local' || o.provider === 'plan';
+  const viaClaude = o.provider === 'claude' || o.provider === 'local' || isHosted(o.provider);
   const bin = viaClaude ? 'claude' : 'codex';
   const args = viaClaude ? claudeArgs(o) : codexArgs(o);
-  const baseEnv = o.provider === 'local' ? localEnv(o) : o.provider === 'plan' ? planEnv(o) : childEnv;
+  const baseEnv = o.provider === 'local' ? localEnv(o) : isHosted(o.provider) ? hostedEnv(o) : childEnv;
   // Claude Code gives up on a tool call after about a minute. Approvals wait longer, and so does
   // the PM's run_quick, which returns the quick job's answer when it's done.
   const toolWait = o.gate && o.approvalWaitMs ? o.approvalWaitMs : o.role === 'pm' ? 240_000 : 0;
@@ -436,7 +478,7 @@ export function runTurn(o: TurnOpts): TurnHandle {
     if (m) setImmediate(() => o.onEvent({ kind: 'model', model: m }));
   }
 
-  const claudeState = { todos: [] as Todo[] };
+  const claudeState: ClaudeState = { todos: [] };
   const codexState = { last: '', tokensIn: 0, tokensOut: 0 };
   readline.createInterface({ input: child.stdout! }).on('line', (line) => {
     if (debug && !line.includes('"stream_event"')) console.error(`[chief] ${o.role} ← ${line.slice(0, 1500)}`);
@@ -558,13 +600,13 @@ async function codexModels(force: boolean) {
   return codexList.list;
 }
 
-/** The test request for a coding plan. With `key`, a key that isn't saved yet: Claude Code reads it
- *  from this process's environment (no tools run in a test, so nothing else can). */
-export function planTestCommand(id: string, plan: { baseUrl: string; keyCommand?: string }, key?: string): { args: string[]; env: NodeJS.ProcessEnv } {
-  const keyCommand = key ? 'printf %s "$CHIEF_PLAN_TEST_KEY"' : plan.keyCommand;
+/** The test request for a coding plan or OpenRouter. With `key`, a key that isn't saved yet: Claude
+ *  Code reads it from this process's environment (no tools run in a test, so nothing else can). */
+export function hostedTestCommand(id: string, hosted: { baseUrl: string; keyCommand?: string }, key?: string): { args: string[]; env: NodeJS.ProcessEnv } {
+  const keyCommand = key ? 'printf %s "$CHIEF_TEST_KEY"' : hosted.keyCommand;
   if (!keyCommand) throw new Error('No key to test with.');
-  const env = planEnv({ model: id, plan: { baseUrl: plan.baseUrl, keyCommand } });
-  if (key) env.CHIEF_PLAN_TEST_KEY = key;
+  const env = hostedEnv({ model: id, hosted: { baseUrl: hosted.baseUrl, keyCommand } });
+  if (key) env.CHIEF_TEST_KEY = key;
   const args = [
     '-p',
     'Reply with just: OK',
@@ -584,15 +626,15 @@ export function planTestCommand(id: string, plan: { baseUrl: string; keyCommand?
 }
 
 /** One tiny request to check that a model id works. Uses a little of the subscription. */
-export function testModel(p: 'claude' | 'codex' | 'plan', id: string, plan?: { baseUrl: string; keyCommand?: string; key?: string }): Promise<{ ok: boolean; message: string }> {
+export function testModel(p: 'claude' | 'codex' | 'plan' | 'openrouter', id: string, hosted?: { baseUrl: string; keyCommand?: string; key?: string }): Promise<{ ok: boolean; message: string }> {
   const prompt = 'Reply with just: OK';
   let env = childEnv;
   let cmd: string;
   let args: string[];
-  if (p === 'plan') {
-    if (!plan) return Promise.resolve({ ok: false, message: 'No coding plan is set up.' });
+  if (p === 'plan' || p === 'openrouter') {
+    if (!hosted) return Promise.resolve({ ok: false, message: p === 'plan' ? 'No coding plan is set up.' : 'OpenRouter isn’t set up.' });
     cmd = 'claude';
-    ({ args, env } = planTestCommand(id, plan, plan.key));
+    ({ args, env } = hostedTestCommand(id, hosted, hosted.key));
   } else if (p === 'claude') {
     cmd = 'claude';
     args = ['-p', prompt, `--model=${id}`, '--max-turns', '1', '--strict-mcp-config', '--setting-sources', '', '--tools', ''];
@@ -650,7 +692,12 @@ async function helpFor(cmd: string, args: string[], version: string) {
 const tooOld = (name: string, version: string, missing: string[], fix: string) =>
   `${name} ${version.replace(/\s*\(.*\)$/, '')} is too old for Chief (it doesn’t know ${missing.slice(0, 2).join(' and ')}). Update it: ${fix}`;
 
-export async function checkHealth(localBaseUrl: string, refreshModels = false, plan?: CodingPlan): Promise<Record<RealProvider, ProviderHealth>> {
+export async function checkHealth(
+  localBaseUrl: string,
+  refreshModels = false,
+  plan?: CodingPlan,
+  openrouter: { hasKey: boolean; models: OpenRouterModel[] } = { hasKey: false, models: [] },
+): Promise<Record<RealProvider, ProviderHealth>> {
   const [cv, ca, xv, xa, local, codexCatalog] = await Promise.all([
     sh('claude', ['--version']),
     sh('claude', ['auth', 'status']),
@@ -704,5 +751,6 @@ export async function checkHealth(localBaseUrl: string, refreshModels = false, p
       detail: cv.missing ? 'Needs the Claude Code CLI, which runs local models too' : claudeOld ? `Local models run through Claude Code: ${claudeOld}` : local.detail,
     },
     plan: planHealth(plan, !cv.missing, claudeOld),
+    openrouter: openrouterHealth(openrouter.hasKey, openrouter.models, !cv.missing, claudeOld),
   };
 }

@@ -5,7 +5,7 @@ import { PROVIDER_LABEL, catalog, isOn } from '../shared/models';
 import { api } from './store';
 
 type Prefs = Settings['models'];
-const TABS: RealProvider[] = ['claude', 'codex', 'local', 'plan'];
+const TABS: RealProvider[] = ['claude', 'codex', 'local', 'plan', 'openrouter'];
 
 /** Settings › Models: every model each provider offers, with a switch. Only models switched on are
  *  offered as defaults and to Chief. Changes go into the section's draft, like the rest of it. */
@@ -53,7 +53,7 @@ export function ModelPicker({ app, prefs, onChange }: { app: AppState; prefs: Pr
     setNote('');
     try {
       const r = await api('POST', '/models/refresh', {});
-      setNote(`Found ${r.codex} Codex and ${r.local} local models.`);
+      setNote(`Found ${r.codex} Codex and ${r.local} local models${r.openrouter ? `, and ${r.openrouter} on OpenRouter` : ''}.`);
     } catch (e: any) {
       setNote(e.message);
     } finally {
@@ -70,7 +70,11 @@ export function ModelPicker({ app, prefs, onChange }: { app: AppState; prefs: Pr
         ? 'LM Studio has no chat models, or isn’t reachable. Download one in LM Studio, then Refresh models.'
         : tab === 'plan'
           ? 'No coding plan is set up. Add one under Coding plan above.'
-          : 'No models.';
+          : tab === 'openrouter'
+            ? app.openrouter
+              ? 'OpenRouter’s model list hasn’t loaded. Press Refresh models.'
+              : 'OpenRouter isn’t set up. Add its key under OpenRouter above.'
+            : 'No models.';
 
   return (
     <div className="model-picker">
@@ -83,7 +87,7 @@ export function ModelPicker({ app, prefs, onChange }: { app: AppState; prefs: Pr
             </button>
           ))}
         </div>
-        <button className="btn ghost small" disabled={busy === 'refresh'} onClick={refresh} title="Load the Codex and LM Studio model lists again">
+        <button className="btn ghost small" disabled={busy === 'refresh'} onClick={refresh} title="Load the Codex, LM Studio and OpenRouter model lists again">
           <RefreshCw size={12} className={busy === 'refresh' ? 'rot' : ''} /> Refresh models
         </button>
       </div>
@@ -96,7 +100,8 @@ export function ModelPicker({ app, prefs, onChange }: { app: AppState; prefs: Pr
         <span className="muted mp-count">
           {onCount} of {all.length} on
         </span>
-        {shown.length > 0 && (
+        {/* Hundreds of OpenRouter models, each costing credit: switching them all on takes a filter first. */}
+        {shown.length > 0 && (tab !== 'openrouter' || !!q) && (
           <button className="btn ghost small" onClick={() => setAll(!shown.every((m) => isOn(tab, m, prefs)))}>
             {shown.every((m) => isOn(tab, m, prefs)) ? 'All off' : 'All on'}
           </button>
@@ -123,7 +128,7 @@ export function ModelPicker({ app, prefs, onChange }: { app: AppState; prefs: Pr
               {tab !== 'local' && (
                 <button
                   className="btn ghost small"
-                  disabled={t === 'running' || (tab === 'plan' && !app.plan)}
+                  disabled={t === 'running' || (tab === 'plan' && !app.plan) || (tab === 'openrouter' && !app.openrouter)}
                   onClick={() => test(m.id)}
                   title="Send it one tiny request (uses a little of your subscription)"
                 >
@@ -143,7 +148,7 @@ export function ModelPicker({ app, prefs, onChange }: { app: AppState; prefs: Pr
         })}
       </div>
 
-      {tab !== 'local' && (tab !== 'plan' || !!app.plan) && (
+      {tab !== 'local' && (tab !== 'plan' || !!app.plan) && (tab !== 'openrouter' || !!app.openrouter) && (
         <div className="mp-add">
           <input
             placeholder={tab === 'claude' ? 'Add a model id, e.g. claude-opus-5-5' : 'Add a model id'}
@@ -159,6 +164,12 @@ export function ModelPicker({ app, prefs, onChange }: { app: AppState; prefs: Pr
       )}
       {note && <p className="hint">{note}</p>}
       {tab === 'claude' && <p className="hint">Claude Code can’t list its models, so Chief keeps this list. Short names like opus and sonnet always mean the newest version.</p>}
+      {tab === 'openrouter' && app.openrouter && (
+        <p className="hint">
+          Every OpenRouter model that can use tools, with its price. Switch on only the few you want Chief to use; each request spends your credit. Test sends one tiny request (a fraction of a cent on
+          most models).
+        </p>
+      )}
       {tab === 'plan' && app.plan && <p className="hint">These are the models Chief knows for your plan. If the plan offers another, add its exact id from the plan’s docs, then Test it.</p>}
     </div>
   );

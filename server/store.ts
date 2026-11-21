@@ -50,6 +50,7 @@ const defaultSettings: Settings = {
   localBaseUrl: 'http://localhost:1234',
   localModel: '',
   planModel: '',
+  openrouterModel: '',
   autonomy: 'auto',
   notifications: 'scheduled',
   phoneNotifications: 'scheduled',
@@ -150,9 +151,10 @@ function load(): AppState {
     pmActiveThread: typeof saved.pmActiveThread === 'string' ? saved.pmActiveThread : 'main',
     checkins: saved.checkins ?? [],
     memory: saved.memory ?? [],
-    health: { claude: { ...blankHealth }, codex: { ...blankHealth }, local: { ...blankHealth }, plan: { ...blankHealth } },
+    health: { claude: { ...blankHealth }, codex: { ...blankHealth }, local: { ...blankHealth }, plan: { ...blankHealth }, openrouter: { ...blankHealth } },
     search: { braveKey: null },
     plan: null,
+    openrouter: null,
     remote: { installed: false, running: false, host: '', https: false, serving: false, url: '', detail: 'checking…' },
     pushDevices: [],
     connectorsReady: [],
@@ -209,6 +211,7 @@ function writeState() {
     nextCheckin: _nc,
     search: _se,
     plan: _pl,
+    openrouter: _or,
     notebooks: _nb,
     ...persisted
   } = state;
