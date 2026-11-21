@@ -1,23 +1,46 @@
 import AppKit
 import WebKit
 
+/// A web view that remembers the last mouse-down, so a drag that starts on one of Chief's top bars
+/// can move the window (the page asks for it right after the click).
+final class ChiefWebView: WKWebView {
+    private(set) var lastMouseDown: NSEvent?
+    override func mouseDown(with event: NSEvent) {
+        lastMouseDown = event
+        super.mouseDown(with: event)
+    }
+}
+
+/// Messages from the page, held weakly (WebKit keeps its handlers strongly).
+private final class PageMessages: NSObject, WKScriptMessageHandler {
+    weak var owner: ChiefWindow?
+    func userContentController(_ c: WKUserContentController, didReceive message: WKScriptMessage) {
+        owner?.pageSaid(message.body)
+    }
+}
+
 /// Chief's own web screens in a window. Links to other sites open in the browser.
 final class ChiefWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate {
     let window: NSWindow
-    private let web: WKWebView
+    private let web: ChiefWebView
+    private let messages = PageMessages()
     var onClose: (() -> Void)?
     private var loadedOnce = false
 
     override init() {
         let cfg = WKWebViewConfiguration()
         cfg.websiteDataStore = .default()
-        web = WKWebView(frame: .zero, configuration: cfg)
+        // The page leaves room for the window buttons and marks its top bars as places to drag the window.
+        cfg.userContentController.addUserScript(WKUserScript(source: "document.documentElement.classList.add('mac-app')", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        cfg.userContentController.add(messages, name: "chief")
+        web = ChiefWebView(frame: .zero, configuration: cfg)
         web.allowsBackForwardNavigationGestures = false
         window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1320, height: 860),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered, defer: false)
         super.init()
+        messages.owner = self
         window.title = "Chief"
         window.titlebarAppearsTransparent = true
         window.minSize = NSSize(width: 760, height: 520)
@@ -94,6 +117,22 @@ final class ChiefWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUID
         let a = NSAlert()
         a.messageText = message
         a.beginSheetModal(for: window) { _ in completionHandler() }
+    }
+
+    /// "drag": the mouse went down on an empty part of a top bar, so move the window with it.
+    /// "zoom": a double-click there, which does what the user chose for title bars (zoom or minimize).
+    func pageSaid(_ body: Any) {
+        guard let type = (body as? [String: Any])?["type"] as? String else { return }
+        switch type {
+        case "drag":
+            // Only for a press that's still held and just happened (event times count from boot).
+            guard let down = web.lastMouseDown, NSEvent.pressedMouseButtons & 1 == 1, ProcessInfo.processInfo.systemUptime - down.timestamp < 2 else { return }
+            window.performDrag(with: down)
+        case "zoom":
+            if UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") == "Minimize" { window.miniaturize(nil) } else { window.zoom(nil) }
+        default:
+            break
+        }
     }
 
     func windowWillClose(_ notification: Notification) {

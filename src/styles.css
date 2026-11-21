@@ -140,14 +140,35 @@ p {
 }
 
 /* ───────── layout ───────── */
+/* Side panel widths: these defaults, or what the user dragged them to (set on .shell by the app). */
 .shell {
+  --lw: 244px;
+  --rw: 408px;
   height: 100%;
   display: grid;
-  grid-template-columns: 244px minmax(0, 1fr) 408px;
+  grid-template-columns: var(--lw) minmax(0, 1fr) var(--rw);
 }
 @media (max-width: 1180px) {
-  .shell {
-    grid-template-columns: 208px minmax(0, 1fr) 340px;
+  .shell:not([style*='--lw']) {
+    --lw: 208px;
+  }
+  .shell:not([style*='--rw']) {
+    --rw: 340px;
+  }
+}
+@media (min-width: 901px) {
+  .shell.left-closed {
+    grid-template-columns: minmax(0, 1fr) var(--rw);
+  }
+  .shell.right-closed {
+    grid-template-columns: var(--lw) minmax(0, 1fr);
+  }
+  .shell.left-closed.right-closed {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .shell.left-closed > .sidebar,
+  .shell.right-closed > .mission {
+    display: none;
   }
 }
 @media (min-width: 761px) and (max-width: 900px) {
@@ -3819,4 +3840,84 @@ p {
   gap: 4px;
   flex: 1;
   min-width: 200px;
+}
+
+/* Side panels: open/close buttons in the chat header, and drag handles on their inner edges */
+.sidebar,
+.mission {
+  position: relative;
+}
+.chat-head {
+  gap: 10px;
+}
+.chat-head .chat-title {
+  flex: 1;
+}
+.panel-toggle {
+  flex-shrink: 0;
+  color: var(--text-3);
+}
+.panel-toggle:hover {
+  color: var(--text);
+}
+.resizer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 9px;
+  cursor: col-resize;
+  z-index: 6;
+  touch-action: none;
+}
+.resizer-left {
+  right: -5px;
+}
+.resizer-right {
+  left: -5px;
+}
+.resizer::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 4px;
+  width: 1px;
+  background: transparent;
+  transition: background 0.12s;
+}
+.resizer:hover::after,
+.resizer.on::after {
+  background: var(--accent);
+  width: 2px;
+  left: 3.5px;
+}
+@media (max-width: 900px) {
+  .panel-toggle,
+  .resizer {
+    display: none;
+  }
+}
+
+/* The Mac app: the window buttons sit over the top-left corner, and the top bars move the window */
+.mac-app .sidebar {
+  padding-top: 0;
+}
+.mac-app .brand {
+  padding-top: 46px;
+}
+.mac-app .chat-head,
+.mac-app .mission-head,
+.mac-app .brand {
+  -webkit-user-select: none;
+  user-select: none;
+}
+@media (min-width: 901px) {
+  .mac-app .shell.left-closed .chat-head {
+    padding-left: 84px;
+  }
+}
+@media (min-width: 761px) and (max-width: 900px) {
+  .mac-app .chat-head {
+    padding-left: 84px;
+  }
 }

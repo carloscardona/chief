@@ -9,6 +9,7 @@ import { Mission } from './Mission';
 import { AgentDrawer } from './AgentDrawer';
 import { SettingsModal } from './Settings';
 import { PlaybooksModal } from './Playbooks';
+import { Resizer, usePanels, useWindowDrag } from './layout';
 
 /** When each project's conversation was last looked at, on this device. */
 const SEEN = 'chief.threadSeen';
@@ -37,6 +38,8 @@ export function App() {
   const [playbooks, setPlaybooks] = useState(false);
   /** Phone layout: which of the three panes is on screen. */
   const [tab, setTab] = useState<'chat' | 'mission' | 'projects'>('chat');
+  const layout = usePanels();
+  useWindowDrag();
 
   useEffect(connect, []);
   // Opened from an approval notification: go straight to what's waiting.
@@ -84,10 +87,34 @@ export function App() {
   };
 
   return (
-    <div className={`shell tab-${tab}`}>
-      <Sidebar app={app} projectId={projectId} onProject={pickProject} onSettings={() => setSettings(true)} onPlaybooks={() => setPlaybooks(true)} />
-      <Chat app={app} projectId={projectId} onProject={setProjectId} onOpenAgent={setAgentId} onSettings={() => setSettings(true)} onPlaybooks={() => setPlaybooks(true)} />
-      <Mission app={app} projectId={projectId} onProject={setProjectId} onOpenAgent={setAgentId} activeAgent={agentId} onChat={() => setTab('chat')} />
+    <div className={`shell tab-${tab} ${layout.className}`} style={layout.style}>
+      <Sidebar
+        app={app}
+        projectId={projectId}
+        onProject={pickProject}
+        onSettings={() => setSettings(true)}
+        onPlaybooks={() => setPlaybooks(true)}
+        resizer={<Resizer side="left" width={layout.panels.left.w} onWidth={(w) => layout.setWidth('left', w)} />}
+      />
+      <Chat
+        app={app}
+        projectId={projectId}
+        onProject={setProjectId}
+        onOpenAgent={setAgentId}
+        onSettings={() => setSettings(true)}
+        onPlaybooks={() => setPlaybooks(true)}
+        panels={layout.panels}
+        onTogglePanel={layout.toggle}
+      />
+      <Mission
+        app={app}
+        projectId={projectId}
+        onProject={setProjectId}
+        onOpenAgent={setAgentId}
+        activeAgent={agentId}
+        onChat={() => setTab('chat')}
+        resizer={<Resizer side="right" width={layout.panels.right.w} onWidth={(w) => layout.setWidth('right', w)} />}
+      />
       {agentId && <AgentDrawer app={app} agentId={agentId} onClose={() => setAgentId(null)} />}
       {settings && <SettingsModal app={app} onClose={() => setSettings(false)} />}
       {playbooks && <PlaybooksModal app={app} onClose={() => setPlaybooks(false)} />}
@@ -121,12 +148,14 @@ function Sidebar({
   onProject,
   onSettings,
   onPlaybooks,
+  resizer,
 }: {
   app: AppState;
   projectId: string | null;
   onProject: (id: string | null) => void;
   onSettings: () => void;
   onPlaybooks: () => void;
+  resizer: React.ReactNode;
 }) {
   const workers = app.agents.filter((a) => a.role === 'worker');
   const running = workers.filter((a) => a.status === 'running').length;
@@ -135,11 +164,13 @@ function Sidebar({
 
   return (
     <aside className="sidebar">
-      <div className="brand">
+      {resizer}
+      {/* In the Mac app the window buttons sit above this; the whole strip moves the window. */}
+      <div className="brand" data-drag>
         <Logo />
         <div>
           <b>Chief</b>
-          <span>{app.mock ? 'Demo mode' : 'Project manager'}</span>
+          {app.mock && <span>Demo mode</span>}
         </div>
       </div>
 

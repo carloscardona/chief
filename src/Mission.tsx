@@ -65,6 +65,7 @@ export function Mission({
   onOpenAgent,
   activeAgent,
   onChat,
+  resizer,
 }: {
   app: AppState;
   projectId: string | null;
@@ -73,6 +74,8 @@ export function Mission({
   activeAgent: string | null;
   /** Phone: show the Chief tab (on the project's conversation). */
   onChat: () => void;
+  /** The handle on its left edge, to make it wider or narrower. */
+  resizer?: React.ReactNode;
 }) {
   const project = app.projects.find((p) => p.id === projectId);
   const all = app.agents.filter((a) => a.role === 'worker');
@@ -106,7 +109,8 @@ export function Mission({
 
   return (
     <aside className="mission">
-      <header className="mission-head">
+      {resizer}
+      <header className="mission-head" data-drag>
         <div className="mission-title">
           <h2>{project ? project.name : errands ? 'Errands' : 'Mission control'}</h2>
           {(project || errands) && (

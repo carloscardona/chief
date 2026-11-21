@@ -1,9 +1,10 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ArrowUp, Bell, BookOpen, ChevronRight, Command as CommandIcon, RotateCcw, Square, TriangleAlert } from 'lucide-react';
+import { ArrowLeft, ArrowUp, PanelLeft, PanelRight, Bell, BookOpen, ChevronRight, Command as CommandIcon, RotateCcw, Square, TriangleAlert } from 'lucide-react';
 import type { AgentEvent, AppState } from '../shared/types';
 import { describeTool, modelLabel } from '../shared/describe';
 import { api, loadEvents, useStore } from './store';
 import { ERRANDS, Logo, MD, providerName, toolIcon } from './bits';
+import type { Panels } from './layout';
 
 const EMPTY: AgentEvent[] = [];
 
@@ -48,6 +49,8 @@ export function Chat({
   onOpenAgent,
   onSettings,
   onPlaybooks,
+  panels,
+  onTogglePanel,
 }: {
   app: AppState;
   projectId: string | null;
@@ -55,6 +58,8 @@ export function Chat({
   onOpenAgent: (id: string) => void;
   onSettings: () => void;
   onPlaybooks: () => void;
+  panels?: Panels;
+  onTogglePanel?: (side: 'left' | 'right') => void;
 }) {
   const thread = threadFor(app, projectId);
   const key = chatKey(thread);
@@ -189,7 +194,17 @@ export function Chat({
 
   return (
     <main className="chat">
-      <header className="chat-head">
+      <header className="chat-head" data-drag>
+        {onTogglePanel && (
+          <button
+            className={`icon-btn ghost panel-toggle ${panels?.left.open ? 'on' : ''}`}
+            title={`${panels?.left.open ? 'Hide' : 'Show'} the sidebar (⌘⌥S)`}
+            aria-label={`${panels?.left.open ? 'Hide' : 'Show'} the sidebar`}
+            onClick={() => onTogglePanel('left')}
+          >
+            <PanelLeft size={16} />
+          </button>
+        )}
         <div className="chat-title">
           {project && (
             <button className="chat-back" onClick={() => onProject(null)} title="Back to the main chat">
@@ -209,6 +224,16 @@ export function Chat({
             onClick={reset}
           >
             <RotateCcw size={14} /> {project ? 'Start over' : 'New conversation'}
+          </button>
+        )}
+        {onTogglePanel && (
+          <button
+            className={`icon-btn ghost panel-toggle ${panels?.right.open ? 'on' : ''}`}
+            title={`${panels?.right.open ? 'Hide' : 'Show'} Mission control (⌘⌥M)`}
+            aria-label={`${panels?.right.open ? 'Hide' : 'Show'} Mission control`}
+            onClick={() => onTogglePanel('right')}
+          >
+            <PanelRight size={16} />
           </button>
         )}
       </header>
