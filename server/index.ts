@@ -35,9 +35,7 @@ import { fileDiff } from './checkpoints.ts';
 import { callTool, contextSize, mcpHandler, toolsVersion, warnIfLarge, workerMcpHandler } from './tools.ts';
 import { ACTIONS, isAction, openInTerminal } from './setup.ts';
 import { checkHealth, childEnv, killAll, testModel } from './providers.ts';
-import { cleanKey, currentPlan, planRun, publishPlan, removePlan, savePlan } from './plans.ts';
-import { hasOpenRouter, openrouterModels, openrouterRun, publishOpenRouter, refreshCredit, refreshOpenRouterModels, removeOpenRouter, saveOpenRouterKey } from './openrouter.ts';
-import { planById } from '../shared/plans.ts';
+import { forgetOldPlanKey, hasOpenRouter, openrouterModels, openrouterRun, publishOpenRouter, refreshCredit, refreshOpenRouterModels, removeOpenRouter, saveOpenRouterKey } from './openrouter.ts';
 import { publishSearch, saveBraveKey, searchWeb } from './search.ts';
 import { startBackups } from './backup.ts';
 import { decideProposal, runMemoryReview, startMemoryReview } from './memoryReview.ts';
@@ -99,7 +97,7 @@ async function refreshHealth(refreshModels = false) {
   // OpenRouter's model list is only loaded for someone using it (daily, or when asked to refresh).
   const openrouter = hasOpenRouter();
   if (openrouter) await Promise.all([refreshOpenRouterModels(refreshModels), refreshCredit(refreshModels)]);
-  state.health = await checkHealth(state.settings.localBaseUrl, refreshModels, currentPlan(), { hasKey: openrouter, models: openrouterModels() });
+  state.health = await checkHealth(state.settings.localBaseUrl, refreshModels, { hasKey: openrouter, models: openrouterModels() });
   // Remember what's loaded, so Chief reloads the same model if LM Studio is restarted.
   const loaded = state.health.local.loaded?.[0];
   if (loaded) state.settings.lastLocalModel = loaded;
@@ -108,7 +106,7 @@ async function refreshHealth(refreshModels = false) {
 refreshHealth();
 setInterval(refreshHealth, 120_000).unref();
 publishSearch();
-publishPlan();
+forgetOldPlanKey();
 publishOpenRouter();
 
 // What the user's Claude account and Codex would load into an agent, so Chief can switch it off.
@@ -471,12 +469,12 @@ app.post(
     if (weakens.length && !(await confirmOnMac(`Allow Chief to ${weakens.join(' and ')}?\n\nOnly do this if you just changed it yourself.`, 'Allow'))) {
       throw new Error(`Not saved: ${weakens.length > 1 ? 'these need' : 'this needs'} a yes on the Mac’s screen. Chief asks there because programs on the Mac can call its settings too.`);
     }
-    const provider = (v: unknown) => (v === 'claude' || v === 'codex' || v === 'local' || v === 'plan' || v === 'openrouter' ? v : undefined);
+    const provider = (v: unknown) => (v === 'claude' || v === 'codex' || v === 'local' || v === 'openrouter' ? v : undefined);
     if (!state.mock) {
       s.pmProvider = provider(b.pmProvider) ?? s.pmProvider;
       s.defaultWorkerProvider = provider(b.defaultWorkerProvider) ?? s.defaultWorkerProvider;
     }
-    for (const k of ['pmModel', 'claudeWorkerModel', 'codexWorkerModel', 'localModel', 'planModel', 'openrouterModel'] as const)
+    for (const k of ['pmModel', 'claudeWorkerModel', 'codexWorkerModel', 'localModel', 'openrouterModel'] as const)
       if (typeof b[k] === 'string') {
         const v = b[k].trim();
         if (v && !validModelId(v)) throw new Error(`"${v}" isn’t a valid model name.`);
@@ -863,7 +861,7 @@ app.post(
   wrap(async (req) => {
     const p = req.body?.provider;
     const id = String(req.body?.id ?? '').trim();
-    if (p !== 'claude' && p !== 'codex' && p !== 'plan' && p !== 'openrouter') throw new Error('Only Claude, Codex, coding plan and OpenRouter models can be tested here.');
+    if (p !== 'claude' && p !== 'codex' && p !== 'openrouter') throw new Error('Only Claude, Codex and OpenRouter models can be tested here.');
     if (!validModelId(id)) throw new Error('That doesn’t look like a model id.');
     if (state.mock) throw new Error('Demo mode has no real models.');
     if (p === 'openrouter') {
@@ -871,34 +869,7 @@ app.post(
       refreshCredit(true);
       return r;
     }
-    return p === 'plan' ? testModel('plan', id, planRun()) : testModel(p, id);
-  }),
-);
-
-// Settings › Models › Coding plan: save a plan and its key (after one tiny request shows the key
-// works, unless the user says save anyway), or remove it. The key goes to the Keychain.
-app.post(
-  '/api/plan',
-  wrap(async (req) => {
-    const b = req.body ?? {};
-    if (b.off) {
-      const running = state.agents.filter((a) => a.provider === 'plan' && (a.status === 'running' || a.status === 'queued'));
-      if (running.length) throw new Error(`${running.length} agent${running.length > 1 ? 's are' : ' is'} working on the coding plan. Stop ${running.length > 1 ? 'them' : 'it'} first.`);
-      removePlan();
-      await refreshHealth();
-      return { ok: true, message: 'Coding plan removed.' };
-    }
-    const plan = planById(b.id);
-    if (!plan) throw new Error('Choose a coding plan.');
-    const key = cleanKey(b.key);
-    if (state.mock) throw new Error('Demo mode can’t use a coding plan.');
-    if (!b.force) {
-      const r = await testModel('plan', plan.models[0].id, { baseUrl: plan.baseUrl, key });
-      if (!r.ok) return { ok: false, message: `The test request didn’t work: ${r.message}` };
-    }
-    savePlan(plan.id, key);
-    await refreshHealth();
-    return { ok: true, message: b.force ? 'Key saved (not tested).' : 'Key works and is saved.' };
+    return testModel(p, id);
   }),
 );
 

@@ -29,8 +29,8 @@ export const CLAUDE_MODELS: ModelInfo[] = [
   { id: 'claude-haiku-4-5-20251001', label: 'Haiku 4.5', defaultOn: false },
 ];
 
-export const PROVIDER_LABEL: Record<RealProvider, string> = { claude: 'Claude', codex: 'Codex', local: 'Local', plan: 'Coding plan', openrouter: 'OpenRouter' };
-export const ALL_PROVIDERS: RealProvider[] = ['claude', 'codex', 'local', 'plan', 'openrouter'];
+export const PROVIDER_LABEL: Record<RealProvider, string> = { claude: 'Claude', codex: 'Codex', local: 'Local', openrouter: 'OpenRouter' };
+export const ALL_PROVIDERS: RealProvider[] = ['claude', 'codex', 'local', 'openrouter'];
 
 /** A model id that's safe to hand a command line: no spaces, and not starting with "-", which a CLI
  *  would read as an option of its own. */
@@ -40,7 +40,6 @@ export const emptyModelPrefs = (): ModelPrefs => ({
   claude: { on: {}, added: [] },
   codex: { on: {}, added: [] },
   local: { on: {}, added: [] },
-  plan: { on: {}, added: [] },
   openrouter: { on: {}, added: [] },
 });
 
@@ -52,7 +51,7 @@ export function catalog(p: RealProvider, prefs: ModelPrefs | undefined, health: 
   const base: ModelInfo[] =
     p === 'claude'
       ? CLAUDE_MODELS
-      : p === 'codex' || p === 'plan'
+      : p === 'codex'
         ? (h?.catalog ?? []).map((m) => ({ ...m, defaultOn: !OLD.test(m.note ?? '') }))
         : p === 'openrouter'
           ? // Hundreds of models, each costing credit: the user switches on the ones they want.
@@ -98,6 +97,5 @@ export function resetOffDefaults(s: Settings, health: Partial<Record<RealProvide
   if (off('claude', s.claudeWorkerModel)) s.claudeWorkerModel = '';
   if (off('codex', s.codexWorkerModel)) s.codexWorkerModel = '';
   if (off('local', s.localModel)) s.localModel = '';
-  if (off('plan', s.planModel)) s.planModel = '';
   if (off('openrouter', s.openrouterModel)) s.openrouterModel = '';
 }

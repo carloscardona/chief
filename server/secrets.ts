@@ -105,7 +105,7 @@ export function forget(name: string) {
 }
 
 /** A small JSON file in ~/.chief with one key kept in the Keychain (the file holds only its name)
- *  and a few plain fields beside it. Used for the coding plan and OpenRouter keys. */
+ *  and a few plain fields beside it. Used for the OpenRouter key. */
 export function keyFile(file: string, secret: string) {
   const write = (fields: Record<string, unknown>, key: string) => {
     fs.writeFileSync(file, JSON.stringify({ ...fields, key: hide(secret, key) }), { mode: 0o600 });

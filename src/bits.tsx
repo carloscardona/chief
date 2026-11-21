@@ -36,7 +36,7 @@ export const MD = memo(function MD({ text }: { text: string }) {
   );
 });
 
-export const providerName: Record<Provider, string> = { claude: 'Claude', codex: 'Codex', local: 'Local', plan: 'Coding plan', openrouter: 'OpenRouter', mock: 'Demo' };
+export const providerName: Record<Provider, string> = { claude: 'Claude', codex: 'Codex', local: 'Local', openrouter: 'OpenRouter', mock: 'Demo' };
 
 export function ProviderMark({ provider, withName = false }: { provider: Provider; withName?: boolean }) {
   return (

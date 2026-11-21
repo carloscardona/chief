@@ -15,7 +15,7 @@ const t = (label: string, good: boolean, got?: unknown) => {
 };
 
 const { parseOpenRouterModels, priceNote, costOf, OPENROUTER } = await import('../shared/openrouter.ts');
-const { claudeArgs, hostedEnv, openrouterHealth, parseClaude } = await import('./providers.ts');
+const { claudeArgs, hostedEnv, hostedTestCommand, openrouterHealth, parseClaude } = await import('./providers.ts');
 const { state, HOME } = await import('./store.ts');
 const { saveOpenRouterKey, removeOpenRouter, openrouterRun, hasOpenRouter, publishOpenRouter } = await import('./openrouter.ts');
 const { fallbackFor } = await import('./limits.ts');
@@ -126,6 +126,13 @@ t('Chief’s rules judge permissions', after('--permission-mode') === 'acceptEdi
 const env = hostedEnv({ model: 'google/gemini-4-neon', hosted: run });
 t('env: OpenRouter’s address, no Anthropic key, the key not in it', env.ANTHROPIC_BASE_URL === 'https://openrouter.ai/api' && !('ANTHROPIC_API_KEY' in env) && !Object.values(env).includes(KEY));
 
+// ---- testing a key before it's saved
+const test = hostedTestCommand('google/gemini-4-neon', { baseUrl: run.baseUrl }, 'new-key-0123456789abcdef');
+const helper = JSON.parse(test.args[test.args.indexOf('--settings') + 1]).apiKeyHelper;
+t('model test: no tools at all, bare', test.args[test.args.indexOf('--tools') + 1] === '' && test.args.includes('--bare'));
+t('model test: the helper prints the key being tried', execFileSync('/bin/sh', ['-c', helper], { encoding: 'utf8', env: test.env }) === 'new-key-0123456789abcdef');
+t('model test: Chief’s own Anthropic key removed', !('ANTHROPIC_API_KEY' in test.env));
+
 // ---- health and the model picker
 const h = openrouterHealth(true, ms, true, '');
 t('health: ready, with the list', h.loggedIn && h.catalog?.length === 3 && h.version === '3 models');
@@ -147,7 +154,7 @@ t('a chosen model that’s switched off isn’t used', hostedModel('openrouter')
 const ok = { installed: true, loggedIn: true, version: '', detail: '' };
 const out = { until: Date.now() + 3600e3, since: Date.now(), message: '', known: true };
 const f = (label: string, s: { fallback: string; limits?: any; paused?: any; health?: any }, agent: any, from: string, want: any) => {
-  state.health = s.health ?? ({ claude: ok, codex: ok, local: ok, plan: { ...ok, loggedIn: false }, openrouter: ok } as any);
+  state.health = s.health ?? ({ claude: ok, codex: ok, local: ok, openrouter: ok } as any);
   state.settings.fallback = s.fallback as any;
   state.settings.paused = s.paused ?? {};
   state.limits = s.limits ?? {};
@@ -163,7 +170,7 @@ f('Chief on OpenRouter that runs out moves to Claude', { fallback: 'cloud', limi
 // ---- what Chief is told
 state.limits = {};
 state.settings.paused = {};
-state.health = { claude: ok, codex: ok, local: ok, plan: { ...ok, loggedIn: false }, openrouter: h } as any;
+state.health = { claude: ok, codex: ok, local: ok, openrouter: h } as any;
 const { snapshot } = await import('./prompts.ts');
 const snap = snapshot(state);
 t('Chief is told OpenRouter spends credit, and how much is left', /openrouter ready \(PAY PER USE/.test(snap) && snap.includes('$8.50 credit left'), snap.match(/openrouter [^;]*/)?.[0]);

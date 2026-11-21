@@ -5,7 +5,7 @@ import { PROVIDER_LABEL, catalog, isOn } from '../shared/models';
 import { api } from './store';
 
 type Prefs = Settings['models'];
-const TABS: RealProvider[] = ['claude', 'codex', 'local', 'plan', 'openrouter'];
+const TABS: RealProvider[] = ['claude', 'codex', 'local', 'openrouter'];
 
 /** Settings › Models: every model each provider offers, with a switch. Only models switched on are
  *  offered as defaults and to Chief. Changes go into the section's draft, like the rest of it. */
@@ -68,13 +68,11 @@ export function ModelPicker({ app, prefs, onChange }: { app: AppState; prefs: Pr
         : 'Codex isn’t installed.'
       : tab === 'local'
         ? 'LM Studio has no chat models, or isn’t reachable. Download one in LM Studio, then Refresh models.'
-        : tab === 'plan'
-          ? 'No coding plan is set up. Add one under Coding plan above.'
-          : tab === 'openrouter'
-            ? app.openrouter
-              ? 'OpenRouter’s model list hasn’t loaded. Press Refresh models.'
-              : 'OpenRouter isn’t set up. Add its key under OpenRouter above.'
-            : 'No models.';
+        : tab === 'openrouter'
+          ? app.openrouter
+            ? 'OpenRouter’s model list hasn’t loaded. Press Refresh models.'
+            : 'OpenRouter isn’t set up. Add its key under OpenRouter above.'
+          : 'No models.';
 
   return (
     <div className="model-picker">
@@ -128,7 +126,7 @@ export function ModelPicker({ app, prefs, onChange }: { app: AppState; prefs: Pr
               {tab !== 'local' && (
                 <button
                   className="btn ghost small"
-                  disabled={t === 'running' || (tab === 'plan' && !app.plan) || (tab === 'openrouter' && !app.openrouter)}
+                  disabled={t === 'running' || (tab === 'openrouter' && !app.openrouter)}
                   onClick={() => test(m.id)}
                   title="Send it one tiny request (uses a little of your subscription)"
                 >
@@ -148,7 +146,7 @@ export function ModelPicker({ app, prefs, onChange }: { app: AppState; prefs: Pr
         })}
       </div>
 
-      {tab !== 'local' && (tab !== 'plan' || !!app.plan) && (tab !== 'openrouter' || !!app.openrouter) && (
+      {tab !== 'local' && (tab !== 'openrouter' || !!app.openrouter) && (
         <div className="mp-add">
           <input
             placeholder={tab === 'claude' ? 'Add a model id, e.g. claude-opus-5-5' : 'Add a model id'}
@@ -170,7 +168,6 @@ export function ModelPicker({ app, prefs, onChange }: { app: AppState; prefs: Pr
           most models).
         </p>
       )}
-      {tab === 'plan' && app.plan && <p className="hint">These are the models Chief knows for your plan. If the plan offers another, add its exact id from the plan’s docs, then Test it.</p>}
     </div>
   );
 }

@@ -64,7 +64,6 @@ const defaultSettings: Settings = {
   maxConcurrentAgents: 4,
   localBaseUrl: 'http://localhost:1234',
   localModel: '',
-  planModel: '',
   openrouterModel: '',
   autonomy: 'auto',
   notifications: 'scheduled',
@@ -167,9 +166,8 @@ function load(): AppState {
     pmActiveThread: typeof saved.pmActiveThread === 'string' ? saved.pmActiveThread : 'main',
     checkins: saved.checkins ?? [],
     memory: saved.memory ?? [],
-    health: { claude: { ...blankHealth }, codex: { ...blankHealth }, local: { ...blankHealth }, plan: { ...blankHealth }, openrouter: { ...blankHealth } },
+    health: { claude: { ...blankHealth }, codex: { ...blankHealth }, local: { ...blankHealth }, openrouter: { ...blankHealth } },
     search: { braveKey: null },
-    plan: null,
     openrouter: null,
     remote: { installed: false, running: false, host: '', https: false, serving: false, url: '', detail: 'checking…' },
     pushDevices: [],
@@ -182,6 +180,13 @@ function load(): AppState {
   for (const m of state.botMessages) if (m.status === 'pending') Object.assign(m, { status: 'failed', reply: 'Chief restarted before answering. Send it again.', answeredAt: Date.now() });
   // An approval can't outlive the agent that was waiting for it.
   for (const a of state.approvals) if (a.status === 'pending') Object.assign(a, { status: 'expired', decidedBy: 'restart', decidedAt: Date.now() });
+  // Coding plans were removed in 0.1.3: anything a 0.1.2 install set to one goes back to Claude.
+  const st = state.settings as any;
+  for (const k of ['pmProvider', 'defaultWorkerProvider'] as const) if (st[k] === 'plan') st[k] = MOCK ? 'mock' : 'claude';
+  delete st.planModel;
+  delete (st.paused ?? {}).plan;
+  delete (state.limits as any).plan;
+  for (const a of state.agents as any[]) if (a.provider === 'plan') a.provider = 'claude';
   // Nothing survives a restart mid-turn: the child processes are gone.
   for (const a of state.agents) {
     if (a.status === 'running' || a.status === 'queued') {
@@ -226,7 +231,6 @@ function writeState() {
     playbooks: _pb,
     nextCheckin: _nc,
     search: _se,
-    plan: _pl,
     openrouter: _or,
     notebooks: _nb,
     ...persisted

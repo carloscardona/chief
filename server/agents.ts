@@ -1,5 +1,4 @@
 import { enabledModels, modelState } from '../shared/models.ts';
-import { currentPlan, planRun } from './plans.ts';
 import { hasOpenRouter, openrouterRun, priceOf } from './openrouter.ts';
 import { costOf, type Usage } from '../shared/openrouter.ts';
 import { newTurn, recordProblem, turnPlaybooks } from './playbooks.ts';
@@ -246,17 +245,16 @@ const runningWorkers = () => state.agents.filter((a) => a.role === 'worker' && a
 /** One local model on one machine: running several agents on it at once mostly makes each slower. */
 const localBusy = () => state.agents.some((a) => a.role === 'worker' && a.provider === 'local' && a.status === 'running');
 const canStart = (a: Agent) => runningWorkers() < state.settings.maxConcurrentAgents && !(a.provider === 'local' && localBusy());
-/** Local, coding-plan and OpenRouter agents run through the Claude Code CLI, so they share its session handling. */
+/** Local and OpenRouter agents run through the Claude Code CLI, so they share its session handling. */
 const viaClaude = (a: Agent) => a.provider === 'claude' || a.provider === 'local' || isHosted(a.provider);
 
-/** The coding plan's or OpenRouter's model: the one chosen in Settings, else the first switched on. */
-export function hostedModel(p: 'plan' | 'openrouter') {
+/** OpenRouter's model: the one chosen in Settings, else the first switched on. */
+export function hostedModel(p: 'openrouter') {
   const s = state.settings;
-  const chosen = p === 'plan' ? s.planModel : s.openrouterModel;
+  const chosen = s.openrouterModel;
   const on = enabledModels(p, s.models, state.health).map((m) => m.id);
   return chosen && on.includes(chosen) ? chosen : (on[0] ?? '');
 }
-export const planModel = () => hostedModel('plan');
 
 export function localModel() {
   const s = state.settings;
@@ -272,15 +270,7 @@ export function localModel() {
  *  the setting also fixes agents that already exist. */
 function workerDefaultModel(provider: Provider) {
   const s = state.settings;
-  return provider === 'claude'
-    ? s.claudeWorkerModel
-    : provider === 'codex'
-      ? s.codexWorkerModel
-      : provider === 'local'
-        ? localModel()
-        : isHosted(provider)
-          ? hostedModel(provider as 'plan' | 'openrouter')
-          : '';
+  return provider === 'claude' ? s.claudeWorkerModel : provider === 'codex' ? s.codexWorkerModel : provider === 'local' ? localModel() : isHosted(provider) ? hostedModel('openrouter') : '';
 }
 
 /** Before a worker starts: if its provider is out of usage, move it to another one, or hold it
@@ -724,7 +714,7 @@ function pmPump() {
     const chat = recentChat(thread, 0, users);
     if (chat.length) moved = `This is a fresh session for this project's conversation. What was said in it before:\n\n${chat.join('\n\n')}`;
   }
-  const ownModel = p.provider === 'local' ? localModel() : isHosted(p.provider) ? hostedModel(p.provider as 'plan' | 'openrouter') : '';
+  const ownModel = p.provider === 'local' ? localModel() : isHosted(p.provider) ? hostedModel('openrouter') : '';
   p.model = (p.provider === 'local' || isHosted(p.provider) ? ownModel : p.provider === chosen ? state.settings.pmModel : '') || undefined;
   // A long conversation remembers tool descriptions from earlier; after an update, say so.
   const toolNote =
@@ -877,9 +867,9 @@ function startTurn(agent: Agent, message: string, retried = false) {
       case 'result':
         result = n;
         // Claude Code prices every turn at Anthropic's rates: right for Claude, meaningless for a
-        // local model or a plan (no cost per token), and wrong for OpenRouter, priced from its own list.
+        // local model (no cost per token), and wrong for OpenRouter, priced from its own list.
         if (agent.provider === 'openrouter') agent.costUsd = turnCost0 + (n.usage ? priced(n.usage) : answersCost());
-        else if (agent.provider !== 'local' && agent.provider !== 'plan') agent.costUsd += n.costUsd ?? 0;
+        else if (agent.provider !== 'local') agent.costUsd += n.costUsd ?? 0;
         agent.tokensIn += n.tokensIn ?? 0;
         agent.tokensOut += n.tokensOut ?? 0;
         break;
@@ -924,7 +914,6 @@ function startTurn(agent: Agent, message: string, retried = false) {
         .catch((e) => (prepError = `Couldn't get LM Studio ready: ${e?.message ?? e}`)),
     );
   }
-  if (agent.provider === 'plan' && !currentPlan()) return failBeforeStart(agent, 'No coding plan is set up (Settings › Models), so this can’t run on one. Set one up, or run it on another provider.');
   if (agent.provider === 'openrouter' && !hasOpenRouter())
     return failBeforeStart(agent, 'OpenRouter isn’t set up (Settings › Models), so this can’t run there. Add its key, or run it on another provider.');
   if (!prep.length) launch();
@@ -966,7 +955,7 @@ function startTurn(agent: Agent, message: string, retried = false) {
       resume,
       model: (agent.role === 'worker' ? agent.model || workerDefaultModel(agent.provider) : agent.model) || undefined,
       localBaseUrl: state.settings.localBaseUrl,
-      hosted: agent.provider === 'plan' ? planRun() : agent.provider === 'openrouter' ? openrouterRun() : undefined,
+      hosted: agent.provider === 'openrouter' ? openrouterRun() : undefined,
       // Chief reads email and calendar itself; a worker only gets what it was granted, and only on Claude.
       gate: agent.provider === 'codex' || agent.quick ? null : gateFor(agent),
       n8nUrl: agent.provider === 'claude' ? n8nProxyFor(agent) : null,

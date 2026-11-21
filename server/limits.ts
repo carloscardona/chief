@@ -5,7 +5,7 @@ import { claudeOnlyGrants } from './connectorHub.ts';
 import type { Agent, Provider, ProviderLimit, RealProvider } from '../shared/types.ts';
 import { changed, state } from './store.ts';
 
-export const PROVIDER_NAME: Record<Provider, string> = { claude: 'Claude', codex: 'Codex', local: 'the local model', plan: 'the coding plan', openrouter: 'OpenRouter', mock: 'Mock' };
+export const PROVIDER_NAME: Record<Provider, string> = { claude: 'Claude', codex: 'Codex', local: 'the local model', openrouter: 'OpenRouter', mock: 'Mock' };
 
 /** What Claude Code and Codex say when the subscription's limit is used up. Not context limits,
  *  not Chief's own budget: those don't go away by waiting or switching. */
@@ -52,7 +52,7 @@ export function parseReset(text: string, now = Date.now()): number | undefined {
 /** With no reset time given, try again after this long. */
 const UNKNOWN_RESET_MS = 60 * 60_000;
 
-const real = (p: Provider): p is RealProvider => p === 'claude' || p === 'codex' || p === 'local' || p === 'plan' || p === 'openrouter';
+const real = (p: Provider): p is RealProvider => p === 'claude' || p === 'codex' || p === 'local' || p === 'openrouter';
 
 export function limitFor(p: Provider): ProviderLimit | undefined {
   if (!real(p)) return undefined;
@@ -123,23 +123,15 @@ export function fallbackFor(agent: Agent, from: Provider = agent.provider): Real
   // Connectors only on claude.ai, and n8n building, exist only in Claude agents: that work waits for
   // Claude. Connectors Chief calls itself go with the agent to any provider.
   if (agent.role === 'worker' && (claudeOnlyGrants(agent.access).length || agent.n8n)) return null;
-  // Chief itself must always have somewhere to run. Agents the user put on the local model, the
-  // coding plan or OpenRouter wait rather than move to Claude or Codex, whose usage the user may be
-  // saving. OpenRouter is never a fallback: it spends credit, so only work put there on purpose goes.
+  // Chief itself must always have somewhere to run. Agents the user put on the local model or
+  // OpenRouter wait rather than move to Claude or Codex, whose usage the user may be saving.
+  // OpenRouter is never a fallback: it spends credit, so only work put there on purpose goes.
   const order: RealProvider[] =
-    from === 'claude'
-      ? ['codex', 'plan', 'local']
-      : from === 'codex'
-        ? ['claude', 'plan', 'local']
-        : agent.role === 'pm'
-          ? from === 'plan'
-            ? ['claude', 'codex', 'local']
-            : ['claude', 'codex', 'plan']
-          : [];
+    from === 'claude' ? ['codex', 'local'] : from === 'codex' ? ['claude', 'local'] : agent.role === 'pm' ? (from === 'openrouter' ? ['claude', 'codex', 'local'] : ['claude', 'codex']) : [];
   for (const p of order) {
-    // The coding plan and the local model take over from Claude or Codex only if fallback allows it,
-    // or if the user paused that one themselves (then any ready model is better than nothing running).
-    if ((p === 'local' || p === 'plan') && (from === 'claude' || from === 'codex') && s.fallback !== 'any' && !isPaused(from)) continue;
+    // The local model takes over from Claude or Codex only if fallback allows it, or if the user
+    // paused that one themselves (then any ready model is better than nothing running).
+    if (p === 'local' && (from === 'claude' || from === 'codex') && s.fallback !== 'any' && !isPaused(from)) continue;
     // Codex can't pause for approvals; with everything else unrestricted it would skip the checks.
     if (p === 'codex' && agent.role === 'worker' && s.autonomy === 'full' && s.approvals !== 'off') continue;
     const h = state.health[p];

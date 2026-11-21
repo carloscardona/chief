@@ -1,11 +1,10 @@
 // OpenRouter (shared/openrouter.ts): the key, the key's credit, and the list of models. The key is
-// kept like the coding plan's: in the Keychain, never sent to the app, fetched by Claude Code itself.
+// kept in the Keychain, never sent to the app, and fetched by Claude Code itself (apiKeyHelper).
 // The model list is public; Chief keeps a copy in ~/.chief and loads it again once a day.
 import fs from 'node:fs';
 import path from 'node:path';
 import { HOME, changed, state } from './store.ts';
 import { keyFile } from './secrets.ts';
-import { cleanKey } from './plans.ts';
 import { OPENROUTER, parseOpenRouterModels, type OpenRouterModel, type Price } from '../shared/openrouter.ts';
 
 const store = keyFile(path.join(HOME, 'openrouter.json'), 'openrouter.key');
@@ -13,6 +12,20 @@ const MODELS_FILE = path.join(HOME, 'openrouter-models.json');
 const DAY = 24 * 3600_000;
 const CREDIT_EVERY = 5 * 60_000;
 const UA = { 'User-Agent': 'Chief' };
+
+/** A key as pasted: no spaces inside, a sensible length. Throws with a plain reason otherwise. */
+export function cleanKey(raw: unknown, where = 'openrouter.ai › Keys'): string {
+  const k = String(raw ?? '').trim();
+  if (!k) throw new Error(`Paste the key from ${where}.`);
+  if (k.length < 16 || k.length > 400 || /\s/.test(k)) throw new Error(`That doesn’t look like a key. Copy it again from ${where}.`);
+  return k;
+}
+
+/** Coding plans were removed in 0.1.3: forget a plan's key left from 0.1.2 (file and Keychain item). */
+export function forgetOldPlanKey() {
+  const file = path.join(HOME, 'plan.json');
+  if (fs.existsSync(file)) keyFile(file, 'plan.key').remove();
+}
 
 let models: OpenRouterModel[] = [];
 let modelsAt = 0;

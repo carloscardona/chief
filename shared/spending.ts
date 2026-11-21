@@ -1,5 +1,5 @@
 // Money actually charged per use, by project. Only OpenRouter turns cost money this way: Claude and
-// Codex run on the user's subscriptions, coding plans on a monthly plan, local models on this Mac,
+// Codex run on the user's subscriptions, local models on this Mac,
 // and OpenRouter's free models cost nothing. Each turn that cost something adds one entry, kept
 // even when its agent is cleared from the list or its project is deleted.
 import type { SpendEntry } from './types.ts';

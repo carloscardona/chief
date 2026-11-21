@@ -12,7 +12,7 @@ import { NotebookSection, OpenFlags } from './Notebook';
 
 const order: Record<Agent['status'], number> = { running: 0, queued: 1, failed: 2, stopped: 3, done: 4 };
 
-const NAME: Record<string, string> = { claude: 'Claude', codex: 'Codex', local: 'Local', plan: 'Coding plan', openrouter: 'OpenRouter', mock: 'Mock' };
+const NAME: Record<string, string> = { claude: 'Claude', codex: 'Codex', local: 'Local', openrouter: 'OpenRouter', mock: 'Mock' };
 
 const fmtTime = (t: number) => {
   const d = new Date(t);
@@ -23,7 +23,7 @@ const fmtTime = (t: number) => {
 /** A subscription that's out of usage, and where its work is going meanwhile. */
 function Limits({ app }: { app: AppState }) {
   useNow(true, 30_000);
-  const out = (['claude', 'codex', 'local', 'plan', 'openrouter'] as const).filter((p) => (app.limits?.[p]?.until ?? 0) > Date.now());
+  const out = (['claude', 'codex', 'local', 'openrouter'] as const).filter((p) => (app.limits?.[p]?.until ?? 0) > Date.now());
   if (!out.length) return null;
   const f = app.settings.fallback;
   return (
@@ -33,7 +33,7 @@ function Limits({ app }: { app: AppState }) {
         const other = p === 'claude' ? 'codex' : 'claude';
         const otherOk = f !== 'off' && app.health[other].installed && app.health[other].loggedIn && !((app.limits[other]?.until ?? 0) > Date.now());
         const where =
-          p === 'plan' || p === 'local' || p === 'openrouter'
+          p === 'local' || p === 'openrouter'
             ? 'Agents on it wait until then.'
             : f === 'off'
               ? 'Its work waits until then (fallback is off in Settings).'
@@ -249,7 +249,7 @@ function Spending({ app, view }: { app: AppState; view: string | null }) {
   if (total <= 0) return null;
   const projectName = (id: string | null) => (id ? (app.projects.find((p) => p.id === id)?.name ?? 'Deleted project') : 'Errands and the main chat');
   const lines = [
-    'Charged per use, at OpenRouter’s prices. Claude, Codex, coding plans, local models and free models cost nothing per use.',
+    'Charged per use, at OpenRouter’s prices. Claude, Codex, local models and free models cost nothing per use.',
     '',
     ...(view === null && s.byProject.length > 1 ? [...s.byProject.map((p) => `${projectName(p.projectId)}: ${fmtUsd(p.usd)}`), ''] : []),
     ...s.byModel.map((m) => `${m.model || 'unknown model'}: ${fmtUsd(m.usd)}`),

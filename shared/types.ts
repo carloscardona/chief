@@ -1,7 +1,6 @@
-export type Provider = 'claude' | 'codex' | 'local' | 'plan' | 'openrouter' | 'mock';
-/** plan: a coding plan (GLM, Kimi, MiniMax…), a subscription run through Claude Code with its own key.
- *  openrouter: OpenRouter, pay-as-you-go credit for many companies' models, also through Claude Code. */
-export type RealProvider = 'claude' | 'codex' | 'local' | 'plan' | 'openrouter';
+export type Provider = 'claude' | 'codex' | 'local' | 'openrouter' | 'mock';
+/** openrouter: OpenRouter, pay-as-you-go credit for many companies' models, run through Claude Code. */
+export type RealProvider = 'claude' | 'codex' | 'local' | 'openrouter';
 
 export type AgentStatus = 'queued' | 'running' | 'done' | 'failed' | 'stopped';
 export type TaskStatus = 'todo' | 'in_progress' | 'blocked' | 'done';
@@ -388,8 +387,6 @@ export interface Settings {
   localModel: string;
   /** The local model Chief used most recently, for automatic choice while none is loaded. */
   lastLocalModel?: string;
-  /** Coding plan model id; empty means the plan's first model switched on. */
-  planModel: string;
   /** OpenRouter model id; empty means the first one switched on. */
   openrouterModel: string;
   /** How much workers may do without anyone approving it.
@@ -414,7 +411,7 @@ export interface Settings {
   /** How long an approval waits before the step is skipped. */
   approvalTimeoutMin: number;
   /** When Claude or Codex hits its usage limit. cloud: move the work to the other one.
-   *  any: also to the coding plan, then the local model. off: wait for the limit to reset. */
+   *  any: also to the local model. off: wait for the limit to reset. */
   fallback: 'cloud' | 'any' | 'off';
   /** Providers the user paused: no new work goes to them until they unpause. */
   paused: Partial<Record<RealProvider, boolean>>;
@@ -472,7 +469,7 @@ export interface ProviderHealth {
   loaded?: string[];
   /** The CLI is too old for options Chief uses (and why): it counts as not ready. */
   outdated?: string;
-  /** Codex, coding plans and OpenRouter: the model list, with names and descriptions (and, for
+  /** Codex and OpenRouter: the model list, with names and descriptions (and, for
    *  OpenRouter, prices in USD per token). */
   catalog?: { id: string; label: string; note?: string; price?: { in: number; out: number; cacheRead?: number; cacheWrite?: number } }[];
 }
@@ -621,8 +618,6 @@ export interface AppState {
   memory: string[];
   /** Web search for local agents: whether a Brave key is saved (never the key itself). */
   search: { braveKey: string | null };
-  /** The coding plan set up in Settings › Models: which one, and the end of its key (never the key itself). */
-  plan: { id: string; key: string } | null;
   /** OpenRouter: the end of its key and the key's credit, as OpenRouter last reported it (USD). */
   openrouter: { key: string; usage?: number; limit?: number | null; remaining?: number | null; free?: boolean; checkedAt?: number; error?: string } | null;
   health: Record<RealProvider, ProviderHealth>;

@@ -1,5 +1,5 @@
 // Read-only file search for Chief itself. On Claude it has Claude Code's Glob and Grep; on a local
-// model, a coding plan or OpenRouter, Claude Code runs slimmed down (--bare) and offers only Read.
+// model or OpenRouter, Claude Code runs slimmed down (--bare) and offers only Read.
 // Chief has no shell, on purpose (it runs without the approval checks agents have), so it searches
 // with these instead. Key, password and token files are skipped, as Claude Code's own deny rules
 // skip them for Read.

@@ -10,7 +10,6 @@ import { AgentDrawer } from './AgentDrawer';
 import { SettingsModal } from './Settings';
 import { PlaybooksModal } from './Playbooks';
 import { Resizer, usePanels, useWindowDrag } from './layout';
-import { planById } from '../shared/plans';
 
 /** When each project's conversation was last looked at, on this device. */
 const SEEN = 'chief.threadSeen';
@@ -228,8 +227,8 @@ function Sidebar({
       </nav>
 
       <div className="sidebar-foot">
-        {(['claude', 'codex', 'local', 'plan', 'openrouter'] as const)
-          .filter((k) => !!app.health[k] && (k !== 'plan' || !!app.plan) && (k !== 'openrouter' || !!app.openrouter))
+        {(['claude', 'codex', 'local', 'openrouter'] as const)
+          .filter((k) => !!app.health[k] && (k !== 'openrouter' || !!app.openrouter))
           .map((k) => {
             const h = app.health[k];
             const ok = h.installed && h.loggedIn;
@@ -239,7 +238,7 @@ function Sidebar({
             return (
               <button key={k} className="health" onClick={onSettings} title={limited ? lim.message : h.detail.replace(/`/g, '')}>
                 <i className={`dot ${paused ? 'dot-off' : limited ? 'dot-warn' : ok ? 'dot-ok' : 'dot-off'}`} />
-                <span className="grow">{k === 'local' ? 'Local models' : k === 'plan' ? (planById(app.plan?.id)?.short ?? 'Coding plan') : providerName[k]}</span>
+                <span className="grow">{k === 'local' ? 'Local models' : providerName[k]}</span>
                 <span className={limited && !paused ? 'limit-tag' : 'muted'}>
                   {paused
                     ? 'Paused'
