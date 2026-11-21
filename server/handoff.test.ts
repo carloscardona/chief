@@ -51,7 +51,7 @@ const t = (label: string, good: boolean, got?: unknown) => {
 };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const until = async (f: () => boolean, ms = 30_000) => {
-  for (const end = Date.now() + ms; Date.now() < end; ) {
+  for (const end = Date.now() + ms; Date.now() < end;) {
     if (f()) return true;
     await sleep(50);
   }
@@ -90,7 +90,11 @@ t('the new provider gets a <handoff> block', !!block, prompt.slice(0, 200));
 t('… with the original brief (once)', block.includes(`<brief>\n${brief}\n</brief>`) && prompt.split(brief).length === 2);
 t('… the steps and where they stand', /\[done\] Write the notes/.test(block) && /\[in progress\] Check the numbers/.test(block) && /\[pending\] Summarize/.test(block));
 t('… the folder changes since it started', /<changes_since_start>[\s\S]*notes\.md[\s\S]*first draft/.test(block), /<changes_since_start>[\s\S]*?<\/changes_since_start>/.exec(block)?.[0]);
-t('… the last tool calls with one-line results (plan updates left out)', /<last_tool_calls>[\s\S]*wc -l notes\.md → 1 notes\.md/.test(block) && !/Updated plan/.test(block), /<last_tool_calls>[\s\S]*?<\/last_tool_calls>/.exec(block)?.[0]);
+t(
+  '… the last tool calls with one-line results (plan updates left out)',
+  /<last_tool_calls>[\s\S]*wc -l notes\.md → 1 notes\.md/.test(block) && !/Updated plan/.test(block),
+  /<last_tool_calls>[\s\S]*?<\/last_tool_calls>/.exec(block)?.[0],
+);
 t('… and says to verify before building on it', /Verify each done step against the files/.test(block));
 t('… under its size cap', block.length <= agents.HANDOFF_MAX, block.length);
 
@@ -106,8 +110,15 @@ await until(() => codexCalls().length > before && a.status === 'done');
 const freshArgs = codexCalls().at(-1) ?? [];
 const fp = freshArgs.at(-1) ?? '';
 t('fresh: delivered', /delivered/.test(r), r);
-t('fresh: a new conversation (no resume)', !freshArgs.includes('resume'), freshArgs.filter((x) => x.length < 40));
-t('fresh: the brief, the earlier report and the follow-up', fp.includes(brief) && /<your_earlier_report>\nChecked the numbers and summarized\.\n<\/your_earlier_report>/.test(fp) && fp.includes('Follow-up: Now add a chart.'));
+t(
+  'fresh: a new conversation (no resume)',
+  !freshArgs.includes('resume'),
+  freshArgs.filter((x) => x.length < 40),
+);
+t(
+  'fresh: the brief, the earlier report and the follow-up',
+  fp.includes(brief) && /<your_earlier_report>\nChecked the numbers and summarized\.\n<\/your_earlier_report>/.test(fp) && fp.includes('Follow-up: Now add a chart.'),
+);
 t('fresh: no <handoff> (it did not move)', !fp.includes('<handoff>'));
 
 // ---- continue (the default) resumes the same conversation
@@ -115,7 +126,11 @@ const before2 = codexCalls().length;
 agents.messageAgent(a.id, 'And a title.', 'manager');
 await until(() => codexCalls().length > before2 && a.status === 'done');
 const contArgs = codexCalls().at(-1) ?? [];
-t('continue: resumes its conversation', contArgs.includes('resume') && contArgs.at(-1) === 'And a title.', contArgs.filter((x) => x.length < 40));
+t(
+  'continue: resumes its conversation',
+  contArgs.includes('resume') && contArgs.at(-1) === 'And a title.',
+  contArgs.filter((x) => x.length < 40),
+);
 
 console.log(fails ? `\n${fails} failed` : '\nall passed');
 process.exit(fails ? 1 : 0);

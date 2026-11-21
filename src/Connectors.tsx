@@ -38,9 +38,9 @@ export function ConnectorSettings({ app }: { app: AppState }) {
     <>
       <h3>Connectors</h3>
       <p className="hint">
-        The apps connected to your Claude and ChatGPT accounts, and MCP servers you add here. Off by default. <b>Read</b> lets Chief and the agents it
-        picks read them; <b>Read + changes</b> also lets an agent change things, and each change waits for your OK. ChatGPT apps and your own servers
-        work with every agent (Claude, Codex or local); a connector that’s only on Claude works only in Claude agents. Changes here apply right away.
+        The apps connected to your Claude and ChatGPT accounts, and MCP servers you add here. Off by default. <b>Read</b> lets Chief and the agents it picks read them; <b>Read + changes</b> also lets
+        an agent change things, and each change waits for your OK. ChatGPT apps and your own servers work with every agent (Claude, Codex or local); a connector that’s only on Claude works only in
+        Claude agents. Changes here apply right away.
       </p>
       <div className="connector-tools-bar">
         {list.length > 8 && <input className="connector-filter" placeholder="Find a connector…" value={filter} onChange={(e) => setFilter(e.target.value)} />}
@@ -121,8 +121,8 @@ function ConnectorRow({ c }: { c: ConnectorSummary }) {
       {open && (
         <div className="connector-body">
           <p className="hint">
-            Chief sorted these from what each tool says about itself (or its name). <b>Runs</b>: reads, no question asked. <b>Asks you</b>: each use
-            waits for your OK. <b>Never</b>: not available to anyone. Move any of them.
+            Chief sorted these from what each tool says about itself (or its name). <b>Runs</b>: reads, no question asked. <b>Asks you</b>: each use waits for your OK. <b>Never</b>: not available to
+            anyone. Move any of them.
           </p>
           {!tools ? (
             <p className="hint">Loading…</p>

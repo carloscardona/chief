@@ -93,11 +93,7 @@ export function AgentDrawer({ app, agentId, onClose }: { app: AppState; agentId:
             <span>{agent.toolCalls} tool calls</span>
             {agent.tokensIn + agent.tokensOut > 0 && <span>{fmtTokens(agent.tokensIn + agent.tokensOut)} tokens</span>}
             <span title={agent.activeModel || agent.model || ''}>{modelLabel(agent)}</span>
-            {agent.access?.length ? (
-              <span>
-                {agent.access.map((x) => accessText(x, app.connectorCatalog).does).join(' · ')}
-              </span>
-            ) : null}
+            {agent.access?.length ? <span>{agent.access.map((x) => accessText(x, app.connectorCatalog).does).join(' · ')}</span> : null}
           </div>
           {agent.modelWhy && (
             <p className="drawer-why">

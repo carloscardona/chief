@@ -43,7 +43,11 @@ Reply with only JSON, no other text:
  *  `until` is the newest event read, where the next review starts. */
 export function chatSince(since: number): { text: string; until: number } {
   // The current conversation, plus earlier ones kept in the archive (after "New conversation").
-  const events = ['pm', ...state.projects.map((p) => chatId(p.id))].flatMap((id) => [...readArchivedEvents(id), ...readEvents(id)]).filter((e) => !e.imported).sort((a, b) => a.ts - b.ts).filter((e) => e.ts > since && ((e.kind === 'user' && !e.from) || (e.kind === 'text' && !e.parentToolId)) && e.text?.trim());
+  const events = ['pm', ...state.projects.map((p) => chatId(p.id))]
+    .flatMap((id) => [...readArchivedEvents(id), ...readEvents(id)])
+    .filter((e) => !e.imported)
+    .sort((a, b) => a.ts - b.ts)
+    .filter((e) => e.ts > since && ((e.kind === 'user' && !e.from) || (e.kind === 'text' && !e.parentToolId)) && e.text?.trim());
   const line = (e: (typeof events)[number]) => {
     const text = e.text!.replace(/\s+/g, ' ').trim();
     return e.kind === 'user' ? `User: ${text}` : `Chief: ${text.length > REPLY_CHARS ? text.slice(0, REPLY_CHARS - 1) + '…' : text}`;
@@ -66,19 +70,33 @@ export const models = {
     if (isLocalLmStudio(base)) model = await ensureLocal(base, model);
     const root = base.replace(/\/+$/, '').replace(/\/v1$/, '').replace('//localhost', '//127.0.0.1');
     const body = { model, messages: [{ role: 'user', content: prompt }], max_tokens: 1200, temperature: 0.2, stream: false };
-    const res = await fetch(`${root}/v1/chat/completions`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer lm-studio' }, body: JSON.stringify(body), signal: AbortSignal.timeout(TIMEOUT_MS) });
+    const res = await fetch(`${root}/v1/chat/completions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer lm-studio' },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
     if (!res.ok) throw new Error(`LM Studio answered HTTP ${res.status}`);
     const j: any = await res.json();
     return String(j?.choices?.[0]?.message?.content ?? '');
   },
   claude: (prompt: string) => cli('claude', ['-p', prompt, '--model=haiku', '--max-turns', '1', '--strict-mcp-config', '--setting-sources', '', '--tools', '']),
-  codex: (prompt: string) => cli('codex', ['exec', '--skip-git-repo-check', '--sandbox', 'read-only', '-C', os.tmpdir(), ...(state.settings.codexWorkerModel ? [`--model=${state.settings.codexWorkerModel}`] : []), prompt]),
+  codex: (prompt: string) =>
+    cli('codex', ['exec', '--skip-git-repo-check', '--sandbox', 'read-only', '-C', os.tmpdir(), ...(state.settings.codexWorkerModel ? [`--model=${state.settings.codexWorkerModel}`] : []), prompt]),
 };
 
 function cli(cmd: string, args: string[]): Promise<string> {
   return new Promise((resolve, reject) => {
     const child = execFile(cmd, args, { timeout: TIMEOUT_MS, env: childEnv, cwd: os.tmpdir(), maxBuffer: 4_000_000 }, (err, stdout, stderr) => {
-      if (err) reject(new Error(String(stderr || err.message).split('\n').filter(Boolean).slice(-1)[0] || 'it failed'));
+      if (err)
+        reject(
+          new Error(
+            String(stderr || err.message)
+              .split('\n')
+              .filter(Boolean)
+              .slice(-1)[0] || 'it failed',
+          ),
+        );
       else resolve(String(stdout));
     });
     child.stdin?.end();
@@ -108,9 +126,17 @@ export function parseJson(raw: string): any {
 
 // ---------------------------------------------------------------- proposals
 
-const one = (s: unknown) => String(s ?? '').replace(/\s+/g, ' ').trim();
+const one = (s: unknown) =>
+  String(s ?? '')
+    .replace(/\s+/g, ' ')
+    .trim();
 /** For spotting the same fact said twice: no "the user", case or punctuation. */
-const gist = (s: string) => s.toLowerCase().replace(/\b(the user'?s?|user'?s?)\b/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+const gist = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/\b(the user'?s?|user'?s?)\b/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
 
 /** The model's answer as proposals the user can keep or skip: checked, deduplicated and capped. */
 export function toProposals(j: any, memory: string[], by: string, now = Date.now()): MemoryProposal[] {

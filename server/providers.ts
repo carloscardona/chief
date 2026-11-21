@@ -127,15 +127,19 @@ export function claudeArgs(o: TurnOpts): string[] {
     // The PM only delegates: it gets Chief's tools, read-only built-ins and whatever connectors
     // it was granted (read-only), and none of the user's plugins or hooks.
     const own = { chief: { type: 'http', url: o.mcpUrl }, ...conn };
-    const c = local
-      ? { args: ['--strict-mcp-config', '--mcp-config', JSON.stringify({ mcpServers: own })], allowed: [], granted: [] }
-      : claudeConnectorArgs(own, o.access ?? []);
+    const c = local ? { args: ['--strict-mcp-config', '--mcp-config', JSON.stringify({ mcpServers: own })], allowed: [], granted: [] } : claudeConnectorArgs(own, o.access ?? []);
     // Claude-account connectors only load with the user's own settings. When the PM has some, load
     // those settings but turn off hooks and skills; their plugins' tools are already disallowed.
-    const settings = c.granted.length
-      ? ['--setting-sources', 'user', '--settings', JSON.stringify({ disableAllHooks: true }), '--disable-slash-commands']
-      : ['--setting-sources', ''];
-    args.push('--include-partial-messages', ...settings, ...c.args, '--tools', pmTools, '--allowedTools', ['mcp__chief', ...(o.connectorsUrl ? ['mcp__connectors'] : []), pmTools, ...c.allowed].join(','));
+    const settings = c.granted.length ? ['--setting-sources', 'user', '--settings', JSON.stringify({ disableAllHooks: true }), '--disable-slash-commands'] : ['--setting-sources', ''];
+    args.push(
+      '--include-partial-messages',
+      ...settings,
+      ...c.args,
+      '--tools',
+      pmTools,
+      '--allowedTools',
+      ['mcp__chief', ...(o.connectorsUrl ? ['mcp__connectors'] : []), pmTools, ...c.allowed].join(','),
+    );
   } else if (!local) {
     const own = { ...gateServer, ...(o.n8nUrl ? { n8n: { type: 'http', url: o.n8nUrl } } : {}), ...conn };
     const c = claudeConnectorArgs(own, o.access ?? []);
@@ -193,8 +197,7 @@ function codexArgs(o: TurnOpts): string[] {
 
 const asText = (content: unknown): string => {
   if (typeof content === 'string') return content;
-  if (Array.isArray(content))
-    return content.map((b: any) => (b?.type === 'text' ? b.text : b?.type ? `[${b.type}]` : '')).join('\n');
+  if (Array.isArray(content)) return content.map((b: any) => (b?.type === 'text' ? b.text : b?.type ? `[${b.type}]` : '')).join('\n');
   return content == null ? '' : JSON.stringify(content);
 };
 
@@ -220,7 +223,10 @@ function parseClaude(j: any, emit: (n: Norm) => void, st: { todos: Todo[] }) {
       // Claude Code's own error lines ("You've hit your limit…") come as assistant messages from a
       // "<synthetic>" model. They aren't the agent talking.
       if (j.message?.model === '<synthetic>') {
-        const t = (j.message?.content ?? []).map((b: any) => b?.text ?? '').join(' ').trim();
+        const t = (j.message?.content ?? [])
+          .map((b: any) => b?.text ?? '')
+          .join(' ')
+          .trim();
         if (t) emit({ kind: 'error', text: t });
         break;
       }
@@ -235,8 +241,7 @@ function parseClaude(j: any, emit: (n: Norm) => void, st: { todos: Todo[] }) {
       break;
     case 'user':
       for (const b of Array.isArray(j.message?.content) ? j.message.content : []) {
-        if (b.type === 'tool_result')
-          emit({ kind: 'tool_result', toolId: b.tool_use_id, output: clip(asText(b.content)), isError: !!b.is_error, parent });
+        if (b.type === 'tool_result') emit({ kind: 'tool_result', toolId: b.tool_use_id, output: clip(asText(b.content)), isError: !!b.is_error, parent });
       }
       break;
     case 'result': {
@@ -263,9 +268,7 @@ function trackTodos(name: string, input: any, st: { todos: Todo[] }, emit: (n: N
   } else if (name === 'TaskUpdate' && input?.taskId != null) {
     const idx = Number(input.taskId) - 1;
     if (!st.todos[idx]) return;
-    st.todos = st.todos.map((t, i) =>
-      i !== idx ? t : { text: input.subject ?? t.text, status: input.status === 'deleted' ? 'completed' : input.status ?? t.status },
-    );
+    st.todos = st.todos.map((t, i) => (i !== idx ? t : { text: input.subject ?? t.text, status: input.status === 'deleted' ? 'completed' : (input.status ?? t.status) }));
   } else return;
   emit({ kind: 'todos', todos: st.todos });
 }
@@ -318,9 +321,7 @@ function parseCodex(j: any, emit: (n: Norm) => void, st: { last: string; tokensI
 
 /** Agents must authenticate as the user's own CLI login. If Chief was itself started from inside a
  *  Claude Code session, that session's host settings are in our environment and would override it. */
-export const childEnv: NodeJS.ProcessEnv = Object.fromEntries(
-  Object.entries(process.env).filter(([k]) => k === 'CLAUDE_CONFIG_DIR' || !/^(CLAUDE(_|CODE)|ANTHROPIC_BASE_URL$)/.test(k)),
-);
+export const childEnv: NodeJS.ProcessEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => k === 'CLAUDE_CONFIG_DIR' || !/^(CLAUDE(_|CODE)|ANTHROPIC_BASE_URL$)/.test(k)));
 
 function localEnv(o: TurnOpts): NodeJS.ProcessEnv {
   const m = o.model ?? '';
@@ -480,8 +481,7 @@ export async function localHealth(base: string): Promise<ProviderHealth> {
   // Server off, but LM Studio is on this Mac: Chief can start it when a local agent needs it.
   if (isLocalLmStudio(base)) {
     const models = await downloadedModels();
-    if (models.length)
-      return { installed: true, loggedIn: true, version: 'LM Studio (server off)', models, loaded: [], detail: 'Server is off; Chief starts it when a local agent needs it' };
+    if (models.length) return { installed: true, loggedIn: true, version: 'LM Studio (server off)', models, loaded: [], detail: 'Server is off; Chief starts it when a local agent needs it' };
   }
   return {
     installed: false,
@@ -594,10 +594,7 @@ export async function checkHealth(localBaseUrl: string, refreshModels = false): 
   const claudeVersion = cv.ok ? cv.out.split('\n')[0] : '';
   const codexVersion = xv.ok ? xv.out.split('\n')[0] : '';
   // A CLI too old for the options Chief uses would fail every turn: count it as not ready.
-  const [claudeHelp, codexHelp] = await Promise.all([
-    claudeVersion ? helpFor('claude', ['--help'], claudeVersion) : '',
-    codexVersion ? helpFor('codex', ['exec', '--help'], codexVersion) : '',
-  ]);
+  const [claudeHelp, codexHelp] = await Promise.all([claudeVersion ? helpFor('claude', ['--help'], claudeVersion) : '', codexVersion ? helpFor('codex', ['exec', '--help'], codexVersion) : '']);
   const claudeMissing = claudeHelp ? missingFlags(claudeHelp, CLAUDE_FLAGS) : [];
   const codexMissing = codexHelp ? missingFlags(codexHelp, CODEX_FLAGS) : [];
   const claudeOld = claudeMissing.length ? tooOld('Claude Code', claudeVersion, claudeMissing, '`claude update`') : '';

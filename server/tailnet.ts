@@ -59,7 +59,9 @@ export async function refreshTailnet(port: number): Promise<RemoteInfo> {
   const sv = await run(['serve', 'status', '--json']);
   try {
     const handlers = JSON.parse(sv.out || '{}')?.Web?.[`${next.host}:443`]?.Handlers ?? {};
-    next.serving = String(handlers['/']?.Proxy ?? '').replace(/\/$/, '').endsWith(`:${port}`);
+    next.serving = String(handlers['/']?.Proxy ?? '')
+      .replace(/\/$/, '')
+      .endsWith(`:${port}`);
   } catch {
     next.serving = false;
   }

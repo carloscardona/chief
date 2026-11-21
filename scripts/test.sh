@@ -5,6 +5,8 @@ cd "$(dirname "$0")/.." || exit 1
 failed=""
 printf 'typecheck… '
 if npx tsc --noEmit; then echo ok; else echo FAILED; failed="typecheck"; fi
+printf 'format… '
+if npx prettier --check server shared src >/dev/null 2>&1; then echo ok; else echo 'FAILED (run npm run format)'; failed="$failed format"; fi
 for f in server/*.test.ts; do
   name=$(basename "$f" .test.ts)
   out=$(npx tsx "$f" 2>&1)

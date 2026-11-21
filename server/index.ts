@@ -14,7 +14,23 @@ import { proxyRpc } from './n8nproxy.ts';
 import { emit as emitN8n, setBuild, refreshN8n, removeEvents, removeN8n, saveEvents, saveN8n, setChiefUrl, setMode, startN8n, testEvents } from './n8n.ts';
 import { setMacAppCheck } from './notify.ts';
 import { stopLocal } from './lmstudio.ts';
-import { backfillThreads, connectTools, deleteAgent, forgetThread, inBotTurn, resumeInterrupted, resumePM, messageAgent, pm, redoAgent, resetPM, retryLimited, stopAgent, undoAgent, userMessage } from './agents.ts';
+import {
+  backfillThreads,
+  connectTools,
+  deleteAgent,
+  forgetThread,
+  inBotTurn,
+  resumeInterrupted,
+  resumePM,
+  messageAgent,
+  pm,
+  redoAgent,
+  resetPM,
+  retryLimited,
+  stopAgent,
+  undoAgent,
+  userMessage,
+} from './agents.ts';
 import { fileDiff } from './checkpoints.ts';
 import { callTool, contextSize, mcpHandler, toolsVersion, warnIfLarge, workerMcpHandler } from './tools.ts';
 import { checkHealth, childEnv, killAll, testModel } from './providers.ts';
@@ -120,7 +136,9 @@ const PROXY_HEADERS = ['tailscale-user-login', 'x-forwarded-for', 'x-forwarded-h
 // server, a bot). Only this Mac and devices the user allowed get in; others are listed in
 // Settings as asking for access.
 async function deviceAllowed(req: express.Request): Promise<{ ok: boolean; who?: Who }> {
-  const ip = String(req.headers['x-forwarded-for'] ?? '').split(',')[0].trim();
+  const ip = String(req.headers['x-forwarded-for'] ?? '')
+    .split(',')[0]
+    .trim();
   const who = ip ? await whois(ip) : null;
   if (!who || !isOwner(who.login) || !fromOwner(req.headers)) return { ok: false };
   const trusted = state.settings.trustedDevices.find((d) => d.id === who.id);
@@ -312,354 +330,514 @@ const text = (req: express.Request) => {
   return t;
 };
 
-app.post('/api/chat', wrap((req) => userMessage(text(req), req.body?.playbook ? String(req.body.playbook) : undefined, req.body?.thread ? String(req.body.thread) : undefined)));
-app.post('/api/pm/stop', wrap(() => stopAgent('pm')));
-app.post('/api/pm/reset', wrap((req) => resetPM(req.body?.thread ? String(req.body.thread) : 'main')));
-app.post('/api/agents/:id/message', wrap((req) => ({ result: messageAgent(req.params.id, text(req), 'user') })));
+app.post(
+  '/api/chat',
+  wrap((req) => userMessage(text(req), req.body?.playbook ? String(req.body.playbook) : undefined, req.body?.thread ? String(req.body.thread) : undefined)),
+);
+app.post(
+  '/api/pm/stop',
+  wrap(() => stopAgent('pm')),
+);
+app.post(
+  '/api/pm/reset',
+  wrap((req) => resetPM(req.body?.thread ? String(req.body.thread) : 'main')),
+);
+app.post(
+  '/api/agents/:id/message',
+  wrap((req) => ({ result: messageAgent(req.params.id, text(req), 'user') })),
+);
 // Errands: agents with no project. Remove the finished ones and their transcripts; their files stay.
-app.post('/api/agents/clear-errands', wrap(() => {
-  const done = state.agents.filter((a) => a.role === 'worker' && !a.projectId && ['done', 'failed', 'stopped'].includes(a.status));
-  // Never one with a step still waiting for an answer.
-  const waiting = new Set(state.approvals.filter((x) => x.status === 'pending').map((x) => x.agentId));
-  let cleared = 0;
-  for (const a of done) {
-    if (waiting.has(a.id)) continue;
-    deleteAgent(a.id);
-    cleared++;
-  }
-  return { cleared };
-}));
-app.post('/api/agents/:id/stop', wrap((req) => stopAgent(req.params.id)));
-app.delete('/api/agents/:id', wrap((req) => deleteAgent(req.params.id)));
-app.post('/api/agents/:id/undo', wrap((req) => undoAgent(req.params.id)));
-app.post('/api/agents/:id/redo', wrap((req) => redoAgent(req.params.id)));
-app.get('/api/agents/:id/diff', wrap(async (req) => {
-  const a = state.agents.find((a) => a.id === req.params.id);
-  const ed = a?.edits;
-  const file = String(req.query.file ?? '');
-  if (!a || !ed?.before || !ed.files.some((f) => f.path === file)) throw new Error('No such change');
-  return { diff: await fileDiff(a.cwd, ed.before, ed.after, file) };
-}));
+app.post(
+  '/api/agents/clear-errands',
+  wrap(() => {
+    const done = state.agents.filter((a) => a.role === 'worker' && !a.projectId && ['done', 'failed', 'stopped'].includes(a.status));
+    // Never one with a step still waiting for an answer.
+    const waiting = new Set(state.approvals.filter((x) => x.status === 'pending').map((x) => x.agentId));
+    let cleared = 0;
+    for (const a of done) {
+      if (waiting.has(a.id)) continue;
+      deleteAgent(a.id);
+      cleared++;
+    }
+    return { cleared };
+  }),
+);
+app.post(
+  '/api/agents/:id/stop',
+  wrap((req) => stopAgent(req.params.id)),
+);
+app.delete(
+  '/api/agents/:id',
+  wrap((req) => deleteAgent(req.params.id)),
+);
+app.post(
+  '/api/agents/:id/undo',
+  wrap((req) => undoAgent(req.params.id)),
+);
+app.post(
+  '/api/agents/:id/redo',
+  wrap((req) => redoAgent(req.params.id)),
+);
+app.get(
+  '/api/agents/:id/diff',
+  wrap(async (req) => {
+    const a = state.agents.find((a) => a.id === req.params.id);
+    const ed = a?.edits;
+    const file = String(req.query.file ?? '');
+    if (!a || !ed?.before || !ed.files.some((f) => f.path === file)) throw new Error('No such change');
+    return { diff: await fileDiff(a.cwd, ed.before, ed.after, file) };
+  }),
+);
 
-app.post('/api/tasks/:id', wrap((req) => {
-  const t = state.tasks.find((t) => t.id === req.params.id);
-  if (!t) throw new Error('No such task');
-  if (['todo', 'in_progress', 'blocked', 'done'].includes(req.body?.status)) t.status = req.body.status;
-  t.updatedAt = Date.now();
-  changed();
-}));
+app.post(
+  '/api/tasks/:id',
+  wrap((req) => {
+    const t = state.tasks.find((t) => t.id === req.params.id);
+    if (!t) throw new Error('No such task');
+    if (['todo', 'in_progress', 'blocked', 'done'].includes(req.body?.status)) t.status = req.body.status;
+    t.updatedAt = Date.now();
+    changed();
+  }),
+);
 
-app.post('/api/projects/:id', wrap((req) => {
-  const p = state.projects.find((p) => p.id === req.params.id);
-  if (!p) throw new Error('No such project');
-  if (['active', 'paused', 'done'].includes(req.body?.status)) p.status = req.body.status;
-  p.updatedAt = Date.now();
-  changed();
-}));
+app.post(
+  '/api/projects/:id',
+  wrap((req) => {
+    const p = state.projects.find((p) => p.id === req.params.id);
+    if (!p) throw new Error('No such project');
+    if (['active', 'paused', 'done'].includes(req.body?.status)) p.status = req.body.status;
+    p.updatedAt = Date.now();
+    changed();
+  }),
+);
 
-app.post('/api/schedules/:id', wrap((req) => {
-  const s = state.schedules.find((s) => s.id === req.params.id);
-  if (!s) throw new Error('No such schedule');
-  const b = req.body ?? {};
-  if (b.action === 'run') fire(s, Date.now(), true);
-  else if (b.action === 'pause' || b.action === 'resume') updateSchedule(s, { status: b.action === 'pause' ? 'paused' : 'active' });
-  else throw new Error('action must be run, pause or resume');
-}));
+app.post(
+  '/api/schedules/:id',
+  wrap((req) => {
+    const s = state.schedules.find((s) => s.id === req.params.id);
+    if (!s) throw new Error('No such schedule');
+    const b = req.body ?? {};
+    if (b.action === 'run') fire(s, Date.now(), true);
+    else if (b.action === 'pause' || b.action === 'resume') updateSchedule(s, { status: b.action === 'pause' ? 'paused' : 'active' });
+    else throw new Error('action must be run, pause or resume');
+  }),
+);
 
-app.delete('/api/schedules/:id', wrap((req) => {
-  state.schedules = state.schedules.filter((s) => s.id !== req.params.id);
-  changed();
-}));
+app.delete(
+  '/api/schedules/:id',
+  wrap((req) => {
+    state.schedules = state.schedules.filter((s) => s.id !== req.params.id);
+    changed();
+  }),
+);
 
 // Removes the project from Chief. Its workspace directory on disk is left alone.
-app.delete('/api/projects/:id', wrap((req) => {
-  const id = req.params.id;
-  // Its conversation with Chief goes too (while the project still exists).
-  forgetThread(id);
-  for (const a of state.agents.filter((a) => a.projectId === id)) deleteAgent(a.id);
-  state.tasks = state.tasks.filter((t) => t.projectId !== id);
-  state.schedules = state.schedules.filter((s) => s.projectId !== id);
-  state.projects = state.projects.filter((p) => p.id !== id);
-  refreshNotebooks();
-  changed();
-}));
+app.delete(
+  '/api/projects/:id',
+  wrap((req) => {
+    const id = req.params.id;
+    // Its conversation with Chief goes too (while the project still exists).
+    forgetThread(id);
+    for (const a of state.agents.filter((a) => a.projectId === id)) deleteAgent(a.id);
+    state.tasks = state.tasks.filter((t) => t.projectId !== id);
+    state.schedules = state.schedules.filter((s) => s.projectId !== id);
+    state.projects = state.projects.filter((p) => p.id !== id);
+    refreshNotebooks();
+    changed();
+  }),
+);
 
-app.post('/api/settings', wrap(async (req) => {
-  const b = req.body ?? {};
-  const s = state.settings;
-  // Turning safety off waits for a yes on the Mac's screen, which programs on the Mac (agents among
-  // them) can't give: they can call this API like the app does.
-  const weakens = [
-    b.approvals === 'off' && s.approvals !== 'off' && 'turn off approvals (agents would no longer ask before risky steps)',
-    b.autonomy === 'full' && s.autonomy !== 'full' && 'set agents to Unrestricted (no permission checks or sandbox)',
-  ].filter(Boolean) as string[];
-  if (weakens.length && !(await confirmOnMac(`Allow Chief to ${weakens.join(' and ')}?\n\nOnly do this if you just changed it yourself.`, 'Allow'))) {
-    throw new Error(`Not saved: ${weakens.length > 1 ? 'these need' : 'this needs'} a yes on the Mac’s screen. Chief asks there because programs on the Mac can call its settings too.`);
-  }
-  const provider = (v: unknown) => (v === 'claude' || v === 'codex' || v === 'local' ? v : undefined);
-  if (!state.mock) {
-    s.pmProvider = provider(b.pmProvider) ?? s.pmProvider;
-    s.defaultWorkerProvider = provider(b.defaultWorkerProvider) ?? s.defaultWorkerProvider;
-  }
-  for (const k of ['pmModel', 'claudeWorkerModel', 'codexWorkerModel', 'localModel'] as const)
-    if (typeof b[k] === 'string') {
-      const v = b[k].trim();
-      if (v && !validModelId(v)) throw new Error(`"${v}" isn’t a valid model name.`);
-      s[k] = v;
+app.post(
+  '/api/settings',
+  wrap(async (req) => {
+    const b = req.body ?? {};
+    const s = state.settings;
+    // Turning safety off waits for a yes on the Mac's screen, which programs on the Mac (agents among
+    // them) can't give: they can call this API like the app does.
+    const weakens = [
+      b.approvals === 'off' && s.approvals !== 'off' && 'turn off approvals (agents would no longer ask before risky steps)',
+      b.autonomy === 'full' && s.autonomy !== 'full' && 'set agents to Unrestricted (no permission checks or sandbox)',
+    ].filter(Boolean) as string[];
+    if (weakens.length && !(await confirmOnMac(`Allow Chief to ${weakens.join(' and ')}?\n\nOnly do this if you just changed it yourself.`, 'Allow'))) {
+      throw new Error(`Not saved: ${weakens.length > 1 ? 'these need' : 'this needs'} a yes on the Mac’s screen. Chief asks there because programs on the Mac can call its settings too.`);
     }
-  if (b.models && typeof b.models === 'object') s.models = cleanModelPrefs(b.models, s.models);
-  if (['duckduckgo', 'brave', 'off'].includes(b.localSearch)) s.localSearch = b.localSearch;
-  if (typeof b.resumeAfterRestart === 'boolean') s.resumeAfterRestart = b.resumeAfterRestart;
-  if (b.quietHours && typeof b.quietHours === 'object') {
-    const q = b.quietHours;
-    const hhmm = (v: unknown, what: string) => {
-      if (typeof v !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(v)) throw new Error(`The quiet hours ${what} time should look like 22:00.`);
-      return v;
-    };
-    if (typeof q.on === 'boolean') s.quietHours.on = q.on;
-    if (q.from !== undefined) s.quietHours.from = hhmm(q.from, 'start');
-    if (q.to !== undefined) s.quietHours.to = hhmm(q.to, 'end');
-    if (q.approvals === 'through' || q.approvals === 'hold') s.quietHours.approvals = q.approvals;
-  }
-  if (b.memoryReview && typeof b.memoryReview === 'object') {
-    const r = b.memoryReview;
-    if (typeof r.on === 'boolean') s.memoryReview.on = r.on;
-    if (r.at !== undefined) {
-      if (typeof r.at !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(r.at)) throw new Error('The memory review time should look like 06:30.');
-      s.memoryReview.at = r.at;
+    const provider = (v: unknown) => (v === 'claude' || v === 'codex' || v === 'local' ? v : undefined);
+    if (!state.mock) {
+      s.pmProvider = provider(b.pmProvider) ?? s.pmProvider;
+      s.defaultWorkerProvider = provider(b.defaultWorkerProvider) ?? s.defaultWorkerProvider;
     }
-  }
-  if (b.agentLimits && typeof b.agentLimits === 'object') {
-    const n = (v: unknown, max: number) => (Number.isFinite(Number(v)) && Number(v) >= 0 ? Math.min(max, Number(v)) : undefined);
-    const L = b.agentLimits;
-    s.agentLimits = {
-      minutes: Math.round(n(L.minutes, 24 * 60) ?? s.agentLimits.minutes),
-      toolCalls: Math.round(n(L.toolCalls, 5000) ?? s.agentLimits.toolCalls),
-      costUsd: Math.round((n(L.costUsd, 1000) ?? s.agentLimits.costUsd) * 100) / 100,
-    };
-  }
-  resetOffDefaults(s, state.health);
-  if (typeof b.localBaseUrl === 'string') {
-    const url = b.localBaseUrl.trim().replace(/\/+$/, '') || 'http://localhost:1234';
-    if (!/^https?:\/\/[^\s/]+(\/.*)?$/.test(url)) throw new Error('The local server address must start with http:// or https://');
-    if (url !== s.localBaseUrl) {
-      s.localBaseUrl = url;
-      refreshHealth();
+    for (const k of ['pmModel', 'claudeWorkerModel', 'codexWorkerModel', 'localModel'] as const)
+      if (typeof b[k] === 'string') {
+        const v = b[k].trim();
+        if (v && !validModelId(v)) throw new Error(`"${v}" isn’t a valid model name.`);
+        s[k] = v;
+      }
+    if (b.models && typeof b.models === 'object') s.models = cleanModelPrefs(b.models, s.models);
+    if (['duckduckgo', 'brave', 'off'].includes(b.localSearch)) s.localSearch = b.localSearch;
+    if (typeof b.resumeAfterRestart === 'boolean') s.resumeAfterRestart = b.resumeAfterRestart;
+    if (b.quietHours && typeof b.quietHours === 'object') {
+      const q = b.quietHours;
+      const hhmm = (v: unknown, what: string) => {
+        if (typeof v !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(v)) throw new Error(`The quiet hours ${what} time should look like 22:00.`);
+        return v;
+      };
+      if (typeof q.on === 'boolean') s.quietHours.on = q.on;
+      if (q.from !== undefined) s.quietHours.from = hhmm(q.from, 'start');
+      if (q.to !== undefined) s.quietHours.to = hhmm(q.to, 'end');
+      if (q.approvals === 'through' || q.approvals === 'hold') s.quietHours.approvals = q.approvals;
     }
-  }
-  if (['edits', 'auto', 'full'].includes(b.autonomy)) s.autonomy = b.autonomy;
-  if (['all', 'scheduled', 'off'].includes(b.notifications)) s.notifications = b.notifications;
-  if (['all', 'scheduled', 'off'].includes(b.phoneNotifications)) s.phoneNotifications = b.phoneNotifications;
-  if (b.approvals === 'risky' || b.approvals === 'off') s.approvals = b.approvals;
-  if (Number.isFinite(b.approvalTimeoutMin)) s.approvalTimeoutMin = Math.max(5, Math.min(240, Math.round(b.approvalTimeoutMin)));
-  if (b.connectors && typeof b.connectors === 'object') {
-    for (const k of ['email', 'calendar', 'airtable'] as const) if (typeof b.connectors[k] === 'boolean') s.connectors[k] = b.connectors[k];
-    republish();
-  }
-  if (Number.isFinite(b.maxConcurrentAgents)) s.maxConcurrentAgents = Math.max(1, Math.min(12, Math.round(b.maxConcurrentAgents)));
-  if (b.checkins && typeof b.checkins === 'object') {
-    const c = b.checkins;
-    const time = (v: unknown) => (typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v) ? v : undefined);
-    if (['off', 'morning', 'twice'].includes(c.mode)) s.checkins.mode = c.mode;
-    if (c.morning !== undefined) s.checkins.morning = time(c.morning) ?? (() => { throw new Error('The morning check-in time should look like 08:00.'); })();
-    if (c.evening !== undefined) s.checkins.evening = time(c.evening) ?? (() => { throw new Error('The evening check-in time should look like 18:00.'); })();
-    if (typeof c.allClear === 'boolean') s.checkins.allClear = c.allClear;
-    state.nextCheckin = nextCheckin();
-  }
-  if (b.paused && typeof b.paused === 'object') {
-    for (const k of ['claude', 'codex', 'local'] as const) if (typeof b.paused[k] === 'boolean') s.paused[k] = b.paused[k];
-    if (!s.paused.claude && !s.paused.codex && !s.paused.local) s.paused = {};
-    // Work held for a provider that's back can go; work for one just paused moves on its next start.
-    setImmediate(() => retryLimited());
-  }
-  if (['cloud', 'any', 'off'].includes(b.fallback) && b.fallback !== s.fallback) {
-    s.fallback = b.fallback;
-    // Held work may be able to move now.
-    setImmediate(() => retryLimited());
-  }
-  changed();
-}));
+    if (b.memoryReview && typeof b.memoryReview === 'object') {
+      const r = b.memoryReview;
+      if (typeof r.on === 'boolean') s.memoryReview.on = r.on;
+      if (r.at !== undefined) {
+        if (typeof r.at !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(r.at)) throw new Error('The memory review time should look like 06:30.');
+        s.memoryReview.at = r.at;
+      }
+    }
+    if (b.agentLimits && typeof b.agentLimits === 'object') {
+      const n = (v: unknown, max: number) => (Number.isFinite(Number(v)) && Number(v) >= 0 ? Math.min(max, Number(v)) : undefined);
+      const L = b.agentLimits;
+      s.agentLimits = {
+        minutes: Math.round(n(L.minutes, 24 * 60) ?? s.agentLimits.minutes),
+        toolCalls: Math.round(n(L.toolCalls, 5000) ?? s.agentLimits.toolCalls),
+        costUsd: Math.round((n(L.costUsd, 1000) ?? s.agentLimits.costUsd) * 100) / 100,
+      };
+    }
+    resetOffDefaults(s, state.health);
+    if (typeof b.localBaseUrl === 'string') {
+      const url = b.localBaseUrl.trim().replace(/\/+$/, '') || 'http://localhost:1234';
+      if (!/^https?:\/\/[^\s/]+(\/.*)?$/.test(url)) throw new Error('The local server address must start with http:// or https://');
+      if (url !== s.localBaseUrl) {
+        s.localBaseUrl = url;
+        refreshHealth();
+      }
+    }
+    if (['edits', 'auto', 'full'].includes(b.autonomy)) s.autonomy = b.autonomy;
+    if (['all', 'scheduled', 'off'].includes(b.notifications)) s.notifications = b.notifications;
+    if (['all', 'scheduled', 'off'].includes(b.phoneNotifications)) s.phoneNotifications = b.phoneNotifications;
+    if (b.approvals === 'risky' || b.approvals === 'off') s.approvals = b.approvals;
+    if (Number.isFinite(b.approvalTimeoutMin)) s.approvalTimeoutMin = Math.max(5, Math.min(240, Math.round(b.approvalTimeoutMin)));
+    if (b.connectors && typeof b.connectors === 'object') {
+      for (const k of ['email', 'calendar', 'airtable'] as const) if (typeof b.connectors[k] === 'boolean') s.connectors[k] = b.connectors[k];
+      republish();
+    }
+    if (Number.isFinite(b.maxConcurrentAgents)) s.maxConcurrentAgents = Math.max(1, Math.min(12, Math.round(b.maxConcurrentAgents)));
+    if (b.checkins && typeof b.checkins === 'object') {
+      const c = b.checkins;
+      const time = (v: unknown) => (typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v) ? v : undefined);
+      if (['off', 'morning', 'twice'].includes(c.mode)) s.checkins.mode = c.mode;
+      if (c.morning !== undefined)
+        s.checkins.morning =
+          time(c.morning) ??
+          (() => {
+            throw new Error('The morning check-in time should look like 08:00.');
+          })();
+      if (c.evening !== undefined)
+        s.checkins.evening =
+          time(c.evening) ??
+          (() => {
+            throw new Error('The evening check-in time should look like 18:00.');
+          })();
+      if (typeof c.allClear === 'boolean') s.checkins.allClear = c.allClear;
+      state.nextCheckin = nextCheckin();
+    }
+    if (b.paused && typeof b.paused === 'object') {
+      for (const k of ['claude', 'codex', 'local'] as const) if (typeof b.paused[k] === 'boolean') s.paused[k] = b.paused[k];
+      if (!s.paused.claude && !s.paused.codex && !s.paused.local) s.paused = {};
+      // Work held for a provider that's back can go; work for one just paused moves on its next start.
+      setImmediate(() => retryLimited());
+    }
+    if (['cloud', 'any', 'off'].includes(b.fallback) && b.fallback !== s.fallback) {
+      s.fallback = b.fallback;
+      // Held work may be able to move now.
+      setImmediate(() => retryLimited());
+    }
+    changed();
+  }),
+);
 
 // Stop the local model: pause it, stop local agents, unload it and stop LM Studio's server.
-app.post('/api/local/stop', wrap(async () => {
-  const pmOnLocal = state.agents.some((a) => a.role === 'pm' && a.status === 'running' && a.provider === 'local');
-  if (pmOnLocal) throw new Error('Chief is answering on the local model right now. Try again when it has finished.');
-  state.settings.paused.local = true;
-  const stopped = state.agents.filter((a) => a.role === 'worker' && a.provider === 'local' && (a.status === 'running' || a.status === 'queued'));
-  for (const a of stopped) stopAgent(a.id);
-  changed();
-  await stopLocal(state.settings.localBaseUrl);
-  await refreshHealth();
-  return { stoppedAgents: stopped.length };
-}));
+app.post(
+  '/api/local/stop',
+  wrap(async () => {
+    const pmOnLocal = state.agents.some((a) => a.role === 'pm' && a.status === 'running' && a.provider === 'local');
+    if (pmOnLocal) throw new Error('Chief is answering on the local model right now. Try again when it has finished.');
+    state.settings.paused.local = true;
+    const stopped = state.agents.filter((a) => a.role === 'worker' && a.provider === 'local' && (a.status === 'running' || a.status === 'queued'));
+    for (const a of stopped) stopAgent(a.id);
+    changed();
+    await stopLocal(state.settings.localBaseUrl);
+    await refreshHealth();
+    return { stoppedAgents: stopped.length };
+  }),
+);
 
 // Bot inbox key: shown once when made; only its hash is kept.
 // Check in now: the same review as the scheduled check-ins.
-app.post('/api/checkin', wrap(() => runCheckin('now')));
+app.post(
+  '/api/checkin',
+  wrap(() => runCheckin('now')),
+);
 
 // Playbooks: the file as it is, for reading and editing in the app.
-app.get('/api/playbooks/:slug', wrap((req) => ({ text: playbookFile(req.params.slug) })));
-app.post('/api/playbooks/:slug', wrap((req) => writePlaybookFile(req.params.slug, String(req.body?.text ?? ''))));
-app.delete('/api/playbooks/:slug', wrap((req) => deletePlaybook(req.params.slug)));
+app.get(
+  '/api/playbooks/:slug',
+  wrap((req) => ({ text: playbookFile(req.params.slug) })),
+);
+app.post(
+  '/api/playbooks/:slug',
+  wrap((req) => writePlaybookFile(req.params.slug, String(req.body?.text ?? ''))),
+);
+app.delete(
+  '/api/playbooks/:slug',
+  wrap((req) => deletePlaybook(req.params.slug)),
+);
 // A project's notebook, changed from the project view. Changes made here are the user's own.
-app.post('/api/notebook/:projectId', wrap((req) => {
-  const pid = req.params.projectId;
-  const b = req.body ?? {};
-  const kind = ['decision', 'fact', 'shipped'].includes(b.kind) ? b.kind : null;
-  switch (b.action) {
-    case 'add':
-      if (b.kind === 'flag') return { id: raiseFlag(pid, String(b.text ?? ''), b.waiting_on, b.task_id || undefined, 'user') };
-      if (!kind) throw new Error('kind must be decision, fact, shipped or flag.');
-      return { id: addNote(pid, kind, String(b.text ?? ''), b.why ? String(b.why) : undefined, 'user') };
-    case 'edit':
-      return { id: reviseNote(pid, String(b.id), { text: b.text != null ? String(b.text) : undefined, why: b.why != null ? String(b.why) : undefined }, 'user') };
-    case 'remove':
-      return { id: reviseNote(pid, String(b.id), { remove: true }, 'user') };
-    case 'resolve':
-      return resolveFlag(pid, String(b.id), String(b.resolution ?? ''), 'user');
-    case 'notes':
-      return setNotes(pid, String(b.text ?? ''));
-    default:
-      throw new Error('Unknown notebook action.');
-  }
-}));
+app.post(
+  '/api/notebook/:projectId',
+  wrap((req) => {
+    const pid = req.params.projectId;
+    const b = req.body ?? {};
+    const kind = ['decision', 'fact', 'shipped'].includes(b.kind) ? b.kind : null;
+    switch (b.action) {
+      case 'add':
+        if (b.kind === 'flag') return { id: raiseFlag(pid, String(b.text ?? ''), b.waiting_on, b.task_id || undefined, 'user') };
+        if (!kind) throw new Error('kind must be decision, fact, shipped or flag.');
+        return { id: addNote(pid, kind, String(b.text ?? ''), b.why ? String(b.why) : undefined, 'user') };
+      case 'edit':
+        return { id: reviseNote(pid, String(b.id), { text: b.text != null ? String(b.text) : undefined, why: b.why != null ? String(b.why) : undefined }, 'user') };
+      case 'remove':
+        return { id: reviseNote(pid, String(b.id), { remove: true }, 'user') };
+      case 'resolve':
+        return resolveFlag(pid, String(b.id), String(b.resolution ?? ''), 'user');
+      case 'notes':
+        return setNotes(pid, String(b.text ?? ''));
+      default:
+        throw new Error('Unknown notebook action.');
+    }
+  }),
+);
 // The user looked a playbook over and it's fine: no review flag until something new happens.
-app.post('/api/playbooks/:slug/reviewed', wrap((req) => markReviewed(req.params.slug)));
+app.post(
+  '/api/playbooks/:slug/reviewed',
+  wrap((req) => markReviewed(req.params.slug)),
+);
 
 // n8n: Chief runs the user's workflows, and sends its events to a Webhook node. Owner-only, like the bot settings.
-app.post('/api/n8n', wrap(async (req) => {
-  const b = req.body ?? {};
-  // Which n8n: "local" (this Mac) or "cloud" (a hosted one). Older clients send none: local.
-  const slot = b.instance === 'cloud' ? 'cloud' : 'local';
-  if (b.instance !== undefined && b.instance !== 'local' && b.instance !== 'cloud') throw new Error('instance must be local or cloud.');
-  if (b.action === 'off') return removeN8n(slot);
-  if (b.action === 'refresh') return refreshN8n(slot);
-  if (b.action === 'build') return setBuild(slot, !!b.on);
-  return saveN8n({ ...b, instance: slot });
-}));
+app.post(
+  '/api/n8n',
+  wrap(async (req) => {
+    const b = req.body ?? {};
+    // Which n8n: "local" (this Mac) or "cloud" (a hosted one). Older clients send none: local.
+    const slot = b.instance === 'cloud' ? 'cloud' : 'local';
+    if (b.instance !== undefined && b.instance !== 'local' && b.instance !== 'cloud') throw new Error('instance must be local or cloud.');
+    if (b.action === 'off') return removeN8n(slot);
+    if (b.action === 'refresh') return refreshN8n(slot);
+    if (b.action === 'build') return setBuild(slot, !!b.on);
+    return saveN8n({ ...b, instance: slot });
+  }),
+);
 // A workflow's mode, by its ref ("local:<id>" or "cloud:<id>").
-app.post('/api/n8n/workflows/:ref', wrap((req) => setMode(req.params.ref, req.body?.mode)));
-app.post('/api/n8n/events', wrap(async (req) => {
-  const b = req.body ?? {};
-  if (b.action === 'off') return removeEvents();
-  if (b.action === 'test') return testEvents();
-  return saveEvents(b);
-}));
+app.post(
+  '/api/n8n/workflows/:ref',
+  wrap((req) => setMode(req.params.ref, req.body?.mode)),
+);
+app.post(
+  '/api/n8n/events',
+  wrap(async (req) => {
+    const b = req.body ?? {};
+    if (b.action === 'off') return removeEvents();
+    if (b.action === 'test') return testEvents();
+    return saveEvents(b);
+  }),
+);
 
 // Bot webhook: where finished bot work is reported. Set only here, by the owner, never by a bot.
-app.post('/api/botwebhook', wrap(async (req) => {
-  const b = req.body ?? {};
-  if (b.action === 'off') return removeWebhook();
-  if (b.action === 'test') return testWebhook();
-  saveWebhook(b);
-}));
-app.post('/api/botkey', wrap((req) => (req.body?.action === 'off' ? (turnOff(), { ok: true }) : { key: newKey() })));
+app.post(
+  '/api/botwebhook',
+  wrap(async (req) => {
+    const b = req.body ?? {};
+    if (b.action === 'off') return removeWebhook();
+    if (b.action === 'test') return testWebhook();
+    saveWebhook(b);
+  }),
+);
+app.post(
+  '/api/botkey',
+  wrap((req) => (req.body?.action === 'off' ? (turnOff(), { ok: true }) : { key: newKey() })),
+);
 
 // "Try again now": forget a provider's usage limit and start whatever was waiting for it.
-app.post('/api/limits/:provider/clear', wrap((req) => {
-  const p = req.params.provider;
-  if (p !== 'claude' && p !== 'codex' && p !== 'local') throw new Error('Unknown provider');
-  retryLimited(p);
-}));
+app.post(
+  '/api/limits/:provider/clear',
+  wrap((req) => {
+    const p = req.params.provider;
+    if (p !== 'claude' && p !== 'codex' && p !== 'local') throw new Error('Unknown provider');
+    retryLimited(p);
+  }),
+);
 
 app.get('/api/push/key', (_req, res) => void res.json({ publicKey: publicKey() }));
-app.post('/api/push/subscribe', wrap((req) => ({ id: addDevice(req.body?.subscription, String(req.body?.name ?? '')) })));
-app.post('/api/push/unsubscribe', wrap((req) => removeDevice(String(req.body?.endpoint ?? ''))));
-app.post('/api/push/test', wrap((req) => pushTest(req.body?.id ? String(req.body.id) : undefined)));
-app.delete('/api/push/devices/:id', wrap((req) => removeDevice(req.params.id)));
-app.post('/api/remote', wrap(async (req) => {
-  await setServing(!!req.body?.on, PORT);
-  changed();
-}));
+app.post(
+  '/api/push/subscribe',
+  wrap((req) => ({ id: addDevice(req.body?.subscription, String(req.body?.name ?? '')) })),
+);
+app.post(
+  '/api/push/unsubscribe',
+  wrap((req) => removeDevice(String(req.body?.endpoint ?? ''))),
+);
+app.post(
+  '/api/push/test',
+  wrap((req) => pushTest(req.body?.id ? String(req.body.id) : undefined)),
+);
+app.delete(
+  '/api/push/devices/:id',
+  wrap((req) => removeDevice(req.params.id)),
+);
+app.post(
+  '/api/remote',
+  wrap(async (req) => {
+    await setServing(!!req.body?.on, PORT);
+    changed();
+  }),
+);
 // Connectors (Settings › Connectors): the catalog is in state; tools load when a row is opened.
-app.get('/api/connectors/:id/tools', wrap((req) => ({ tools: toolsOf(req.params.id) })));
-app.post('/api/connectors/refresh', wrap(async () => {
-  await refreshConnectors();
-  return hubStatus();
-}));
-app.post('/api/connectors/servers', wrap((req) => addCustomServer(req.body ?? {})));
-app.delete('/api/connectors/servers/:id', wrap((req) => removeCustomServer(req.params.id)));
-app.post('/api/connectors/:id', wrap((req) => {
-  const b = req.body ?? {};
-  setPref(req.params.id, { mode: b.mode, tool: b.tool ? String(b.tool) : undefined, cls: b.cls ?? null });
-}));
+app.get(
+  '/api/connectors/:id/tools',
+  wrap((req) => ({ tools: toolsOf(req.params.id) })),
+);
+app.post(
+  '/api/connectors/refresh',
+  wrap(async () => {
+    await refreshConnectors();
+    return hubStatus();
+  }),
+);
+app.post(
+  '/api/connectors/servers',
+  wrap((req) => addCustomServer(req.body ?? {})),
+);
+app.delete(
+  '/api/connectors/servers/:id',
+  wrap((req) => removeCustomServer(req.params.id)),
+);
+app.post(
+  '/api/connectors/:id',
+  wrap((req) => {
+    const b = req.body ?? {};
+    setPref(req.params.id, { mode: b.mode, tool: b.tool ? String(b.tool) : undefined, cls: b.cls ?? null });
+  }),
+);
 
-app.post('/api/approvals/:id', wrap((req) => {
-  const d = req.body?.decision;
-  if (d !== 'approve' && d !== 'deny') throw new Error('decision must be approve or deny');
-  const note = String(req.body?.note ?? '').slice(0, 300);
-  // Approving with changes: an edit that makes the step riskier needs a second, confirmed click.
-  if (d === 'approve' && req.body?.input !== undefined) {
-    const p = prepareEdit(req.params.id, req.body.input);
-    if (p.risk && req.body?.confirm !== true) return { confirm: p.risk, changes: p.note };
-    decide(req.params.id, d, false, note, req.body.input);
-    return { changes: p.note };
-  }
-  decide(req.params.id, d, !!req.body?.always, note);
-}));
+app.post(
+  '/api/approvals/:id',
+  wrap((req) => {
+    const d = req.body?.decision;
+    if (d !== 'approve' && d !== 'deny') throw new Error('decision must be approve or deny');
+    const note = String(req.body?.note ?? '').slice(0, 300);
+    // Approving with changes: an edit that makes the step riskier needs a second, confirmed click.
+    if (d === 'approve' && req.body?.input !== undefined) {
+      const p = prepareEdit(req.params.id, req.body.input);
+      if (p.risk && req.body?.confirm !== true) return { confirm: p.risk, changes: p.note };
+      decide(req.params.id, d, false, note, req.body.input);
+      return { changes: p.note };
+    }
+    decide(req.params.id, d, !!req.body?.always, note);
+  }),
+);
 
-app.post('/api/devices/:id', wrap((req) => {
-  const id = req.params.id;
-  const s = state.settings;
-  const action = req.body?.action;
-  if (action === 'allow') {
-    const r = state.deviceRequests.find((d) => d.id === id);
-    if (!r) throw new Error('No such device request');
-    if (!s.trustedDevices.some((d) => d.id === id)) s.trustedDevices.push({ id, name: r.name, os: r.os, at: Date.now() });
-    state.deviceRequests = state.deviceRequests.filter((d) => d.id !== id);
-  } else if (action === 'remove') {
-    s.trustedDevices = s.trustedDevices.filter((d) => d.id !== id);
-  } else if (action === 'dismiss') {
-    state.deviceRequests = state.deviceRequests.filter((d) => d.id !== id);
-  } else throw new Error('action must be allow, remove or dismiss');
-  changed();
-}));
+app.post(
+  '/api/devices/:id',
+  wrap((req) => {
+    const id = req.params.id;
+    const s = state.settings;
+    const action = req.body?.action;
+    if (action === 'allow') {
+      const r = state.deviceRequests.find((d) => d.id === id);
+      if (!r) throw new Error('No such device request');
+      if (!s.trustedDevices.some((d) => d.id === id)) s.trustedDevices.push({ id, name: r.name, os: r.os, at: Date.now() });
+      state.deviceRequests = state.deviceRequests.filter((d) => d.id !== id);
+    } else if (action === 'remove') {
+      s.trustedDevices = s.trustedDevices.filter((d) => d.id !== id);
+    } else if (action === 'dismiss') {
+      state.deviceRequests = state.deviceRequests.filter((d) => d.id !== id);
+    } else throw new Error('action must be allow, remove or dismiss');
+    changed();
+  }),
+);
 
-app.post('/api/remote/refresh', wrap(async () => {
-  await refreshRemote();
-}));
+app.post(
+  '/api/remote/refresh',
+  wrap(async () => {
+    await refreshRemote();
+  }),
+);
 
 // The nightly memory review: run it now, and keep or skip what it proposed.
-app.post('/api/memory/review', wrap((req) => runMemoryReview(Date.now(), Math.max(0, Math.min(30, Number(req.body?.days) || 0)))));
-app.post('/api/memory/proposals/:id', wrap((req) => decideProposal(req.params.id, req.body?.keep === true)));
-app.post('/api/memory', wrap((req) => {
-  if (!Array.isArray(req.body?.memory)) throw new Error('memory must be a list');
-  state.memory = req.body.memory.map(String).filter((m: string) => m.trim());
-  changed();
-}));
+app.post(
+  '/api/memory/review',
+  wrap((req) => runMemoryReview(Date.now(), Math.max(0, Math.min(30, Number(req.body?.days) || 0)))),
+);
+app.post(
+  '/api/memory/proposals/:id',
+  wrap((req) => decideProposal(req.params.id, req.body?.keep === true)),
+);
+app.post(
+  '/api/memory',
+  wrap((req) => {
+    if (!Array.isArray(req.body?.memory)) throw new Error('memory must be a list');
+    state.memory = req.body.memory.map(String).filter((m: string) => m.trim());
+    changed();
+  }),
+);
 
 app.post('/api/health', async (_req, res) => {
   await Promise.all([refreshHealth(true), refreshConnectors()]);
   res.json(state.health);
 });
 // Settings › Models › web search for local agents: the Brave key (kept in ~/.chief/search.json).
-app.post('/api/search/key', wrap((req) => {
-  saveBraveKey(req.body?.off ? '' : String(req.body?.key ?? ''));
-  changed();
-  return state.search;
-}));
+app.post(
+  '/api/search/key',
+  wrap((req) => {
+    saveBraveKey(req.body?.off ? '' : String(req.body?.key ?? ''));
+    changed();
+    return state.search;
+  }),
+);
 // One search with the saved choice, to check it works.
-app.post('/api/search/test', wrap(async (req) => {
-  const q = String(req.body?.query ?? '').trim() || 'Sphere Las Vegas address';
-  const results = await searchWeb(q, 3);
-  return { query: q, results };
-}));
+app.post(
+  '/api/search/test',
+  wrap(async (req) => {
+    const q = String(req.body?.query ?? '').trim() || 'Sphere Las Vegas address';
+    const results = await searchWeb(q, 3);
+    return { query: q, results };
+  }),
+);
 // What Chief reads at the start of each turn, by part (Settings › Memory shows it).
-app.get('/api/context', wrap(() => contextSize()));
+app.get(
+  '/api/context',
+  wrap(() => contextSize()),
+);
 // Settings › Models: load the Codex and LM Studio model lists again.
-app.post('/api/models/refresh', wrap(async () => {
-  await refreshHealth(true);
-  return { codex: state.health.codex.models?.length ?? 0, local: state.health.local.models?.length ?? 0 };
-}));
+app.post(
+  '/api/models/refresh',
+  wrap(async () => {
+    await refreshHealth(true);
+    return { codex: state.health.codex.models?.length ?? 0, local: state.health.local.models?.length ?? 0 };
+  }),
+);
 // One tiny request with a model, to check its id works.
-app.post('/api/models/test', wrap(async (req) => {
-  const p = req.body?.provider;
-  const id = String(req.body?.id ?? '').trim();
-  if (p !== 'claude' && p !== 'codex') throw new Error('Only Claude and Codex models can be tested here.');
-  if (!validModelId(id)) throw new Error('That doesn’t look like a model id.');
-  if (state.mock) throw new Error('Demo mode has no real models.');
-  return testModel(p, id);
-}));
+app.post(
+  '/api/models/test',
+  wrap(async (req) => {
+    const p = req.body?.provider;
+    const id = String(req.body?.id ?? '').trim();
+    if (p !== 'claude' && p !== 'codex') throw new Error('Only Claude and Codex models can be tested here.');
+    if (!validModelId(id)) throw new Error('That doesn’t look like a model id.');
+    if (state.mock) throw new Error('Demo mode has no real models.');
+    return testModel(p, id);
+  }),
+);
 
 if (prod) {
   app.use(express.static(path.join(root, 'dist')));
@@ -705,4 +883,3 @@ function shutdown() {
 }
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
-

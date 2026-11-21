@@ -48,7 +48,9 @@ export function review(now = Date.now()): { section: string; items: string[] }[]
   );
   add(
     'Waiting for the user’s OK',
-    state.approvals.filter((a) => a.status === 'pending').map((a) => `${a.summary} (agent ${a.agentId}, asked ${new Date(a.createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })})`),
+    state.approvals
+      .filter((a) => a.status === 'pending')
+      .map((a) => `${a.summary} (agent ${a.agentId}, asked ${new Date(a.createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })})`),
   );
   // A failed or interrupted agent nobody has picked up again since.
   const failed = workers.filter((a) => {
@@ -70,7 +72,9 @@ export function review(now = Date.now()): { section: string; items: string[] }[]
       .map((t) => `task ${t.id} "${t.title}" (${projectName(t.projectId)}), last change ${ago(t.updatedAt, now)}`),
   );
   // Blockers recorded as flags in project notebooks: the user's first, then the oldest.
-  const flags = allOpenFlags().sort((a, b) => Number(b.flag.waitingOn === 'user' || !b.flag.waitingOn) - Number(a.flag.waitingOn === 'user' || !a.flag.waitingOn) || a.flag.date.localeCompare(b.flag.date));
+  const flags = allOpenFlags().sort(
+    (a, b) => Number(b.flag.waitingOn === 'user' || !b.flag.waitingOn) - Number(a.flag.waitingOn === 'user' || !a.flag.waitingOn) || a.flag.date.localeCompare(b.flag.date),
+  );
   add(
     'Open flags (blockers)',
     flags.map(({ project, flag }) => {
@@ -81,7 +85,9 @@ export function review(now = Date.now()): { section: string; items: string[] }[]
   const flagged = new Set(flags.flatMap((f) => (f.flag.task ? [f.flag.task] : [])));
   add(
     'Blocked tasks',
-    open.filter((t) => t.status === 'blocked' && !flagged.has(t.id)).map((t) => `task ${t.id} "${t.title}" (${projectName(t.projectId)})${t.notes ? `: ${t.notes.replace(/\s+/g, ' ').slice(0, 160)}` : ''}`),
+    open
+      .filter((t) => t.status === 'blocked' && !flagged.has(t.id))
+      .map((t) => `task ${t.id} "${t.title}" (${projectName(t.projectId)})${t.notes ? `: ${t.notes.replace(/\s+/g, ' ').slice(0, 160)}` : ''}`),
   );
   add(
     'Bot requests that failed',
@@ -117,7 +123,9 @@ export function review(now = Date.now()): { section: string; items: string[] }[]
   // The nightly memory review's suggestions: a quiet note, not a reason to wake Chief.
   add(
     'Memory suggestions waiting',
-    state.memoryProposals.length ? [`${state.memoryProposals.length} suggested memory change${state.memoryProposals.length > 1 ? 's' : ''} from the nightly review, waiting for Keep or Skip in Settings › Memory`] : [],
+    state.memoryProposals.length
+      ? [`${state.memoryProposals.length} suggested memory change${state.memoryProposals.length > 1 ? 's' : ''} from the nightly review, waiting for Keep or Skip in Settings › Memory`]
+      : [],
   );
   return out;
 }
@@ -144,15 +152,17 @@ export function runCheckin(why: 'scheduled' | 'now', slot?: string): CheckinRun 
     const coming = found.filter((g) => g.section.startsWith('Coming up')).reduce((n, g) => n + g.items.length, 0);
     const idle = found.filter((g) => g.section === 'Playbooks not used in a while').reduce((n, g) => n + g.items.length, 0);
     const mem = state.memoryProposals.length;
-    run.summary =
-      [coming ? `Nothing needs you. ${coming} thing${coming > 1 ? 's' : ''} coming up today.` : 'All clear: nothing needs you.', idle ? `${idle} playbook${idle > 1 ? 's haven’t' : ' hasn’t'} been used in a while; delete ${idle > 1 ? 'them' : 'it'} in Playbooks if no longer needed.` : '', mem ? `${mem} memory suggestion${mem > 1 ? 's' : ''} waiting in Settings › Memory.` : '']
-        .filter(Boolean)
-        .join(' ');
+    run.summary = [
+      coming ? `Nothing needs you. ${coming} thing${coming > 1 ? 's' : ''} coming up today.` : 'All clear: nothing needs you.',
+      idle ? `${idle} playbook${idle > 1 ? 's haven’t' : ' hasn’t'} been used in a while; delete ${idle > 1 ? 'them' : 'it'} in Playbooks if no longer needed.` : '',
+      mem ? `${mem} memory suggestion${mem > 1 ? 's' : ''} waiting in Settings › Memory.` : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
     record(run);
     sendEvent();
     // Quiet by default: an all-clear only goes out if asked for (or when you pressed "Check in now").
-    if (why === 'now' || state.settings.checkins.allClear)
-      notify({ title: 'Chief check-in', body: [run.summary, ...found.flatMap((g) => g.items)].join(' '), reason: 'scheduled' });
+    if (why === 'now' || state.settings.checkins.allClear) notify({ title: 'Chief check-in', body: [run.summary, ...found.flatMap((g) => g.items)].join(' '), reason: 'scheduled' });
     return run;
   }
   run.woke = true;

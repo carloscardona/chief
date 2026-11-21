@@ -14,7 +14,8 @@ export interface EditField {
 }
 
 /** Steps whose input only says which thing to act on: editing would point it at something else. */
-const TARGET_ONLY = /^(mcp__claude_ai_Google_Calendar__(delete_event|respond_to_event)|mcp__claude_ai_Airtable__delete_records_for_table|connector:[a-z0-9_]+:(delete|remove|archive|trash|destroy)_\w*|n8n-build:(publish_workflow|unpublish_workflow|archive_workflow|restore_workflow_version))$/;
+const TARGET_ONLY =
+  /^(mcp__claude_ai_Google_Calendar__(delete_event|respond_to_event)|mcp__claude_ai_Airtable__delete_records_for_table|connector:[a-z0-9_]+:(delete|remove|archive|trash|destroy)_\w*|n8n-build:(publish_workflow|unpublish_workflow|archive_workflow|restore_workflow_version))$/;
 
 /** How this step can be edited, or null if it can't. */
 export function editKind(tool: string, input: unknown): EditKind | null {
@@ -51,7 +52,11 @@ export function editFields(kind: EditKind, tool: string, input: Record<string, u
     case 'n8n':
       return (['chat_input', 'body', 'query', 'form_data'] as const)
         .filter((k) => k === 'body' || input[k] !== undefined)
-        .map((k) => (k === 'chat_input' ? { key: k, label: 'Chat message', multiline: true } : { key: k, label: k === 'form_data' ? 'Form data (JSON)' : `${k[0].toUpperCase()}${k.slice(1)} (JSON)`, multiline: true, json: true }));
+        .map((k) =>
+          k === 'chat_input'
+            ? { key: k, label: 'Chat message', multiline: true }
+            : { key: k, label: k === 'form_data' ? 'Form data (JSON)' : `${k[0].toUpperCase()}${k.slice(1)} (JSON)`, multiline: true, json: true },
+        );
     case 'json':
       return [];
   }

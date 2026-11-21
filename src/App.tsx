@@ -167,14 +167,21 @@ function Sidebar({
                 <i className={`dot dot-${live ? 'running' : p.status}`} />
                 <span className="grow name">{p.name}</span>
                 {unread && <i className="unread" title="New in this project’s conversation" />}
-                {live > 0 ? <span className="live-count">{live}</span> : tasks.length > 0 && <span className="count">{done}/{tasks.length}</span>}
+                {live > 0 ? (
+                  <span className="live-count">{live}</span>
+                ) : (
+                  tasks.length > 0 && (
+                    <span className="count">
+                      {done}/{tasks.length}
+                    </span>
+                  )
+                )}
               </button>
               <button
                 className="icon-btn ghost project-del"
                 title="Remove project from Chief (files on disk are kept)"
                 onClick={() => {
-                  if (confirm(`Remove “${p.name}” from Chief? Its agents and tasks are removed; the workspace folder stays on disk.`))
-                    api('DELETE', `/projects/${p.id}`);
+                  if (confirm(`Remove “${p.name}” from Chief? Its agents and tasks are removed; the workspace folder stays on disk.`)) api('DELETE', `/projects/${p.id}`);
                 }}
               >
                 <Trash2 size={13} />
@@ -196,7 +203,23 @@ function Sidebar({
               <i className={`dot ${paused ? 'dot-off' : limited ? 'dot-warn' : ok ? 'dot-ok' : 'dot-off'}`} />
               <span className="grow">{k === 'local' ? 'Local models' : providerName[k]}</span>
               <span className={limited && !paused ? 'limit-tag' : 'muted'}>
-                {paused ? 'Paused' : limited ? 'Limit reached' : ok ? 'Ready' : h.outdated ? 'Update' : h.detail === 'checking…' ? '…' : k === 'local' ? (h.installed ? 'No models' : 'Off') : h.installed ? 'Sign in' : 'Not installed'}
+                {paused
+                  ? 'Paused'
+                  : limited
+                    ? 'Limit reached'
+                    : ok
+                      ? 'Ready'
+                      : h.outdated
+                        ? 'Update'
+                        : h.detail === 'checking…'
+                          ? '…'
+                          : k === 'local'
+                            ? h.installed
+                              ? 'No models'
+                              : 'Off'
+                            : h.installed
+                              ? 'Sign in'
+                              : 'Not installed'}
               </span>
             </button>
           );

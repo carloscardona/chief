@@ -29,7 +29,10 @@ export function parseReset(text: string, now = Date.now()): number | undefined {
     }
     if (ms > 0) return now + ms;
   }
-  const at = /\b(?:resets?|try again at|available again at)\s+(?:on\s+)?(?:at\s+)?(?:([A-Z][a-z]{2,8})\s+(\d{1,2})(?:st|nd|rd|th)?,?\s*(?:\d{4},?\s*)?(?:at\s+)?)?(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\.?/i.exec(text);
+  const at =
+    /\b(?:resets?|try again at|available again at)\s+(?:on\s+)?(?:at\s+)?(?:([A-Z][a-z]{2,8})\s+(\d{1,2})(?:st|nd|rd|th)?,?\s*(?:\d{4},?\s*)?(?:at\s+)?)?(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\.?/i.exec(
+      text,
+    );
   if (!at) return undefined;
   const [, mon, day, h, m, ap] = at;
   let hour = Number(h) % 12;
@@ -66,9 +69,15 @@ export const resumesWhen = (p: Provider) => (isPaused(p) ? 'when you unpause it'
 export function markLimited(p: Provider, info: { resetsAt?: number; kind?: string; text: string }) {
   if (!real(p)) return;
   const now = Date.now();
-  const until = info.resetsAt && info.resetsAt > now ? info.resetsAt : parseReset(info.text, now) ?? now + UNKNOWN_RESET_MS;
+  const until = info.resetsAt && info.resetsAt > now ? info.resetsAt : (parseReset(info.text, now) ?? now + UNKNOWN_RESET_MS);
   const message = info.text.replace(/\s+/g, ' ').trim().slice(0, 240);
-  state.limits[p] = { until, since: state.limits[p]?.until && state.limits[p]!.until > now ? state.limits[p]!.since : now, message, kind: info.kind, known: !!(info.resetsAt || parseReset(info.text, now)) };
+  state.limits[p] = {
+    until,
+    since: state.limits[p]?.until && state.limits[p]!.until > now ? state.limits[p]!.since : now,
+    message,
+    kind: info.kind,
+    known: !!(info.resetsAt || parseReset(info.text, now)),
+  };
   changed();
   arm();
 }

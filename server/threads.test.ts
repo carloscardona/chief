@@ -16,7 +16,7 @@ const t = (label: string, good: boolean, got?: unknown) => {
 };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const until = async (f: () => boolean, ms = 30_000) => {
-  for (const end = Date.now() + ms; Date.now() < end; ) {
+  for (const end = Date.now() + ms; Date.now() < end;) {
     if (f()) return true;
     await sleep(50);
   }
@@ -36,20 +36,43 @@ const idle = () => pm.status !== 'running' && !state.pmInbox.length;
 
 // ---- creating a project in the main chat copies the talk into its conversation
 agents.userMessage('Plan a weekend trip to Denver for two in May.');
-t('the message is in the main chat', readEvents('pm').some((e) => e.kind === 'user' && /Denver/.test(e.text ?? '')));
+t(
+  'the message is in the main chat',
+  readEvents('pm').some((e) => e.kind === 'user' && /Denver/.test(e.text ?? '')),
+);
 await until(() => state.projects.length === 1 && idle());
 const denver = state.projects[0];
 const dv = readEvents(chatId(denver.id));
-t('the project has its own conversation with the message that led to it', dv.some((e) => e.kind === 'user' && e.imported && /Denver/.test(e.text ?? '')), dv.map((e) => e.kind));
-t('… and Chief’s reply from that turn', dv.some((e) => e.kind === 'text' && e.imported));
-t('the main chat points to it', readEvents('pm').some((e) => e.kind === 'notice' && e.thread === denver.id && /own conversation/.test(e.text ?? '')));
+t(
+  'the project has its own conversation with the message that led to it',
+  dv.some((e) => e.kind === 'user' && e.imported && /Denver/.test(e.text ?? '')),
+  dv.map((e) => e.kind),
+);
+t(
+  '… and Chief’s reply from that turn',
+  dv.some((e) => e.kind === 'text' && e.imported),
+);
+t(
+  'the main chat points to it',
+  readEvents('pm').some((e) => e.kind === 'notice' && e.thread === denver.id && /own conversation/.test(e.text ?? '')),
+);
 
 // ---- worker reports go to their project's conversation
 await until(() => state.agents.filter((a) => a.role === 'worker' && a.projectId === denver.id).every((a) => a.status !== 'running' && a.status !== 'queued') && idle(), 60_000);
 const reports = readEvents(chatId(denver.id)).filter((e) => e.kind === 'notice' && /finished|failed/.test(e.text ?? ''));
-t('agent reports land in the project’s conversation', reports.length >= 1, reports.map((e) => e.text));
-t('the main chat gets a one-line notice that opens it', readEvents('pm').some((e) => e.kind === 'notice' && e.thread === denver.id && e.text?.startsWith(denver.name)));
-t('Chief answered the reports in the project’s conversation', readEvents(chatId(denver.id)).some((e) => e.kind === 'text' && !e.imported));
+t(
+  'agent reports land in the project’s conversation',
+  reports.length >= 1,
+  reports.map((e) => e.text),
+);
+t(
+  'the main chat gets a one-line notice that opens it',
+  readEvents('pm').some((e) => e.kind === 'notice' && e.thread === denver.id && e.text?.startsWith(denver.name)),
+);
+t(
+  'Chief answered the reports in the project’s conversation',
+  readEvents(chatId(denver.id)).some((e) => e.kind === 'text' && !e.imported),
+);
 
 // ---- each conversation keeps its own session
 await until(idle);
@@ -61,11 +84,17 @@ agents.userMessage('What is the latest on Denver?', undefined, denver.id);
 await until(() => state.pmActiveThread === denver.id);
 t('a message in the project’s conversation runs on its session', pm.sessionId === 'denver-session', pm.sessionId);
 t('the main chat’s session is kept aside', state.pmThreads.main?.sessionId === 'main-session', state.pmThreads.main);
-t('the message shows only in the project’s conversation', readEvents(chatId(denver.id)).some((e) => e.kind === 'user' && /latest on Denver/.test(e.text ?? '')) && !readEvents('pm').some((e) => /latest on Denver/.test(e.text ?? '')));
+t(
+  'the message shows only in the project’s conversation',
+  readEvents(chatId(denver.id)).some((e) => e.kind === 'user' && /latest on Denver/.test(e.text ?? '')) && !readEvents('pm').some((e) => /latest on Denver/.test(e.text ?? '')),
+);
 await until(idle);
 agents.userMessage('Anything else today?');
 await until(() => state.pmActiveThread === 'main');
-t('back in the main chat, its own session returns', pm.sessionId === 'main-session' && state.pmThreads[denver.id]?.sessionId === 'denver-session', [pm.sessionId, state.pmThreads[denver.id]?.sessionId]);
+t('back in the main chat, its own session returns', pm.sessionId === 'main-session' && state.pmThreads[denver.id]?.sessionId === 'denver-session', [
+  pm.sessionId,
+  state.pmThreads[denver.id]?.sessionId,
+]);
 await until(idle);
 
 // ---- the turn is told which project it's about
@@ -94,9 +123,16 @@ agents.userMessage('First, in main.');
 agents.userMessage('Second, about Denver.', undefined, denver.id);
 agents.userMessage('Third, in main again.');
 await until(idle, 60_000);
-const mainUsers = readEvents('pm').filter((e) => e.kind === 'user').map((e) => e.text);
-const dvUsers = readEvents(chatId(denver.id)).filter((e) => e.kind === 'user' && !e.imported).map((e) => e.text);
-t('messages stay in the conversation they were typed in', mainUsers.includes('First, in main.') && mainUsers.includes('Third, in main again.') && dvUsers.includes('Second, about Denver.') && !mainUsers.includes('Second, about Denver.'));
+const mainUsers = readEvents('pm')
+  .filter((e) => e.kind === 'user')
+  .map((e) => e.text);
+const dvUsers = readEvents(chatId(denver.id))
+  .filter((e) => e.kind === 'user' && !e.imported)
+  .map((e) => e.text);
+t(
+  'messages stay in the conversation they were typed in',
+  mainUsers.includes('First, in main.') && mainUsers.includes('Third, in main again.') && dvUsers.includes('Second, about Denver.') && !mainUsers.includes('Second, about Denver.'),
+);
 
 // ---- starting one conversation over leaves the others alone
 const dvBefore = readEvents(chatId(denver.id)).length;
@@ -122,7 +158,11 @@ t('… and keeps the other provider’s session for later', pm.savedSessions?.co
 await until(idle);
 agents.userMessage('Back to main.');
 await until(() => state.pmActiveThread === 'main' && idle());
-t('leaving it saves both sessions with the conversation', state.pmThreads[denver.id]?.sessionId === 'dv-mock-earlier' && state.pmThreads[denver.id]?.savedSessions?.codex?.id === 'dv-codex', state.pmThreads[denver.id]);
+t(
+  'leaving it saves both sessions with the conversation',
+  state.pmThreads[denver.id]?.sessionId === 'dv-mock-earlier' && state.pmThreads[denver.id]?.savedSessions?.codex?.id === 'dv-codex',
+  state.pmThreads[denver.id],
+);
 t('… and the main chat gets its own session back', pm.sessionId === 'main-mock', pm.sessionId);
 // A session on the other provider that's too old to pick up: a fresh one, told the recent chat.
 state.pmThreads[denver.id] = { sessionId: 'dv-codex', sessionLive: true, provider: 'codex', savedSessions: { mock: { id: 'dv-mock-stale', live: true, at: Date.now() - 2 * 86_400_000 } } };
@@ -131,16 +171,45 @@ await until(() => state.pmActiveThread === denver.id);
 t('a session over a day old isn’t picked up', pm.sessionId !== 'dv-mock-stale' && !pm.sessionLive, [pm.sessionId, pm.sessionLive]);
 const handed = readEvents(chatId(denver.id)).some((e) => e.kind === 'notice' && /back on|continues on/i.test(e.text ?? ''));
 await until(idle);
-t('… and the turn went ahead in the project’s conversation', readEvents(chatId(denver.id)).some((e) => e.kind === 'user' && e.text === 'And now?'), handed);
+t(
+  '… and the turn went ahead in the project’s conversation',
+  readEvents(chatId(denver.id)).some((e) => e.kind === 'user' && e.text === 'And now?'),
+  handed,
+);
 
 // ---- reminders for a project show in its conversation and in the main chat
 const { fire } = await import('./schedules.ts');
 const now0 = Date.now();
-fire({ id: 'sc_t', projectId: denver.id, title: 'Book the rental car', kind: 'reminder', text: 'Book the rental car', startAt: now0, nextRun: now0, status: 'active', runs: 0, origin: 'user', createdAt: now0, updatedAt: now0 }, now0);
-t('a project reminder shows in the project’s conversation', readEvents(chatId(denver.id)).some((e) => e.kind === 'reminder' && /rental car/.test(e.text ?? '')));
-t('… and in the main chat, marked with the project', readEvents('pm').some((e) => e.kind === 'reminder' && e.thread === denver.id && /rental car/.test(e.text ?? '')));
+fire(
+  {
+    id: 'sc_t',
+    projectId: denver.id,
+    title: 'Book the rental car',
+    kind: 'reminder',
+    text: 'Book the rental car',
+    startAt: now0,
+    nextRun: now0,
+    status: 'active',
+    runs: 0,
+    origin: 'user',
+    createdAt: now0,
+    updatedAt: now0,
+  },
+  now0,
+);
+t(
+  'a project reminder shows in the project’s conversation',
+  readEvents(chatId(denver.id)).some((e) => e.kind === 'reminder' && /rental car/.test(e.text ?? '')),
+);
+t(
+  '… and in the main chat, marked with the project',
+  readEvents('pm').some((e) => e.kind === 'reminder' && e.thread === denver.id && /rental car/.test(e.text ?? '')),
+);
 fire({ id: 'sc_u', title: 'Call the bank', kind: 'reminder', text: 'Call the bank', startAt: now0, nextRun: now0, status: 'active', runs: 0, origin: 'user', createdAt: now0, updatedAt: now0 }, now0);
-t('a reminder without a project shows only in the main chat', readEvents('pm').some((e) => e.kind === 'reminder' && !e.thread && /bank/.test(e.text ?? '')) && !readEvents(chatId(denver.id)).some((e) => /bank/.test(e.text ?? '')));
+t(
+  'a reminder without a project shows only in the main chat',
+  readEvents('pm').some((e) => e.kind === 'reminder' && !e.thread && /bank/.test(e.text ?? '')) && !readEvents(chatId(denver.id)).some((e) => /bank/.test(e.text ?? '')),
+);
 
 // ---- removing a project removes its conversation
 await until(idle);
@@ -149,7 +218,10 @@ state.pmInbox.push({ kind: 'update', text: 'late report', thread: denver.id });
 agents.forgetThread(denver.id);
 await sleep(200);
 t('its history, session and waiting messages are gone', readEvents(chatId(denver.id)).length === 0 && !state.pmThreads[denver.id] && !state.pmInbox.some((i) => i.thread === denver.id));
-t('… the main chat is untouched', readEvents('pm').some((e) => /bank/.test(e.text ?? '')));
+t(
+  '… the main chat is untouched',
+  readEvents('pm').some((e) => /bank/.test(e.text ?? '')),
+);
 state.pmActiveThread = denver.id;
 agents.forgetThread(denver.id);
 t('… and if Chief was in it, it’s back in the main chat', state.pmActiveThread === 'main');
@@ -184,7 +256,11 @@ await sleep(300); // event lines are appended asynchronously
 archiveEvents('pm');
 const n = backfillThreads();
 const vg = readEvents(chatId(pid));
-t('backfill copies the turns that touched the project, from the archive', vg.some((e) => /Vegas concert/.test(e.text ?? '')) && vg.some((e) => /Delta nonstop/.test(e.text ?? '')), vg.map((e) => e.text));
+t(
+  'backfill copies the turns that touched the project, from the archive',
+  vg.some((e) => /Vegas concert/.test(e.text ?? '')) && vg.some((e) => /Delta nonstop/.test(e.text ?? '')),
+  vg.map((e) => e.text),
+);
 t('… but not unrelated turns', !vg.some((e) => /call mom|Reminder set/.test(e.text ?? '')));
 t('… marked as imported, in their original order and times', vg.every((e) => e.imported) && vg[0].ts === base);
 t('… and running it again adds nothing', backfillThreads() === 0 && readEvents(chatId(pid)).length === vg.length, n);

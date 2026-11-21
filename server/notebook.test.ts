@@ -44,13 +44,21 @@ const f1 = nbk.addNote('pr_v', 'fact', 'John Mayer at Sphere, Sat Apr 10, 8:00 P
 nbk.addNote('pr_v', 'shipped', 'trip-plan.md — day-by-day plan', undefined, 'chief');
 t('ids per kind', d1 === 'd1' && f1 === 'f1', [d1, f1]);
 const raw = fs.readFileSync(file, 'utf8');
-t('the file has the sections and readable lines', /## Decisions\n- \[d1\] \d{4}-\d{2}-\d{2} · Stay at Tuscany Suites · why: cheapest near Sphere · user/.test(raw) && /## Facts\n- \[f1\]/.test(raw), raw);
+t(
+  'the file has the sections and readable lines',
+  /## Decisions\n- \[d1\] \d{4}-\d{2}-\d{2} · Stay at Tuscany Suites · why: cheapest near Sphere · user/.test(raw) && /## Facts\n- \[f1\]/.test(raw),
+  raw,
+);
 t('it reads back the same', nb().entries.length === 3 && nb().entries.find((e) => e.id === 'f1')?.source === 'agent ag_1');
 
 // ---- superseding a decision
 const d2 = nbk.reviseNote('pr_v', 'd1', { text: 'Stay at the Venetian', why: 'walk to Sphere' }, 'user');
 const old = nb().entries.find((e) => e.id === 'd1');
-t('changing a decision adds a new one and keeps the old, superseded', d2 === 'd2' && old?.superseded === 'd2' && nb().entries.find((e) => e.id === 'd2')?.text === 'Stay at the Venetian', nb().entries);
+t(
+  'changing a decision adds a new one and keeps the old, superseded',
+  d2 === 'd2' && old?.superseded === 'd2' && nb().entries.find((e) => e.id === 'd2')?.text === 'Stay at the Venetian',
+  nb().entries,
+);
 t('superseded decisions are crossed out in the file', /~~Stay at Tuscany Suites~~ · why: cheapest near Sphere · superseded by d2/.test(fs.readFileSync(file, 'utf8')));
 nbk.reviseNote('pr_v', 'd2', { remove: true }, 'user');
 t('removing a decision withdraws it', nb().entries.find((e) => e.id === 'd2')?.superseded === 'withdrawn');
@@ -59,7 +67,10 @@ t('removing a decision withdraws it', nb().entries.find((e) => e.id === 'd2')?.s
 const handEdited = fs.readFileSync(file, 'utf8').replace('## Facts\n', '## Facts\n- [f7] 2026-11-01 · Resort fee is $45/night · user\nRemember to ask about early check-in\n');
 await new Promise((r) => setTimeout(r, 15));
 fs.writeFileSync(file, handEdited);
-t('a hand edit is picked up', nb().entries.some((e) => e.id === 'f7' && e.text === 'Resort fee is $45/night'));
+t(
+  'a hand edit is picked up',
+  nb().entries.some((e) => e.id === 'f7' && e.text === 'Resort fee is $45/night'),
+);
 const f8 = nbk.addNote('pr_v', 'fact', 'Sphere doors open at 7 PM', undefined, 'chief');
 t('new ids continue after hand-written ones', f8 === 'f8', f8);
 t('lines Chief can’t parse survive a rewrite', fs.readFileSync(file, 'utf8').includes('Remember to ask about early check-in'));
@@ -103,7 +114,10 @@ const filed = nbk.fileReport(agent, report);
 t('report lines are filed and Chief is told', /2 facts/.test(filed) && /1 shipped/.test(filed) && /1 flag/.test(filed), filed);
 t('a fact already in the notebook isn’t added twice', nb().entries.filter((e) => e.text === 'Sphere doors open at 7 PM').length === 1);
 t('SHIPPED outside the folder or missing is refused', /Not filed/.test(filed) && !nb().entries.some((e) => /passwd|missing/.test(e.text)), filed);
-t('shipped entries name the file', nb().entries.some((e) => e.kind === 'shipped' && e.text === 'hotels.md — six hotels compared' && e.source === 'agent ag_w'));
+t(
+  'shipped entries name the file',
+  nb().entries.some((e) => e.kind === 'shipped' && e.text === 'hotels.md — six hotels compared' && e.source === 'agent ag_w'),
+);
 t('a FLAG line blocks the agent’s task', task().status === 'blocked' && nb().entries.some((e) => e.kind === 'flag' && e.status === 'open' && e.task === 'tk_h'));
 const many = Array.from({ length: 9 }, (_, i) => `FACT: Unique fact number ${i}`).join('\n');
 const capped = nbk.fileReport(agent, many);
@@ -118,8 +132,14 @@ const realFiled = nbk.fileReport({ ...agent, id: 'ag_real', taskId: undefined },
 t('a real Markdown report files both facts and the linked file', /2 facts/.test(realFiled) && /1 shipped/.test(realFiled) && !/Not filed/.test(realFiled), realFiled);
 const doors = nb().entries.find((e) => e.kind === 'fact' && /6:30 p\.m\. PDT doors/.test(e.text));
 t('… as plain text: no bold, links as label (site)', !!doors && !/\*\*|\]\(/.test(doors.text) && /Sphere FAQ \(thesphere\.com\)/.test(doors.text), doors?.text);
-t('… a long fact is shortened, not refused', nb().entries.some((e) => e.kind === 'fact' && /Manhattan St/.test(e.text) && e.text.length <= 480));
-t('… the linked file is shipped by its name', nb().entries.some((e) => e.kind === 'shipped' && e.text.startsWith('sphere-logistics.md — One-page guide')));
+t(
+  '… a long fact is shortened, not refused',
+  nb().entries.some((e) => e.kind === 'fact' && /Manhattan St/.test(e.text) && e.text.length <= 480),
+);
+t(
+  '… the linked file is shipped by its name',
+  nb().entries.some((e) => e.kind === 'shipped' && e.text.startsWith('sphere-logistics.md — One-page guide')),
+);
 t('a URL with a key-like path isn’t a secret', nbk.looksSecret('see https://www.ticketmaster.com/x/event/1700653837DAD4F6AbCdEfGhIjKlMnOpQr') === null);
 t('a real key outside a URL still is', nbk.looksSecret('token Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4zAb7c') !== null);
 
@@ -131,7 +151,11 @@ for (let i = 0; i < 60; i++) nbk.addNote('pr_v', 'fact', `Filler fact ${i} with 
 const big = nbk.briefDigest(p());
 t('the brief is capped at about 3,000 characters', big.length <= nbk.BRIEF_CAP && big.length > 2000, big.length);
 const snap = nbk.snapshotLines(p());
-t('the snapshot counts entries and lists open flags', /notebook: 0 decisions, \d+ facts, \d+ shipped, 1 open flag/.test(snap[0]) && snap.some((l) => /^ {2}flag !3 open since/.test(l)), snap.slice(0, 2));
+t(
+  'the snapshot counts entries and lists open flags',
+  /notebook: 0 decisions, \d+ facts, \d+ shipped, 1 open flag/.test(snap[0]) && snap.some((l) => /^ {2}flag !3 open since/.test(l)),
+  snap.slice(0, 2),
+);
 
 // ---- check-ins
 const { review } = await import('./checkins.ts');

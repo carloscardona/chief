@@ -77,9 +77,7 @@ const projectView = (id: string) => {
     notes: p.notes,
     path: p.path,
     tasks: state.tasks.filter((t) => t.projectId === id).map((t) => ({ id: t.id, title: t.title, status: t.status, description: t.description, notes: t.notes })),
-    agents: state.agents
-      .filter((a) => a.projectId === id)
-      .map((a) => ({ id: a.id, name: a.name, provider: a.provider, status: a.status, task_id: a.taskId, doing_now: a.activity || undefined })),
+    agents: state.agents.filter((a) => a.projectId === id).map((a) => ({ id: a.id, name: a.name, provider: a.provider, status: a.status, task_id: a.taskId, doing_now: a.activity || undefined })),
   };
 };
 
@@ -214,7 +212,9 @@ export const tools: Record<string, Tool> = {
         description: 'What runs it: the Claude or OpenAI subscription, or a local model on this computer. Omit for the default.',
       },
       model: str('Optional model for this agent. Only the models listed under "models on" in your snapshot for that provider; omit for the provider’s default.'),
-      why_model: str('Why this provider and model suit the task, in a few words the user will read on the agent’s card, e.g. "Everyday research; Codex to spread usage" or "Hard trade-offs, so the strongest model".'),
+      why_model: str(
+        'Why this provider and model suit the task, in a few words the user will read on the agent’s card, e.g. "Everyday research; Codex to spread usage" or "Hard trade-offs, so the strongest model".',
+      ),
       access: {
         type: 'array',
         items: { type: 'string' },
@@ -236,7 +236,9 @@ export const tools: Record<string, Tool> = {
       // The task decides the project: an agent must work in its task's folder.
       if (task && project_id && task.projectId !== project_id) {
         const right = state.projects.find((p) => p.id === task.projectId);
-        throw new Error(`Task ${task_id} "${task.title}" belongs to project ${task.projectId}${right ? ` "${right.name}"` : ''}, not ${project_id}. Use the task's own project, or leave project_id out.`);
+        throw new Error(
+          `Task ${task_id} "${task.title}" belongs to project ${task.projectId}${right ? ` "${right.name}"` : ''}, not ${project_id}. Use the task's own project, or leave project_id out.`,
+        );
       }
       if (task && !project_id) project_id = task.projectId;
       // In a project's conversation, a new agent works in that project unless told otherwise.
@@ -248,7 +250,9 @@ export const tools: Record<string, Tool> = {
       if (problems.length) throw new Error(problems.join(' '));
       const onlyClaude = claudeOnlyGrants(want);
       if (onlyClaude.length && p !== 'claude' && p !== 'mock')
-        throw new Error(`${onlyClaude.map((g) => connectorName(g.id)).join(' and ')} only work${onlyClaude.length === 1 ? 's' : ''} in a Claude agent. Use provider "claude", or read what is needed yourself and put it in the brief.`);
+        throw new Error(
+          `${onlyClaude.map((g) => connectorName(g.id)).join(' and ')} only work${onlyClaude.length === 1 ? 's' : ''} in a Claude agent. Use provider "claude", or read what is needed yourself and put it in the brief.`,
+        );
       // Which n8n the agent works on: the one named, or the only one with building on.
       let slot: 'local' | 'cloud' | undefined;
       if (n8n === 'local' || n8n === 'cloud') slot = n8n;
@@ -270,7 +274,9 @@ export const tools: Record<string, Tool> = {
         const st = modelState(real, String(model), state.settings.models, state.health);
         const on = enabledModels(real, state.settings.models, state.health).map((m) => m.id);
         if (st === 'off' || (st === 'unknown' && on.length))
-          throw new Error(`Model "${model}" isn’t switched on for ${PROVIDER_LABEL[real]} in Settings › Models. On: ${on.join(', ') || 'none'}. Omit model for the default, or ask the user to switch it on.`);
+          throw new Error(
+            `Model "${model}" isn’t switched on for ${PROVIDER_LABEL[real]} in Settings › Models. On: ${on.join(', ') || 'none'}. Omit model for the default, or ask the user to switch it on.`,
+          );
       }
       const a = createWorker({ projectId: project_id, taskId: task_id, name, prompt, provider: p, model, modelWhy: why_model, access: want, n8n: slot });
       return { agent_id: a.id, status: a.status, provider: a.provider, access: want.length ? want : undefined, n8n: slot, note: 'Running in the background. You will get an update when it finishes.' };
@@ -406,7 +412,7 @@ export const tools: Record<string, Tool> = {
         title,
         text,
         at: at ? parseWhen(at) : undefined,
-        repeat: repeat ? parseRepeat(repeat, every, weekdays) ?? null : undefined,
+        repeat: repeat ? (parseRepeat(repeat, every, weekdays) ?? null) : undefined,
         status,
       });
       return describeSchedule(sc);
@@ -429,7 +435,8 @@ export const tools: Record<string, Tool> = {
     run: () => listPlaybooks().map((p) => ({ name: p.slug, title: p.name, description: p.description, use_when: p.useWhen, uses: p.uses })),
   },
   get_playbook: {
-    description: 'Read a playbook in full before planning a job it fits, then follow it: its steps, sources, provider choices and pitfalls go into your tasks and worker briefs (workers can’t read playbooks themselves). Counts as a use.',
+    description:
+      'Read a playbook in full before planning a job it fits, then follow it: its steps, sources, provider choices and pitfalls go into your tasks and worker briefs (workers can’t read playbooks themselves). Counts as a use.',
     schema: { name: str('The playbook’s name, from list_playbooks or the <state> block') },
     required: ['name'],
     run: ({ name }) => {
@@ -483,7 +490,8 @@ export const tools: Record<string, Tool> = {
     },
   },
   list_n8n_workflows: {
-    description: 'List the user’s n8n workflows you may run (n8n is their automation app, connected to Slack, Sheets, CRMs and many other services). The user may have two n8n instances, local (this Mac) and cloud (hosted): each workflow says which, and its ref ("local:<id>" or "cloud:<id>") names it exactly. needs_ok means each run waits for the user’s yes.',
+    description:
+      'List the user’s n8n workflows you may run (n8n is their automation app, connected to Slack, Sheets, CRMs and many other services). The user may have two n8n instances, local (this Mac) and cloud (hosted): each workflow says which, and its ref ("local:<id>" or "cloud:<id>") names it exactly. needs_ok means each run waits for the user’s yes.',
     schema: {},
     run: () => workflowsForPM(),
   },
@@ -584,7 +592,10 @@ export const tools: Record<string, Tool> = {
     description: 'Search everything you remembered about the user, including older memories the <state> block leaves out. With no query, lists them all (oldest first).',
     schema: { query: str('Optional words to look for, e.g. "seats" or "hotel"') },
     run: ({ query }) => {
-      const words = String(query ?? '').toLowerCase().split(/\s+/).filter(Boolean);
+      const words = String(query ?? '')
+        .toLowerCase()
+        .split(/\s+/)
+        .filter(Boolean);
       const all = state.memory.map((m, i) => ({ n: i + 1, text: m }));
       const hits = words.length ? all.filter((m) => words.some((w) => m.text.toLowerCase().includes(w))) : all;
       return { total: state.memory.length, found: hits.length, memories: hits.slice(-200) };
@@ -608,7 +619,9 @@ async function runN8n(a: RunArgs & { why?: string }) {
   const repeated = w.mode === 'auto' && !!findRepeat(key, { agentId: 'pm' }, AUTO_REPEAT_MS);
   const asks = w.mode === 'ask' || repeated;
   if (asks && inBotTurn())
-    throw new Error(`A bot asked for this, and "${w.name}" ${repeated ? 'just ran with the same input, so running it again' : ''} needs the user's OK. Tell the bot the user has to ask for it${repeated ? '' : ' (or set the workflow to run without asking in Settings › n8n)'}.`);
+    throw new Error(
+      `A bot asked for this, and "${w.name}" ${repeated ? 'just ran with the same input, so running it again' : ''} needs the user's OK. Tell the bot the user has to ask for it${repeated ? '' : ' (or set the workflow to run without asking in Settings › n8n)'}.`,
+    );
   const go = async (auto: boolean): Promise<RunResult> => {
     addEvent(evId(pm()), { kind: 'notice', text: `Running ${label}…` });
     const r = await runWorkflow(w, a).catch((e: any): RunResult => ({ workflow: w.name, status: 'error', seconds: 0, error: e.message }));
@@ -623,7 +636,10 @@ async function runN8n(a: RunArgs & { why?: string }) {
     void (async () => {
       const ok = await askUser(pm(), { tool, summary: `Run n8n workflow “${name}”`, reason: a.why ? short(String(a.why), 240) : 'It runs in n8n and can change things in other apps', input });
       if (!ok.allow) {
-        return tellPM(`n8n workflow "${w.name}" was NOT run: the user ${/declined/.test(ok.message ?? '') ? 'declined it' : 'didn’t answer in time'}. Don't try another way; tell the user if it mattered.`, `${label} not run`);
+        return tellPM(
+          `n8n workflow "${w.name}" was NOT run: the user ${/declined/.test(ok.message ?? '') ? 'declined it' : 'didn’t answer in time'}. Don't try another way; tell the user if it mattered.`,
+          `${label} not run`,
+        );
       }
       // Approved with changes: run with the user's inputs, and say so.
       let changedNote = '';

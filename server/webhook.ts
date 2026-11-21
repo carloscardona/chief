@@ -60,11 +60,11 @@ export function checkUrl(raw: string): URL {
 
 export function saveWebhook(b: { url?: unknown; key?: unknown; keyHeader?: unknown }) {
   // Leaving the address empty keeps the one already saved (to change just the key).
-  const url = typeof b.url === 'string' && b.url.trim() ? checkUrl(b.url).toString() : config?.url ?? checkUrl('').toString();
+  const url = typeof b.url === 'string' && b.url.trim() ? checkUrl(b.url).toString() : (config?.url ?? checkUrl('').toString());
   const keyHeader = String(b.keyHeader ?? '').trim();
   if (keyHeader && !/^[A-Za-z0-9-]{1,64}$/.test(keyHeader)) throw new Error('The key header should be a header name like Authorization or X-Api-Key.');
   // Leaving the key empty keeps the one already saved.
-  const key = typeof b.key === 'string' && b.key.trim() ? b.key.trim() : config?.key ?? '';
+  const key = typeof b.key === 'string' && b.key.trim() ? b.key.trim() : (config?.key ?? '');
   if (/[\r\n]/.test(key)) throw new Error('The key can’t contain line breaks.');
   config = { url, key, keyHeader: keyHeader || (key ? 'Authorization' : '') };
   if (!key) forget('webhook.key');
@@ -89,7 +89,13 @@ export async function postJson(url: string, headers: Record<string, string>, bod
   const host = new URL(url).host;
   try {
     // No redirects: it goes to the address the user set and nowhere else.
-    const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'User-Agent': 'Chief', ...headers }, body: JSON.stringify(body), redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT_MS) });
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'User-Agent': 'Chief', ...headers },
+      body: JSON.stringify(body),
+      redirect: 'manual',
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
     console.log(`[chief] ${label} → ${host}: HTTP ${res.status}`);
     if (res.status >= 200 && res.status < 300) return { ok: true, retry: false, status: res.status };
     return { ok: false, retry: res.status >= 500, status: res.status, error: `HTTP ${res.status}` };

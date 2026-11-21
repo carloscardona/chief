@@ -92,7 +92,8 @@ interface Waiter {
 }
 
 /** What an agent is told when its step ran in a changed form. */
-export const editedMessage = (note: string) => `The user changed this step before approving it (${note}). What ran is the changed version, not what you sent: take that into account, and don't redo the original.`;
+export const editedMessage = (note: string) =>
+  `The user changed this step before approving it (${note}). What ran is the changed version, not what you sent: take that into account, and don't redo the original.`;
 const waiters = new Map<string, Waiter>();
 /** Claude Code may ask twice for one tool call; both get the same answer. */
 const byToolUse = new Map<string, string>();
@@ -185,7 +186,15 @@ function finish(id: string, status: 'approved' | 'denied' | 'expired', by: Appro
   pendingKeys.delete(id);
   // What ran is the edited version, so that's what a repeat would look like.
   if (status === 'approved' && k)
-    record({ key: a.editedInput ? actionKey(a.tool, a.editedInput) : k.key, tool: a.tool, summary: a.editNote ? `${k.summary} (changed: ${a.editNote})` : k.summary, agentId: a.agentId, projectId: a.projectId, taskId: k.taskId, via: 'approved' });
+    record({
+      key: a.editedInput ? actionKey(a.tool, a.editedInput) : k.key,
+      tool: a.tool,
+      summary: a.editNote ? `${k.summary} (changed: ${a.editNote})` : k.summary,
+      agentId: a.agentId,
+      projectId: a.projectId,
+      taskId: k.taskId,
+      via: 'approved',
+    });
   if (w) clearTimeout(w.timer);
   const agent = getAgent(a.agentId);
   const label = status === 'approved' ? (a.editNote ? 'You approved with changes' : 'You approved') : status === 'denied' ? 'You declined' : by === 'timeout' ? 'No answer in time for' : 'Cancelled';
@@ -196,7 +205,9 @@ function finish(id: string, status: 'approved' | 'denied' | 'expired', by: Appro
       : `No answer from the user in time, so this step was not done. Don't try it another way. Skip it, carry on with the rest, and say in your report that it was skipped and still needs the user's OK.`;
   w?.resolve(status === 'approved' ? { allow: true, input: a.editedInput as Record<string, unknown> | undefined } : { allow: false, message: skip });
   if (status !== 'approved' && agent && agent.role === 'worker' && by !== 'stopped')
-    notePMHook?.(`${status === 'denied' ? 'The user declined' : 'Nobody approved in time'}: agent ${agent.id} "${agent.name}" wanted to ${a.summary.replace(/^Run: /, 'run ')}. It was told to skip that step. Don't mark the work done if that step mattered; ask the user if it's still needed.`);
+    notePMHook?.(
+      `${status === 'denied' ? 'The user declined' : 'Nobody approved in time'}: agent ${agent.id} "${agent.name}" wanted to ${a.summary.replace(/^Run: /, 'run ')}. It was told to skip that step. Don't mark the work done if that step mattered; ask the user if it's still needed.`,
+    );
   trim();
   changed();
 }
@@ -256,7 +267,8 @@ export function decide(id: string, decision: 'approve' | 'deny', always = false,
     }
     return finish(id, 'approved', 'user', note);
   }
-  if (decision === 'approve' && always && (a.tool.startsWith('mcp__claude_ai_') || a.tool.startsWith('connector:'))) throw new Error('Each change through a connector needs its own OK; “always allow” isn’t available for them.');
+  if (decision === 'approve' && always && (a.tool.startsWith('mcp__claude_ai_') || a.tool.startsWith('connector:')))
+    throw new Error('Each change through a connector needs its own OK; “always allow” isn’t available for them.');
   if (decision === 'approve' && always && a.tool.startsWith('n8n-build:')) throw new Error('Building and changing n8n workflows needs your OK each time.');
   if (decision === 'approve' && always && a.tool.startsWith('n8n:')) {
     // For an n8n workflow, "always" means: this workflow runs without asking from now on.

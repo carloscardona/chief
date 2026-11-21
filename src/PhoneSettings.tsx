@@ -11,7 +11,15 @@ const PHONE_NOTIFY: { id: Settings['phoneNotifications']; title: string; body: s
   { id: 'off', title: 'Off', body: 'No phone notifications.' },
 ];
 
-export function PhoneSettings({ app, phoneNotifications, onPhoneNotifications }: { app: AppState; phoneNotifications: AppState['settings']['phoneNotifications']; onPhoneNotifications: (v: AppState['settings']['phoneNotifications']) => void }) {
+export function PhoneSettings({
+  app,
+  phoneNotifications,
+  onPhoneNotifications,
+}: {
+  app: AppState;
+  phoneNotifications: AppState['settings']['phoneNotifications'];
+  onPhoneNotifications: (v: AppState['settings']['phoneNotifications']) => void;
+}) {
   const r = app.remote;
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
@@ -22,7 +30,10 @@ export function PhoneSettings({ app, phoneNotifications, onPhoneNotifications }:
   const onPhoneAddress = !!r.host && location.hostname === r.host;
 
   useEffect(() => {
-    currentSubscription().then((s) => setSubscribed(!!s && app.pushDevices.length > 0), () => setSubscribed(false));
+    currentSubscription().then(
+      (s) => setSubscribed(!!s && app.pushDevices.length > 0),
+      () => setSubscribed(false),
+    );
   }, [app.pushDevices.length]);
 
   useEffect(() => {
@@ -51,8 +62,7 @@ export function PhoneSettings({ app, phoneNotifications, onPhoneNotifications }:
         <p className="hint">{r.detail === 'checking…' ? 'Checking Tailscale…' : r.detail} Chief reaches your phone through Tailscale.</p>
       ) : !r.https ? (
         <p className="hint">
-          Turn on HTTPS for your Tailscale network: in the Tailscale admin console, open <b>DNS</b>, then <b>Enable HTTPS</b> under HTTPS
-          Certificates. Then come back here.{' '}
+          Turn on HTTPS for your Tailscale network: in the Tailscale admin console, open <b>DNS</b>, then <b>Enable HTTPS</b> under HTTPS Certificates. Then come back here.{' '}
           <button className="link" onClick={() => act('check', () => api('POST', '/remote/refresh'))}>
             Check again
           </button>
@@ -60,8 +70,7 @@ export function PhoneSettings({ app, phoneNotifications, onPhoneNotifications }:
       ) : !r.serving ? (
         <div className="phone-off">
           <p className="hint">
-            Make Chief reachable at <code>{r.url}</code>. Only devices signed in to your own Tailscale account can open it; it isn’t on the
-            public internet.
+            Make Chief reachable at <code>{r.url}</code>. Only devices signed in to your own Tailscale account can open it; it isn’t on the public internet.
           </p>
           <button className="btn primary" disabled={!!busy} onClick={() => act('on', () => api('POST', '/remote', { on: true }))}>
             <Smartphone size={14} /> {busy === 'on' ? 'Turning on…' : 'Turn on phone access'}
@@ -89,7 +98,11 @@ export function PhoneSettings({ app, phoneNotifications, onPhoneNotifications }:
                 </li>
               </ol>
             )}
-            <button className="link" disabled={!!busy} onClick={() => confirm('Stop serving Chief on your Tailscale address? Phones lose access until you turn it back on.') && act('off', () => api('POST', '/remote', { on: false }))}>
+            <button
+              className="link"
+              disabled={!!busy}
+              onClick={() => confirm('Stop serving Chief on your Tailscale address? Phones lose access until you turn it back on.') && act('off', () => api('POST', '/remote', { on: false }))}
+            >
               Turn off phone access
             </button>
           </div>
@@ -115,17 +128,33 @@ export function PhoneSettings({ app, phoneNotifications, onPhoneNotifications }:
           </div>
           {here === 'ready' &&
             (subscribed ? (
-              <button className="btn ghost small" disabled={!!busy} onClick={() => act('offdev', async () => {
-                await disablePush();
-                setSubscribed(false);
-              })}>
+              <button
+                className="btn ghost small"
+                disabled={!!busy}
+                onClick={() =>
+                  act('offdev', async () => {
+                    await disablePush();
+                    setSubscribed(false);
+                  })
+                }
+              >
                 Turn off
               </button>
             ) : (
-              <button className="btn primary small" disabled={!!busy} onClick={() => act('ondev', async () => {
-                await enablePush();
-                setSubscribed(true);
-              }, 'Notifications are on. Send a test to check.')}>
+              <button
+                className="btn primary small"
+                disabled={!!busy}
+                onClick={() =>
+                  act(
+                    'ondev',
+                    async () => {
+                      await enablePush();
+                      setSubscribed(true);
+                    },
+                    'Notifications are on. Send a test to check.',
+                  )
+                }
+              >
                 {busy === 'ondev' ? 'Turning on…' : 'Turn on notifications'}
               </button>
             ))}
@@ -184,7 +213,10 @@ function Devices({ app }: { app: AppState }) {
           <li key={d.id}>
             {/ios|android/i.test(d.os) ? <Smartphone size={14} /> : <Monitor size={14} />}
             <span>
-              {d.name} <small>{d.os} · last used {ago(d.lastSeen)}</small>
+              {d.name}{' '}
+              <small>
+                {d.os} · last used {ago(d.lastSeen)}
+              </small>
             </span>
             <button className="icon-btn ghost" title="Remove access" onClick={() => confirm(`Stop ${d.name} from opening Chief?`) && act(d.id, 'remove')}>
               <Trash2 size={13} />
@@ -200,15 +232,15 @@ function Devices({ app }: { app: AppState }) {
               <li key={d.id}>
                 <ShieldQuestion size={14} />
                 <span>
-                  {d.name} <small>{d.os || 'unknown'} · tried {ago(d.lastSeen)}</small>
+                  {d.name}{' '}
+                  <small>
+                    {d.os || 'unknown'} · tried {ago(d.lastSeen)}
+                  </small>
                 </span>
                 <button className="btn ghost small" onClick={() => act(d.id, 'dismiss')}>
                   Ignore
                 </button>
-                <button
-                  className="btn primary small"
-                  onClick={() => confirm(`Allow ${d.name} to open and control Chief? Only do this for your own phone, tablet or computer.`) && act(d.id, 'allow')}
-                >
+                <button className="btn primary small" onClick={() => confirm(`Allow ${d.name} to open and control Chief? Only do this for your own phone, tablet or computer.`) && act(d.id, 'allow')}>
                   Allow
                 </button>
               </li>

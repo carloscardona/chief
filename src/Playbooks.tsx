@@ -59,7 +59,8 @@ export function PlaybooksModal({ app, onClose }: { app: AppState; onClose: () =>
         </header>
         <div className="modal-body">
           <p className="hint">
-            How jobs were done well before, so Chief can do them the same way next time. Chief offers to save one after a job that’s likely to come up again, and improves it as it learns. They’re plain files in <code>~/.chief/playbooks</code>: you can edit them here or in any editor.
+            How jobs were done well before, so Chief can do them the same way next time. Chief offers to save one after a job that’s likely to come up again, and improves it as it learns. They’re
+            plain files in <code>~/.chief/playbooks</code>: you can edit them here or in any editor.
           </p>
           {app.playbooks.length === 0 ? (
             <p className="nav-empty">No playbooks yet. After a job goes well, Chief will offer to save how it was done, or you can ask it: “save that as a playbook”.</p>
@@ -109,8 +110,7 @@ export function PlaybooksModal({ app, onClose }: { app: AppState; onClose: () =>
                     <div className={`pb-review pb-review-${info.review.kind}`}>
                       <span className="grow">
                         {info.review.kind === 'problem' ? 'This playbook ' : 'This playbook was '}
-                        {info.review.text}.
-                        {info.review.kind !== 'unused' && ' Read it over, then edit it or ask Chief to update it.'}
+                        {info.review.text}.{info.review.kind !== 'unused' && ' Read it over, then edit it or ask Chief to update it.'}
                       </span>
                       <button
                         className="btn small"

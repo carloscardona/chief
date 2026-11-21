@@ -85,7 +85,7 @@ t('calendar answer', 'mcp__claude_ai_Google_Calendar__respond_to_event', { event
 t('read a project file', 'Read', { file_path: 'src/app.ts' }, false);
 t('read .env.example', 'Read', { file_path: '.env.example' }, false);
 t('read a public key', 'Read', { file_path: `${H}/.ssh/id_ed25519.pub` }, true); // inside ~/.ssh: still asks
-t('read README in Chief\'s errand folder', 'Read', { file_path: `${H}/.chief/workspaces/trip/notes.md` }, false);
+t("read README in Chief's errand folder", 'Read', { file_path: `${H}/.chief/workspaces/trip/notes.md` }, false);
 t('read .env', 'Read', { file_path: '.env' }, true);
 t('read .env.local', 'Read', { file_path: 'web/.env.local' }, true);
 t('read an ssh key', 'Read', { file_path: '~/.ssh/id_rsa' }, true);

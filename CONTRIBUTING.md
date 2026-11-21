@@ -32,6 +32,7 @@ that keeps its secrets in its own files, never in your Keychain.
 - **No secrets in the repo,** not even in tests. Use obviously fake values (`alex@example.com`,
   `tok`), and keep personal details out of examples.
 - **Update the README** when you add or change a feature someone would use.
+- **Formatting is automatic.** Run `npm run format` before you commit. `npm test` checks it, using the settings in `.prettierrc.json`.
 - Run `npm test` before you push. Pull requests should pass it.
 
 ## Reporting problems

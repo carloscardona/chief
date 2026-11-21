@@ -31,7 +31,14 @@ function Limits({ app }: { app: AppState }) {
         const l = app.limits[p]!;
         const other = p === 'claude' ? 'codex' : 'claude';
         const otherOk = f !== 'off' && app.health[other].installed && app.health[other].loggedIn && !((app.limits[other]?.until ?? 0) > Date.now());
-        const where = f === 'off' ? 'Its work waits until then (fallback is off in Settings).' : otherOk ? `New and interrupted work goes to ${NAME[other]} meanwhile.` : f === 'any' ? 'Work goes to the local model meanwhile.' : 'Its work waits until then.';
+        const where =
+          f === 'off'
+            ? 'Its work waits until then (fallback is off in Settings).'
+            : otherOk
+              ? `New and interrupted work goes to ${NAME[other]} meanwhile.`
+              : f === 'any'
+                ? 'Work goes to the local model meanwhile.'
+                : 'Its work waits until then.';
         return (
           <div key={p} className="limit-row">
             <Gauge size={14} />
@@ -75,14 +82,13 @@ export function Mission({
     const t = app.tasks.find((x) => x.id === taskId);
     return app.notebooks?.[t?.projectId ?? '']?.entries.find((e) => e.kind === 'flag' && e.status === 'open' && e.task === taskId)?.text;
   };
-  const agents = all
-    .filter((a) => inView(a.projectId, projectId))
-    .sort((a, b) => order[a.status] - order[b.status] || b.updatedAt - a.updatedAt);
+  const agents = all.filter((a) => inView(a.projectId, projectId)).sort((a, b) => order[a.status] - order[b.status] || b.updatedAt - a.updatedAt);
   const tasks = app.tasks.filter((t) => inView(t.projectId, projectId));
   const finished = errands ? agents.filter(finishedErrand) : [];
   const [clearing, setClearing] = useState(false);
   const clear = async () => {
-    if (!confirm(`Clear ${finished.length} finished errand${finished.length === 1 ? '' : 's'}? They and their transcripts are removed from Chief. Files they wrote stay in the scratch folder.`)) return;
+    if (!confirm(`Clear ${finished.length} finished errand${finished.length === 1 ? '' : 's'}? They and their transcripts are removed from Chief. Files they wrote stay in the scratch folder.`))
+      return;
     setClearing(true);
     try {
       await api('POST', '/agents/clear-errands', {});
@@ -150,7 +156,11 @@ export function Mission({
           {agents.length === 0 ? (
             <div className="empty">
               <Bot size={20} />
-              <p>{errands ? 'No errands. Agents Chief starts for one-off jobs, outside any project, show up here.' : 'No agents yet. When Chief delegates work, each agent shows up here with what it’s doing live.'}</p>
+              <p>
+                {errands
+                  ? 'No errands. Agents Chief starts for one-off jobs, outside any project, show up here.'
+                  : 'No agents yet. When Chief delegates work, each agent shows up here with what it’s doing live.'}
+              </p>
             </div>
           ) : (
             agents.map((a) => (
@@ -159,7 +169,7 @@ export function Mission({
                 agent={a}
                 now={now}
                 active={a.id === activeAgent}
-                project={projectId ? undefined : app.projects.find((p) => p.id === a.projectId)?.name ?? 'Errand'}
+                project={projectId ? undefined : (app.projects.find((p) => p.id === a.projectId)?.name ?? 'Errand')}
                 task={app.tasks.find((t) => t.id === a.taskId)}
                 onOpen={() => onOpenAgent(a.id)}
                 catalog={app.connectorCatalog}
@@ -193,9 +203,7 @@ export function Mission({
                         </button>
                         <div className="task-body">
                           <span className="task-title">{t.title}</span>
-                          {t.due && t.status !== 'done' && (
-                            <span className={`task-due due-${dueLabel(t.due).tone}`}>{dueLabel(t.due).text}</span>
-                          )}
+                          {t.due && t.status !== 'done' && <span className={`task-due due-${dueLabel(t.due).tone}`}>{dueLabel(t.due).text}</span>}
                           {t.notes && <span className="task-notes">{t.notes}</span>}
                           {t.status === 'blocked' && flagOn(t.id) && <span className="task-flag">⚑ {flagOn(t.id)}</span>}
                         </div>
@@ -258,7 +266,10 @@ function AgentCard({
         ? a.error
         : a.status === 'stopped'
           ? a.error || 'Stopped before finishing'
-          : a.result.replace(/[#*`>_]/g, '').replace(/\s+/g, ' ').trim();
+          : a.result
+              .replace(/[#*`>_]/g, '')
+              .replace(/\s+/g, ' ')
+              .trim();
 
   return (
     <button className={`agent agent-${a.status} ${active ? 'active' : ''}`} onClick={onOpen}>
@@ -309,11 +320,7 @@ function AgentCard({
           </span>
         )}
         {a.access?.map((x) => (
-          <span
-            key={x}
-            className="agent-access"
-            title={accessText(x, catalog).title}
-          >
+          <span key={x} className="agent-access" title={accessText(x, catalog).title}>
             {/gmail|email/.test(accessText(x).id) ? <Mail size={11} /> : /calendar/.test(accessText(x).id) ? <CalendarDays size={11} /> : <Sheet size={11} />} {accessText(x, catalog).tag}
           </span>
         ))}

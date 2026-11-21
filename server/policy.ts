@@ -13,7 +13,9 @@ export interface Verdict {
 }
 
 const HOME = os.homedir();
-const SENSITIVE = ['.ssh', '.aws', '.gnupg', '.config', '.kube', '.docker', '.netrc', '.npmrc', '.zshrc', '.zprofile', '.bashrc', '.bash_profile', '.gitconfig', 'Library'].map((p) => path.join(HOME, p));
+const SENSITIVE = ['.ssh', '.aws', '.gnupg', '.config', '.kube', '.docker', '.netrc', '.npmrc', '.zshrc', '.zprofile', '.bashrc', '.bash_profile', '.gitconfig', 'Library'].map((p) =>
+  path.join(HOME, p),
+);
 
 /** Risky shell commands. Each pattern is matched against the whole command line. */
 const BASH_RULES: [RegExp, string][] = [
@@ -22,7 +24,10 @@ const BASH_RULES: [RegExp, string][] = [
   [/\bgit\s+(reset\s+--hard|clean\s+-[a-z]*f|checkout\s+--\s+\.|restore\s+\.|branch\s+-D|push\s+.*--force|stash\s+(drop|clear))\b/, 'Throws away git history or uncommitted work'],
   [/\b(npm|pnpm|yarn)\s+publish\b|\bcargo\s+publish\b|\btwine\s+upload\b|\bgem\s+push\b|\bdocker\s+push\b/, 'Publishes a package or image'],
   [/\bgh\s+(pr\s+(create|merge|close)|release|repo\s+(create|delete|edit)|issue\s+(create|close|comment)|api\b.*-X\s*(POST|PUT|PATCH|DELETE))/i, 'Changes something on GitHub'],
-  [/\b(brew|port)\s+(install|uninstall|upgrade|tap)\b|\bnpm\s+(i|install)\s+(-g|--global)\b|\bpipx?\s+install\b|\bgem\s+install\b|\bcargo\s+install\b|\bsoftwareupdate\b|\binstaller\s+-pkg\b/, 'Installs or removes software on the Mac'],
+  [
+    /\b(brew|port)\s+(install|uninstall|upgrade|tap)\b|\bnpm\s+(i|install)\s+(-g|--global)\b|\bpipx?\s+install\b|\bgem\s+install\b|\bcargo\s+install\b|\bsoftwareupdate\b|\binstaller\s+-pkg\b/,
+    'Installs or removes software on the Mac',
+  ],
   [/\b(curl|wget)\b[^|]*\|\s*(ba|z)?sh\b|\bbash\s+<\(\s*curl/, 'Downloads and runs a script'],
   [/\bcurl\b.*(\s-X\s*(POST|PUT|PATCH|DELETE)|\s(-d|--data[\w-]*|-F|--form|-T|--upload-file|--json)\b)|\bwget\b.*--post-(data|file)/i, 'Sends data to a website'],
   [/\b(ssh|scp|sftp|rsync)\b.*[\w.-]+@?[\w.-]+:/, 'Connects to another computer'],
@@ -38,7 +43,8 @@ const BASH_RULES: [RegExp, string][] = [
 ];
 
 /** Commands that only look at things, for Careful mode, where every command would otherwise need a yes. */
-const READ_ONLY = /^(ls|pwd|cat|head|tail|wc|grep|rg|ag|find|which|file|stat|du|df|echo|printf|date|whoami|env|tree|sort|uniq|cut|diff|jq|basename|dirname|realpath|git\s+(status|diff|log|show|branch|remote\s+-v|rev-parse|ls-files)|node\s+--version|python3?\s+--version|npm\s+(ls|view|--version))\b/;
+const READ_ONLY =
+  /^(ls|pwd|cat|head|tail|wc|grep|rg|ag|find|which|file|stat|du|df|echo|printf|date|whoami|env|tree|sort|uniq|cut|diff|jq|basename|dirname|realpath|git\s+(status|diff|log|show|branch|remote\s+-v|rev-parse|ls-files)|node\s+--version|python3?\s+--version|npm\s+(ls|view|--version))\b/;
 
 const within = (p: string, dir: string) => {
   const rel = path.relative(dir, p);
@@ -96,7 +102,10 @@ export function secretDenyRules(): string[] {
 /** Paths a delete touches that are outside the project, or anything broad (/, ~, *). */
 function riskyDelete(cmd: string, cwd: string): boolean {
   for (const m of cmd.matchAll(/\b(rm|rmdir|unlink|trash|shred)\b([^;&|]*)/g)) {
-    const args = m[2].trim().split(/\s+/).filter((a) => a && !a.startsWith('-'));
+    const args = m[2]
+      .trim()
+      .split(/\s+/)
+      .filter((a) => a && !a.startsWith('-'));
     if (!args.length) continue;
     for (const a of args) {
       if (/^(\/|~|\$HOME|\.\.|\*)$/.test(a) || a.includes('$') || a.includes('`')) return true;
@@ -110,7 +119,10 @@ function riskyDelete(cmd: string, cwd: string): boolean {
 function writesOutside(cmd: string, cwd: string): string | null {
   const targets = [...cmd.matchAll(/(?:>{1,2}|\btee\s+(?:-a\s+)?)\s*([^\s;&|]+)/g)].map((m) => m[1]);
   for (const m of cmd.matchAll(/\b(cp|mv|ln|install)\b([^;&|]*)/g)) {
-    const args = m[2].trim().split(/\s+/).filter((a) => a && !a.startsWith('-'));
+    const args = m[2]
+      .trim()
+      .split(/\s+/)
+      .filter((a) => a && !a.startsWith('-'));
     if (args.length >= 2) targets.push(args[args.length - 1]);
   }
   for (const t of targets) {
@@ -147,7 +159,10 @@ function connectorAction(tool: string, i: any): { summary: string; reason: strin
   const m = /^mcp__claude_ai_(Gmail|Google_Calendar)__(\w+)$/.exec(tool);
   if (!m) return null;
   const t = m[2];
-  const when = (s: unknown) => String(s ?? '').replace('T', ' ').slice(0, 16);
+  const when = (s: unknown) =>
+    String(s ?? '')
+      .replace('T', ' ')
+      .slice(0, 16);
   switch (t) {
     case 'send_message':
       return i?.draftId
@@ -163,7 +178,10 @@ function connectorAction(tool: string, i: any): { summary: string; reason: strin
         reason: i?.attendees?.length ? 'Adds an event to your calendar and emails the guests' : 'Adds an event to your Google Calendar',
       };
     case 'update_event':
-      return { summary: `Change event ${i?.eventId ?? ''}${i?.startTime ? ` to ${when(i.startTime)}` : ''}${i?.summary ? ` (“${i.summary}”)` : ''}`, reason: 'Changes an event in your Google Calendar' };
+      return {
+        summary: `Change event ${i?.eventId ?? ''}${i?.startTime ? ` to ${when(i.startTime)}` : ''}${i?.summary ? ` (“${i.summary}”)` : ''}`,
+        reason: 'Changes an event in your Google Calendar',
+      };
     case 'delete_event':
       return { summary: `Delete event ${i?.eventId ?? ''}`, reason: 'Deletes an event from your Google Calendar' };
     case 'respond_to_event':
@@ -231,7 +249,11 @@ const CHIEF_PORT = String(process.env.PORT || 4477);
 const LOOPBACK = /(localhost|127\.0\.0\.1|0\.0\.0\.0|::1\b|\[::1\]|::ffff:127\.0\.0\.1)/i;
 export function touchesChief(text: string): boolean {
   if (!text) return false;
-  if (/\/api\/(approvals|settings|chat|pm|memory|botkey|botwebhook|devices|n8n|notebook|search|models|limits|local)\b/.test(text) && (LOOPBACK.test(text) || new RegExp(`\\b${CHIEF_PORT}\\b`).test(text))) return true;
+  if (
+    /\/api\/(approvals|settings|chat|pm|memory|botkey|botwebhook|devices|n8n|notebook|search|models|limits|local)\b/.test(text) &&
+    (LOOPBACK.test(text) || new RegExp(`\\b${CHIEF_PORT}\\b`).test(text))
+  )
+    return true;
   return LOOPBACK.test(text) && new RegExp(`(^|[^\\d])${CHIEF_PORT}([^\\d]|$)`).test(text);
 }
 const writtenText = (input: any): string =>

@@ -16,7 +16,10 @@ function isPrivate(ip: string): boolean {
   if (net.isIPv4(ip)) {
     const [a, b] = ip.split('.').map(Number);
     return (
-      a === 0 || a === 10 || a === 127 || a >= 224 ||
+      a === 0 ||
+      a === 10 ||
+      a === 127 ||
+      a >= 224 ||
       (a === 100 && b >= 64 && b <= 127) ||
       (a === 169 && b === 254) ||
       (a === 172 && b >= 16 && b <= 31) ||
@@ -52,8 +55,7 @@ interface Fetched {
 function get(url: URL, redirects = 0): Promise<Fetched> {
   return new Promise((resolve, reject) => {
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return reject(new Error('Only http and https addresses can be fetched.'));
-    if (net.isIP(url.hostname.replace(/^\[|\]$/g, '')) && isPrivate(url.hostname.replace(/^\[|\]$/g, '')))
-      return reject(new Error('Refusing to fetch a private or local address.'));
+    if (net.isIP(url.hostname.replace(/^\[|\]$/g, '')) && isPrivate(url.hostname.replace(/^\[|\]$/g, ''))) return reject(new Error('Refusing to fetch a private or local address.'));
     const lib = url.protocol === 'https:' ? https : http;
     const req = lib.request(
       url,
@@ -76,8 +78,7 @@ function get(url: URL, redirects = 0): Promise<Fetched> {
           return get(new URL(res.headers.location, url), redirects + 1).then(resolve, reject);
         }
         const enc = String(res.headers['content-encoding'] ?? '').toLowerCase();
-        const stream =
-          enc === 'gzip' ? res.pipe(zlib.createGunzip()) : enc === 'deflate' ? res.pipe(zlib.createInflate()) : enc === 'br' ? res.pipe(zlib.createBrotliDecompress()) : res;
+        const stream = enc === 'gzip' ? res.pipe(zlib.createGunzip()) : enc === 'deflate' ? res.pipe(zlib.createInflate()) : enc === 'br' ? res.pipe(zlib.createBrotliDecompress()) : res;
         const chunks: Buffer[] = [];
         let size = 0;
         stream.on('data', (c: Buffer) => {
@@ -98,7 +99,29 @@ function get(url: URL, redirects = 0): Promise<Fetched> {
   });
 }
 
-const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ndash: '–', mdash: '—', hellip: '…', rsquo: '’', lsquo: '‘', rdquo: '”', ldquo: '“', copy: '©', reg: '®', trade: '™', euro: '€', pound: '£', cent: '¢', deg: '°', times: '×' };
+const ENTITIES: Record<string, string> = {
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  nbsp: ' ',
+  ndash: '–',
+  mdash: '—',
+  hellip: '…',
+  rsquo: '’',
+  lsquo: '‘',
+  rdquo: '”',
+  ldquo: '“',
+  copy: '©',
+  reg: '®',
+  trade: '™',
+  euro: '€',
+  pound: '£',
+  cent: '¢',
+  deg: '°',
+  times: '×',
+};
 
 function decode(s: string) {
   return s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e: string) => {
@@ -112,17 +135,19 @@ function decode(s: string) {
 
 /** Readable text from HTML: drops scripts, menus and footers, keeps headings, lists and tables. */
 export function htmlToText(html: string): { title: string; text: string; links: { text: string; href: string }[] } {
-  const title = decode(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1] ?? '').replace(/\s+/g, ' ').trim();
-  let h = html
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .replace(/<(script|style|noscript|svg|template|iframe|head|canvas|form|select)\b[\s\S]*?<\/\1>/gi, ' ');
+  const title = decode(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1] ?? '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  let h = html.replace(/<!--[\s\S]*?-->/g, '').replace(/<(script|style|noscript|svg|template|iframe|head|canvas|form|select)\b[\s\S]*?<\/\1>/gi, ' ');
   const main = /<(main|article)\b[^>]*>([\s\S]*?)<\/\1>/i.exec(h)?.[2];
   if (main && main.replace(/<[^>]+>/g, '').trim().length > 500) h = main;
   h = h.replace(/<(nav|footer|aside)\b[\s\S]*?<\/\1>/gi, ' ');
 
   const links: { text: string; href: string }[] = [];
   h = h.replace(/<a\b[^>]*href\s*=\s*["']([^"'#][^"']*)["'][^>]*>([\s\S]*?)<\/a>/gi, (_m, href: string, inner: string) => {
-    const t = decode(inner.replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim();
+    const t = decode(inner.replace(/<[^>]+>/g, ''))
+      .replace(/\s+/g, ' ')
+      .trim();
     if (t && links.length < 200) links.push({ text: t, href: decode(href) });
     return ` ${inner} `;
   });

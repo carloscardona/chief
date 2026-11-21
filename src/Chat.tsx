@@ -196,16 +196,18 @@ export function Chat({
               <ArrowLeft size={13} /> Main chat
             </button>
           )}
-          <h1>
-            Chief{project && <span className="chat-project"> · {project.name}</span>}
-          </h1>
+          <h1>Chief{project && <span className="chat-project"> · {project.name}</span>}</h1>
           <p>
             {busy ? 'Thinking…' : elsewhere ? `Answering in ${elsewhereName}…` : working ? `${working} agent${working > 1 ? 's' : ''} working` : 'Ready when you are'}
             {pm.activeModel && <span className="chat-model"> · {modelLabel(pm)}</span>}
           </p>
         </div>
         {events.length > 0 && (
-          <button className="btn ghost" title={project ? 'Start this project’s conversation over. The project is kept.' : 'Start a fresh conversation. Projects, tasks and memory are kept.'} onClick={reset}>
+          <button
+            className="btn ghost"
+            title={project ? 'Start this project’s conversation over. The project is kept.' : 'Start a fresh conversation. Projects, tasks and memory are kept.'}
+            onClick={reset}
+          >
             <RotateCcw size={14} /> {project ? 'Start over' : 'New conversation'}
           </button>
         )}
@@ -303,21 +305,7 @@ const BUILTINS: Command[] = [
 /** "/name rest": a command at the very start of the message. Paths like /Users/… don't match. */
 const COMMAND = /^\/([a-z0-9][a-z0-9-]*)(?:\s+([\s\S]*))?$/;
 
-function Composer({
-  app,
-  busy,
-  elsewhere,
-  thread,
-  projectName,
-  onPlaybooks,
-}: {
-  app: AppState;
-  busy: boolean;
-  elsewhere: boolean;
-  thread: string;
-  projectName?: string;
-  onPlaybooks: () => void;
-}) {
+function Composer({ app, busy, elsewhere, thread, projectName, onPlaybooks }: { app: AppState; busy: boolean; elsewhere: boolean; thread: string; projectName?: string; onPlaybooks: () => void }) {
   const [text, setText] = useState('');
   const [error, setError] = useState('');
   const [pick, setPick] = useState(0);
@@ -355,10 +343,10 @@ function Composer({
     setText('');
     if (c.kind === 'playbooks') onPlaybooks();
     else if (c.kind === 'new')
-      confirm(projectName ? `Start the conversation about ${projectName} over? The project, its tasks and agents are kept.` : 'Start a new conversation with Chief? Projects, tasks and memory are kept.') &&
-        api('POST', '/pm/reset', { thread });
-    else if (c.kind === 'checkin')
-      void api('POST', '/checkin', {}).then((r: any) => setNote(r.woke ? 'Check-in: Chief is looking into what it found.' : `Check-in: ${r.summary}`));
+      confirm(
+        projectName ? `Start the conversation about ${projectName} over? The project, its tasks and agents are kept.` : 'Start a new conversation with Chief? Projects, tasks and memory are kept.',
+      ) && api('POST', '/pm/reset', { thread });
+    else if (c.kind === 'checkin') void api('POST', '/checkin', {}).then((r: any) => setNote(r.woke ? 'Check-in: Chief is looking into what it found.' : `Check-in: ${r.summary}`));
     else if (c.kind === 'save') void post('Save the job we just did as a playbook, so you can do it the same way next time.');
   };
 
@@ -463,9 +451,14 @@ function Composer({
       {error ? (
         <p className="composer-note err">{error}</p>
       ) : note ? (
-        <p className="composer-note" onClick={() => setNote('')}>{note}</p>
+        <p className="composer-note" onClick={() => setNote('')}>
+          {note}
+        </p>
       ) : (
-        <p className="composer-note">Enter to send · Shift+Enter for a new line · / for playbooks{busy ? ' · messages sent now are read when Chief finishes this turn' : elsewhere ? ' · Chief is answering in another conversation and reads this right after' : ''}</p>
+        <p className="composer-note">
+          Enter to send · Shift+Enter for a new line · / for playbooks
+          {busy ? ' · messages sent now are read when Chief finishes this turn' : elsewhere ? ' · Chief is answering in another conversation and reads this right after' : ''}
+        </p>
       )}
     </div>
   );

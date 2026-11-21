@@ -31,9 +31,7 @@ const limitStops = new Map<string, string>();
 /** Time a worker spent waiting for the user's answers since `since`: it doesn't count against its limit. */
 function approvalWaitMs(agentId: string, since: number) {
   const now = Date.now();
-  return state.approvals
-    .filter((a) => a.agentId === agentId && a.createdAt >= since)
-    .reduce((ms, a) => ms + Math.max(0, (a.decidedAt ?? now) - a.createdAt), 0);
+  return state.approvals.filter((a) => a.agentId === agentId && a.createdAt >= since).reduce((ms, a) => ms + Math.max(0, (a.decidedAt ?? now) - a.createdAt), 0);
 }
 
 /** Stop a worker's turn if it went past a limit. */
@@ -159,8 +157,7 @@ function recentChat(thread: string, since = 0, skip = new Set<string>()) {
 
 /** Projects Chief created in the main chat during its current turn: its reply goes there too. */
 let madeThisTurn: string[] = [];
-const isProjectCall = (e: AgentEvent) =>
-  e.kind === 'tool' && !e.parentToolId && (/create_project$/.test(e.toolName ?? '') || !!(e.input as any)?.project_id);
+const isProjectCall = (e: AgentEvent) => e.kind === 'tool' && !e.parentToolId && (/create_project$/.test(e.toolName ?? '') || !!(e.input as any)?.project_id);
 
 /** Chief just created a project in the main chat: copy the talk that led to it into the project's
  *  conversation (shown there as "From the main chat"), back to where an earlier turn dealt with
@@ -189,7 +186,9 @@ export function copyIntoThread(projectId: string, now = Date.now()): number {
 
 /** Words in a project's name too common to say which project a message is about. */
 const COMMON = new Set(
-  'the and for with from into about this that your our trip plan project projects review research build app apps site new old first next week month year day days january february march april may june july august september october november december jan feb mar apr jun jul aug sep sept oct nov dec chief work task tasks'.split(' '),
+  'the and for with from into about this that your our trip plan project projects review research build app apps site new old first next week month year day days january february march april may june july august september october november december jan feb mar apr jun jul aug sep sept oct nov dec chief work task tasks'.split(
+    ' ',
+  ),
 );
 const words = (t: string) => t.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 
@@ -229,9 +228,7 @@ export function backfillThreads(): number {
     const since = p.createdAt - 2 * 3_600_000;
     // In a turn that worked on this project, a message that names only another project is about that one.
     const others = state.projects.filter((x) => x.id !== p.id).map((x) => x.id);
-    const picked = msgs
-      .filter((e, i) => e.ts >= since && (names(i, p.id) || (turnHits.get(turnOf.get(e)!)?.has(p.id) && !others.some((o) => names(i, o)))))
-      .slice(-60);
+    const picked = msgs.filter((e, i) => e.ts >= since && (names(i, p.id) || (turnHits.get(turnOf.get(e)!)?.has(p.id) && !others.some((o) => names(i, o))))).slice(-60);
     for (const e of picked) addEvent(chatId(p.id), { kind: e.kind, text: e.text, imported: true, ts: e.ts });
     if (picked.length) touchThread(p.id, picked[picked.length - 1].ts);
     copied += picked.length;
@@ -306,7 +303,9 @@ function switchProvider(a: Agent, to: RealProvider) {
 export const HANDOFF_MAX = 12_000;
 const HANDOFF_DIFF = 8000;
 const one = (s: string, n: number) => {
-  const t = String(s ?? '').replace(/\s+/g, ' ').trim();
+  const t = String(s ?? '')
+    .replace(/\s+/g, ' ')
+    .trim();
   return t.length > n ? t.slice(0, n - 1) + '…' : t;
 };
 
@@ -336,7 +335,14 @@ export async function handoffBlock(a: Agent, from: Provider, withBrief: boolean)
     const lines = calls.map((c) => {
       const d = describeTool(c.toolName ?? '', c.input);
       const r = results.get(c.toolId);
-      const out = r ? `${r.isError ? 'error: ' : ''}${one(String(r.text ?? '').split('\n').find((l) => l.trim()) ?? '', 140)}` : 'no result (it was cut off)';
+      const out = r
+        ? `${r.isError ? 'error: ' : ''}${one(
+            String(r.text ?? '')
+              .split('\n')
+              .find((l) => l.trim()) ?? '',
+            140,
+          )}`
+        : 'no result (it was cut off)';
       return `- ${one(`${d.label} ${d.detail}`, 160)} → ${out}`;
     });
     parts.push(`<last_tool_calls>\n${lines.join('\n')}\n</last_tool_calls>`);
@@ -387,12 +393,12 @@ export function createWorker(opts: {
   modelWhy?: string;
   access?: Access[];
   /** May build, change and fix n8n workflows. */
-  n8n?: "local" | "cloud";
+  n8n?: 'local' | 'cloud';
   /** A quick job; `prompt` already holds its inputs, `shown` is what the transcript shows instead. */
   quick?: { json: boolean; inputs: string[]; shown: string };
 }): Agent {
   const project = state.projects.find((p) => p.id === opts.projectId);
-  const provider = opts.quick ? 'local' : opts.provider ?? state.settings.defaultWorkerProvider;
+  const provider = opts.quick ? 'local' : (opts.provider ?? state.settings.defaultWorkerProvider);
   const cwd = project?.path ?? path.join(WORKSPACES, '_scratch');
   fs.mkdirSync(cwd, { recursive: true });
   const model = opts.model;
@@ -630,7 +636,7 @@ function pmPump() {
   const thread = threadFor(pmInbox[0].thread);
   const chosen = state.settings.pmProvider;
   // Chief's own provider is out of usage: run on another one for now, or wait for the reset.
-  const want = isLimited(chosen) ? fallbackFor(p, chosen) ?? chosen : chosen;
+  const want = isLimited(chosen) ? (fallbackFor(p, chosen) ?? chosen) : chosen;
   if (isLimited(want)) {
     if (!pmHeldSince) {
       pmHeldSince = Date.now();
@@ -645,7 +651,7 @@ function pmPump() {
   // One conversation per turn: the first waiting item's, with everything else waiting for it.
   const firstBot = pmInbox[0].kind === 'bot';
   const items: typeof pmInbox = [];
-  for (let i = 0; i < pmInbox.length; ) {
+  for (let i = 0; i < pmInbox.length;) {
     const it = pmInbox[i];
     if ((it.kind === 'bot') === firstBot && threadFor(it.thread) === thread) items.push(...pmInbox.splice(i, 1));
     else i++;
@@ -683,7 +689,7 @@ function pmPump() {
   if (!from && retry) moved = `Your last turn was cut off when the usage limit ran out; it has reset now.${partly}`;
   if (from) {
     handoff.delete(p.id);
-    const since = p.sessionLive ? p.savedSessions?.[from]?.at ?? 0 : 0;
+    const since = p.sessionLive ? (p.savedSessions?.[from]?.at ?? 0) : 0;
     const users = new Set(items.filter((i) => i.kind === 'user').map((i) => i.text));
     const chat = recentChat(thread, since, users);
     const why = isLimited(from) ? `${usedUp(from)}, so you are now running on ${PROVIDER_NAME[p.provider]}` : `You are back on ${PROVIDER_NAME[p.provider]}`;
@@ -815,8 +821,7 @@ function startTurn(agent: Agent, message: string, retried = false) {
         checkLimits(agent);
         const d = describeTool(n.name, n.input);
         agent.activity = d.detail ? `${d.label} · ${d.detail}` : d.label;
-        if (!n.parent && (n.name === 'Agent' || n.name === 'Task'))
-          agent.subagents.push({ id: n.toolId, label: d.detail || 'Subagent', done: false });
+        if (!n.parent && (n.name === 'Agent' || n.name === 'Task')) agent.subagents.push({ id: n.toolId, label: d.detail || 'Subagent', done: false });
         addEvent(evId(agent), { kind: 'tool', toolId: n.toolId, toolName: n.name, input: n.input, parentToolId: n.parent });
         break;
       }
@@ -905,185 +910,186 @@ function startTurn(agent: Agent, message: string, retried = false) {
   }
 
   function launch() {
-  const handle = runTurn({
-    provider: agent.provider,
-    role: agent.role,
-    maxBudgetUsd: agent.role === 'worker' && !agent.quick ? state.settings.agentLimits.costUsd : undefined,
-    prompt,
-    systemPrompt: agent.role === 'pm' ? PM_SYSTEM : workerSystem(agent, project),
-    cwd: agent.cwd,
-    sessionId: agent.sessionId,
-    resume,
-    model: (agent.role === 'worker' ? agent.model || workerDefaultModel(agent.provider) : agent.model) || undefined,
-    localBaseUrl: state.settings.localBaseUrl,
-    // Chief reads email and calendar itself; a worker only gets what it was granted, and only on Claude.
-    gate: agent.provider === 'codex' || agent.quick ? null : gateFor(agent),
-    n8nUrl: agent.provider === 'claude' ? n8nProxyFor(agent) : null,
-    quick: agent.quick ? { json: agent.quick.json } : undefined,
-    // Claude Code gives up on a tool call after a minute unless told otherwise; approvals wait longer.
-    approvalWaitMs: (Math.max(1, state.settings.approvalTimeoutMin) + 5) * 60_000,
-    // Connectors: claude.ai-only ones load inside Claude Code (access); the rest come through
-    // Chief's proxy (connectorsUrl), for any provider. Chief itself reads; workers get their grants.
-    access:
-      agent.role === 'pm'
-        ? inBotTurn()
-          ? []
-          : pmAccess()
-        : (agent.access ?? []).filter((a) => !grantProblem(a, state.settings.approvals !== 'off')),
-    connectorsUrl: agent.quick ? null : agent.role === 'pm' ? (inBotTurn() || !pmAccess().length ? null : connectorsUrlFor(agent)) : hubGrants(agent.access).length ? connectorsUrlFor(agent) : null,
-    autonomy: state.settings.autonomy,
-    mcpUrl,
-    webMcpUrl,
-    onEvent,
-    callTool,
-  });
-  handles.set(agent.id, handle);
+    const handle = runTurn({
+      provider: agent.provider,
+      role: agent.role,
+      maxBudgetUsd: agent.role === 'worker' && !agent.quick ? state.settings.agentLimits.costUsd : undefined,
+      prompt,
+      systemPrompt: agent.role === 'pm' ? PM_SYSTEM : workerSystem(agent, project),
+      cwd: agent.cwd,
+      sessionId: agent.sessionId,
+      resume,
+      model: (agent.role === 'worker' ? agent.model || workerDefaultModel(agent.provider) : agent.model) || undefined,
+      localBaseUrl: state.settings.localBaseUrl,
+      // Chief reads email and calendar itself; a worker only gets what it was granted, and only on Claude.
+      gate: agent.provider === 'codex' || agent.quick ? null : gateFor(agent),
+      n8nUrl: agent.provider === 'claude' ? n8nProxyFor(agent) : null,
+      quick: agent.quick ? { json: agent.quick.json } : undefined,
+      // Claude Code gives up on a tool call after a minute unless told otherwise; approvals wait longer.
+      approvalWaitMs: (Math.max(1, state.settings.approvalTimeoutMin) + 5) * 60_000,
+      // Connectors: claude.ai-only ones load inside Claude Code (access); the rest come through
+      // Chief's proxy (connectorsUrl), for any provider. Chief itself reads; workers get their grants.
+      access: agent.role === 'pm' ? (inBotTurn() ? [] : pmAccess()) : (agent.access ?? []).filter((a) => !grantProblem(a, state.settings.approvals !== 'off')),
+      connectorsUrl: agent.quick ? null : agent.role === 'pm' ? (inBotTurn() || !pmAccess().length ? null : connectorsUrlFor(agent)) : hubGrants(agent.access).length ? connectorsUrlFor(agent) : null,
+      autonomy: state.settings.autonomy,
+      mcpUrl,
+      webMcpUrl,
+      onEvent,
+      callTool,
+    });
+    handles.set(agent.id, handle);
 
-  handle.done.then(({ code, stderr }) => {
-    handles.delete(agent.id);
-    // Its turn is over, so nothing is waiting on an answer any more: clear its open approvals
-    // (e.g. a tool call that gave up waiting) instead of leaving them in the user's inbox.
-    if (agent.role === 'worker') cancelFor(agent.id);
-    if (agent.role === 'worker' && !agent.quick) void afterSnapshot(agent);
-    const stoppedByUser = stopping.delete(agent.id);
-    const res = result as Extract<Norm, { kind: 'result' }> | null;
-    // A limit (Settings › Models) ended the turn: Chief's own stop, or Claude Code's budget cap.
-    const budgetHit = agent.role === 'worker' && !stoppedByUser && /max[_ -]?budget|budget (limit|exceeded)|exceeded.*budget/i.test(`${res?.text ?? ''} ${lastError} ${stderr ?? ''}`);
-    const limitReason = limitStops.get(agent.id) ?? (budgetHit ? `the cost limit of $${state.settings.agentLimits.costUsd} per turn` : '');
-    limitStops.delete(agent.id);
-    turnInfo.delete(agent.id);
-    const wasStopped = stoppedByUser && !limitReason;
-    const ok = !wasStopped && !limitReason && !!res && !res.isError;
-    const failure = limitReason
-      ? `Stopped at ${limitReason} (Settings › Models). Decide whether it needs more room: message it to continue (a new turn gets a fresh allowance), or narrow the job.`
-      : ok || wasStopped
-        ? ''
-        : res?.text || lastError || stderr || `The agent process exited with code ${code} before finishing.`;
+    handle.done.then(({ code, stderr }) => {
+      handles.delete(agent.id);
+      // Its turn is over, so nothing is waiting on an answer any more: clear its open approvals
+      // (e.g. a tool call that gave up waiting) instead of leaving them in the user's inbox.
+      if (agent.role === 'worker') cancelFor(agent.id);
+      if (agent.role === 'worker' && !agent.quick) void afterSnapshot(agent);
+      const stoppedByUser = stopping.delete(agent.id);
+      const res = result as Extract<Norm, { kind: 'result' }> | null;
+      // A limit (Settings › Models) ended the turn: Chief's own stop, or Claude Code's budget cap.
+      const budgetHit = agent.role === 'worker' && !stoppedByUser && /max[_ -]?budget|budget (limit|exceeded)|exceeded.*budget/i.test(`${res?.text ?? ''} ${lastError} ${stderr ?? ''}`);
+      const limitReason = limitStops.get(agent.id) ?? (budgetHit ? `the cost limit of $${state.settings.agentLimits.costUsd} per turn` : '');
+      limitStops.delete(agent.id);
+      turnInfo.delete(agent.id);
+      const wasStopped = stoppedByUser && !limitReason;
+      const ok = !wasStopped && !limitReason && !!res && !res.isError;
+      const failure = limitReason
+        ? `Stopped at ${limitReason} (Settings › Models). Decide whether it needs more room: message it to continue (a new turn gets a fresh allowance), or narrow the job.`
+        : ok || wasStopped
+          ? ''
+          : res?.text || lastError || stderr || `The agent process exited with code ${code} before finishing.`;
 
-    // It worked, so whatever limit Chief thought this provider had is over.
-    if (ok && isLimited(agent.provider)) clearLimit(agent.provider);
-    // The subscription's usage limit is used up: move the work to another provider, or hold it.
-    const lim = limit as Extract<Norm, { kind: 'limit' }> | null;
-    if (!ok && !wasStopped && !limitReason && agent.provider !== 'mock' && (lim || isLimitText(failure) || isLimitText(lastError))) {
-      limitHit(agent, { resetsAt: lim?.resetsAt, kind: lim?.type, text: [failure, lastError].find(isLimitText) || failure });
+      // It worked, so whatever limit Chief thought this provider had is over.
+      if (ok && isLimited(agent.provider)) clearLimit(agent.provider);
+      // The subscription's usage limit is used up: move the work to another provider, or hold it.
+      const lim = limit as Extract<Norm, { kind: 'limit' }> | null;
+      if (!ok && !wasStopped && !limitReason && agent.provider !== 'mock' && (lim || isLimitText(failure) || isLimitText(lastError))) {
+        limitHit(agent, { resetsAt: lim?.resetsAt, kind: lim?.type, text: [failure, lastError].find(isLimitText) || failure });
+        agent.activity = '';
+        agent.subagents.forEach((s) => (s.done = true));
+        if (agent.role === 'pm') {
+          agent.status = 'done';
+          changed();
+          // Try the same request again, on another provider if there is one; pmPump decides.
+          pmInbox.unshift(...pmItems);
+          pmRetry = true;
+          return pmPump();
+        }
+        const to = fallbackFor(agent);
+        if (to) {
+          switchProvider(agent, to);
+          if (!canStart(agent)) {
+            inbox.set(agent.id, [message, ...(inbox.get(agent.id) ?? [])].filter(Boolean));
+            agent.status = 'queued';
+            agent.activity = 'Waiting for a free slot';
+            changed();
+            return schedule();
+          }
+          return startTurn(agent, message, true);
+        }
+        // Nowhere to go: wait, and carry on (same conversation) once the limit resets.
+        inbox.set(agent.id, [
+          'Your usage limit stopped you partway through. It has reset now: check what you already did and carry on.',
+          ...(message ? [message] : []),
+          ...(inbox.get(agent.id) ?? []),
+        ]);
+        agent.status = 'queued';
+        agent.activity = waitingFor(agent.provider);
+        addEvent(evId(agent), { kind: 'notice', text: `${usedUp(agent.provider)}. This agent carries on when it resets.` });
+        notePM(
+          `Agent ${agent.id} "${agent.name}" stopped partway: ${usedUp(agent.provider)} and no other provider can take over${agent.access?.length ? ' (it has access to a connector that only works on Claude)' : ''}. It carries on by itself when the limit resets; nothing for you to do unless the user wants it sooner.`,
+        );
+        changed();
+        return schedule();
+      }
+
+      // The CLI and Chief can disagree about whether a session exists (e.g. a first turn that died
+      // before the session was saved). Flip our belief and try once more.
+      if (!ok && !wasStopped && !limitReason && !retried && viaClaude(agent)) {
+        const missing = /no conversation found/i.test(failure);
+        const taken = /already in use/i.test(failure);
+        if (missing || taken) {
+          agent.sessionLive = taken;
+          if (missing) agent.sessionId = randomUUID();
+          return startTurn(agent, message, true);
+        }
+      }
+
+      agent.endedAt = Date.now();
+      agent.updatedAt = agent.endedAt;
       agent.activity = '';
       agent.subagents.forEach((s) => (s.done = true));
-      if (agent.role === 'pm') {
+      if (ok) {
         agent.status = 'done';
-        changed();
-        // Try the same request again, on another provider if there is one; pmPump decides.
-        pmInbox.unshift(...pmItems);
-        pmRetry = true;
+        agent.autoResumed = undefined;
+        if (!agent.quick) agent.sessionLive = true;
+        agent.turns++;
+        agent.result = res!.text || lastText;
+        addEvent(evId(agent), { kind: 'result', text: 'Finished' });
+      } else if (wasStopped) {
+        agent.status = agent.role === 'pm' ? 'done' : 'stopped';
+        if (agent.role === 'worker') addEvent(evId(agent), { kind: 'result', text: 'Stopped', isError: true });
+      } else {
+        agent.status = 'failed';
+        agent.error = failure;
+        if (failure.trim() !== lastText.trim()) addEvent(evId(agent), { kind: 'error', text: failure });
+        addEvent(evId(agent), { kind: 'result', text: 'Failed', isError: true });
+      }
+      changed();
+
+      if (agent.role === 'pm') {
+        finishBotTurn(ok, ok ? agent.result : wasStopped ? 'Stopped before answering.' : `Chief couldn't answer: ${agent.error}`);
+        pmLinks = [];
+        touchThread(state.pmActiveThread || 'main');
+        // Chief's answer in the turn that created a project belongs to the project's conversation too.
+        if (ok && agent.result.trim()) for (const id of madeThisTurn) addEvent(chatId(id), { kind: 'text', text: agent.result, imported: true });
+        madeThisTurn = [];
+        // Chief speaking up on its own (not answering you) is what you'd want to hear about.
+        if (ok && pmTrigger !== 'user' && agent.result.trim())
+          notify({
+            title:
+              pmTrigger === 'bot'
+                ? `Chief answered ${[...new Set(pmItems.flatMap((i) => (i.bot ? [i.bot.from] : [])))].join(', ')}`
+                : pmItems.some((i) => i.text.startsWith('Check-in ('))
+                  ? 'Chief check-in'
+                  : currentProjectId()
+                    ? `Chief · ${projectName(state.pmActiveThread)}`
+                    : 'Chief',
+            body: agent.result,
+            reason: pmTrigger === 'scheduled' ? 'scheduled' : 'update',
+          });
         return pmPump();
       }
-      const to = fallbackFor(agent);
-      if (to) {
-        switchProvider(agent, to);
-        if (!canStart(agent)) {
-          inbox.set(agent.id, [message, ...(inbox.get(agent.id) ?? [])].filter(Boolean));
-          agent.status = 'queued';
-          agent.activity = 'Waiting for a free slot';
-          changed();
-          return schedule();
-        }
-        return startTurn(agent, message, true);
+
+      const pending = inbox.get(agent.id);
+      if (!wasStopped && pending?.length) {
+        inbox.delete(agent.id);
+        return startTurn(agent, pending.join('\n\n'));
       }
-      // Nowhere to go: wait, and carry on (same conversation) once the limit resets.
-      inbox.set(agent.id, ['Your usage limit stopped you partway through. It has reset now: check what you already did and carry on.', ...(message ? [message] : []), ...(inbox.get(agent.id) ?? [])]);
-      agent.status = 'queued';
-      agent.activity = waitingFor(agent.provider);
-      addEvent(evId(agent), { kind: 'notice', text: `${usedUp(agent.provider)}. This agent carries on when it resets.` });
-      notePM(`Agent ${agent.id} "${agent.name}" stopped partway: ${usedUp(agent.provider)} and no other provider can take over${agent.access?.length ? ' (it has access to a connector that only works on Claude)' : ''}. It carries on by itself when the limit resets; nothing for you to do unless the user wants it sooner.`);
-      changed();
-      return schedule();
-    }
-
-    // The CLI and Chief can disagree about whether a session exists (e.g. a first turn that died
-    // before the session was saved). Flip our belief and try once more.
-    if (!ok && !wasStopped && !limitReason && !retried && viaClaude(agent)) {
-      const missing = /no conversation found/i.test(failure);
-      const taken = /already in use/i.test(failure);
-      if (missing || taken) {
-        agent.sessionLive = taken;
-        if (missing) agent.sessionId = randomUUID();
-        return startTurn(agent, message, true);
+      if (!wasStopped) emitAgent(agent);
+      // Chief is waiting on this quick job in its run_quick call: the answer goes back there.
+      const waiter = quickWaiters.get(agent.id);
+      if (waiter) {
+        quickWaiters.delete(agent.id);
+        waiter(agent);
+        return schedule();
       }
-    }
-
-    agent.endedAt = Date.now();
-    agent.updatedAt = agent.endedAt;
-    agent.activity = '';
-    agent.subagents.forEach((s) => (s.done = true));
-    if (ok) {
-      agent.status = 'done';
-      agent.autoResumed = undefined;
-      if (!agent.quick) agent.sessionLive = true;
-      agent.turns++;
-      agent.result = res!.text || lastText;
-      addEvent(evId(agent), { kind: 'result', text: 'Finished' });
-    } else if (wasStopped) {
-      agent.status = agent.role === 'pm' ? 'done' : 'stopped';
-      if (agent.role === 'worker') addEvent(evId(agent), { kind: 'result', text: 'Stopped', isError: true });
-    } else {
-      agent.status = 'failed';
-      agent.error = failure;
-      if (failure.trim() !== lastText.trim()) addEvent(evId(agent), { kind: 'error', text: failure });
-      addEvent(evId(agent), { kind: 'result', text: 'Failed', isError: true });
-    }
-    changed();
-
-    if (agent.role === 'pm') {
-      finishBotTurn(ok, ok ? agent.result : wasStopped ? 'Stopped before answering.' : `Chief couldn't answer: ${agent.error}`);
-      pmLinks = [];
-      touchThread(state.pmActiveThread || 'main');
-      // Chief's answer in the turn that created a project belongs to the project's conversation too.
-      if (ok && agent.result.trim()) for (const id of madeThisTurn) addEvent(chatId(id), { kind: 'text', text: agent.result, imported: true });
-      madeThisTurn = [];
-      // Chief speaking up on its own (not answering you) is what you'd want to hear about.
-      if (ok && pmTrigger !== 'user' && agent.result.trim())
-        notify({
-          title:
-            pmTrigger === 'bot'
-              ? `Chief answered ${[...new Set(pmItems.flatMap((i) => (i.bot ? [i.bot.from] : [])))].join(', ')}`
-              : pmItems.some((i) => i.text.startsWith('Check-in ('))
-                ? 'Chief check-in'
-                : currentProjectId()
-                  ? `Chief · ${projectName(state.pmActiveThread)}`
-                  : 'Chief',
-          body: agent.result,
-          reason: pmTrigger === 'scheduled' ? 'scheduled' : 'update',
-        });
-      return pmPump();
-    }
-
-    const pending = inbox.get(agent.id);
-    if (!wasStopped && pending?.length) {
-      inbox.delete(agent.id);
-      return startTurn(agent, pending.join('\n\n'));
-    }
-    if (!wasStopped) emitAgent(agent);
-    // Chief is waiting on this quick job in its run_quick call: the answer goes back there.
-    const waiter = quickWaiters.get(agent.id);
-    if (waiter) {
-      quickWaiters.delete(agent.id);
-      waiter(agent);
-      return schedule();
-    }
-    if (!wasStopped) {
-      const project = state.projects.find((p) => p.id === agent.projectId);
-      const body = ok ? agent.result : agent.error;
-      // FACT:, SHIPPED: and FLAG: lines in the report go into the project's notebook.
-      const filed = ok && project && !agent.quick ? fileReport(agent, agent.result) : '';
-      if (filed) addEvent(evId(agent), { kind: 'notice', text: filed });
-      notifyPM(
-        `Agent ${agent.id} "${agent.name}"${project ? ` (project ${project.id} "${project.name}")` : ''}${agent.taskId ? ` on task ${agent.taskId}` : ''} ${ok ? 'finished' : 'FAILED'}.\n${ok ? 'Its report' : 'Error'}:\n${body.length > 8000 ? body.slice(0, 8000) + '\n… (truncated; use get_agent for more)' : body}${filed ? `\n\n(${filed})` : ''}`,
-        `${agent.name} ${ok ? 'finished' : 'failed'}`,
-        agent.botMessageIds,
-        agent.projectId,
-      );
-    }
-    schedule();
-  });
+      if (!wasStopped) {
+        const project = state.projects.find((p) => p.id === agent.projectId);
+        const body = ok ? agent.result : agent.error;
+        // FACT:, SHIPPED: and FLAG: lines in the report go into the project's notebook.
+        const filed = ok && project && !agent.quick ? fileReport(agent, agent.result) : '';
+        if (filed) addEvent(evId(agent), { kind: 'notice', text: filed });
+        notifyPM(
+          `Agent ${agent.id} "${agent.name}"${project ? ` (project ${project.id} "${project.name}")` : ''}${agent.taskId ? ` on task ${agent.taskId}` : ''} ${ok ? 'finished' : 'FAILED'}.\n${ok ? 'Its report' : 'Error'}:\n${body.length > 8000 ? body.slice(0, 8000) + '\n… (truncated; use get_agent for more)' : body}${filed ? `\n\n(${filed})` : ''}`,
+          `${agent.name} ${ok ? 'finished' : 'failed'}`,
+          agent.botMessageIds,
+          agent.projectId,
+        );
+      }
+      schedule();
+    });
   }
 }
 
@@ -1169,7 +1175,9 @@ export async function undoAgent(id: string) {
   const restored = await restore(agent.cwd, ed.before, paths);
   ed.undone = { at: Date.now(), snapshot: now };
   addEvent(evId(agent), { kind: 'notice', text: `You undid this agent’s changes (${restored} file${restored === 1 ? '' : 's'})` });
-  notePM(`The user undid the file changes of agent ${agent.id} "${agent.name}": ${paths.slice(0, 20).join(', ')}${paths.length > 20 ? ', …' : ''} are back to how they were before it started. Treat its work as not done unless the user says otherwise.`);
+  notePM(
+    `The user undid the file changes of agent ${agent.id} "${agent.name}": ${paths.slice(0, 20).join(', ')}${paths.length > 20 ? ', …' : ''} are back to how they were before it started. Treat its work as not done unless the user says otherwise.`,
+  );
   changed();
   return { restored, changedSince: paths.filter((p) => since.has(p)) };
 }
@@ -1179,7 +1187,11 @@ export async function redoAgent(id: string) {
   const agent = getAgent(id);
   const ed = agent?.edits;
   if (!agent || !ed?.undone) throw new Error('Nothing to redo');
-  const restored = await restore(agent.cwd, ed.undone.snapshot, ed.files.map((f) => f.path));
+  const restored = await restore(
+    agent.cwd,
+    ed.undone.snapshot,
+    ed.files.map((f) => f.path),
+  );
   ed.undone = undefined;
   addEvent(evId(agent), { kind: 'notice', text: `You put this agent’s changes back (${restored} file${restored === 1 ? '' : 's'})` });
   notePM(`The user put back the file changes of agent ${agent.id} "${agent.name}" that they had undone.`);
@@ -1217,7 +1229,10 @@ export function agentBrief(a: Agent, tail = 12) {
     plan: a.todos.length ? a.todos.map((t) => `[${t.status}] ${t.text}`) : undefined,
     report: a.result || undefined,
     files_changed: a.edits?.files.length
-      ? `${a.edits.undone ? 'UNDONE by the user: ' : ''}${a.edits.files.slice(0, 40).map((f) => `${f.status} ${f.path}`).join(', ')}${a.edits.files.length > 40 ? ', …' : ''}`
+      ? `${a.edits.undone ? 'UNDONE by the user: ' : ''}${a.edits.files
+          .slice(0, 40)
+          .map((f) => `${f.status} ${f.path}`)
+          .join(', ')}${a.edits.files.length > 40 ? ', …' : ''}`
       : undefined,
     error: a.error || undefined,
     turns: a.turns,

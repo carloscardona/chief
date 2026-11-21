@@ -24,9 +24,7 @@ export function parseWhen(raw: string): number {
 
 export function parseRepeat(kind: string | undefined, every?: number, weekdays?: unknown): Repeat | undefined {
   const n = Math.max(1, Math.round(Number(every) || 1));
-  const days = Array.isArray(weekdays)
-    ? [...new Set(weekdays.map((d) => (typeof d === 'number' ? d : WEEKDAYS[String(d).toLowerCase().slice(0, 3)])))].filter((d) => d >= 0 && d <= 6)
-    : [];
+  const days = Array.isArray(weekdays) ? [...new Set(weekdays.map((d) => (typeof d === 'number' ? d : WEEKDAYS[String(d).toLowerCase().slice(0, 3)])))].filter((d) => d >= 0 && d <= 6) : [];
   switch (kind ?? 'none') {
     case 'none':
       return undefined;
@@ -79,15 +77,7 @@ function minGap(r: Repeat | undefined) {
   if (r?.unit === 'hour' && r.every * 3_600_000 < MIN_GAP_MS) throw new Error('Recurring schedules can run at most once an hour.');
 }
 
-export function createSchedule(o: {
-  title: string;
-  kind: 'reminder' | 'task';
-  text: string;
-  at: number;
-  repeat?: Repeat;
-  projectId?: string;
-  origin: Schedule['origin'];
-}): Schedule {
+export function createSchedule(o: { title: string; kind: 'reminder' | 'task'; text: string; at: number; repeat?: Repeat; projectId?: string; origin: Schedule['origin'] }): Schedule {
   minGap(o.repeat);
   const now = Date.now();
   if (o.at < now - 60_000) throw new Error(`${new Date(o.at).toString()} is in the past. The current time is ${new Date(now).toString()}.`);
@@ -112,10 +102,7 @@ export function createSchedule(o: {
   return s;
 }
 
-export function updateSchedule(
-  s: Schedule,
-  patch: { title?: string; text?: string; at?: number; repeat?: Repeat | null; status?: 'active' | 'paused' },
-) {
+export function updateSchedule(s: Schedule, patch: { title?: string; text?: string; at?: number; repeat?: Repeat | null; status?: 'active' | 'paused' }) {
   if (patch.repeat !== undefined) {
     minGap(patch.repeat ?? undefined);
     s.repeat = patch.repeat ?? undefined;
@@ -166,11 +153,7 @@ export function fire(s: Schedule, due = Date.now(), byHand = false) {
   const now = Date.now();
   const late = now - due > LATE_MS;
   const project = state.projects.find((p) => p.id === s.projectId);
-  const lateNote = byHand
-    ? ' The user ran it by hand from the Upcoming list; its regular schedule is unchanged.'
-    : late
-      ? ` It was due ${fmtWhen(due, now)}, but Chief wasn't running then.`
-      : '';
+  const lateNote = byHand ? ' The user ran it by hand from the Upcoming list; its regular schedule is unchanged.' : late ? ` It was due ${fmtWhen(due, now)}, but Chief wasn't running then.` : '';
 
   if (s.kind === 'reminder') {
     const text = `**${s.title}**${s.text && s.text !== s.title ? `\n\n${s.text}` : ''}${late && !byHand ? `\n\n_${lateNote.trim()}_` : ''}`;

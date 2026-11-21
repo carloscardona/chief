@@ -26,7 +26,11 @@ const codexJson = JSON.stringify({
   ],
 });
 const codex = parseCodexModels(codexJson);
-t('codex: hidden models dropped, sorted by priority', codex.map((m) => m.id).join() === 'gpt-6.2-sol,gpt-6.1-sol,gpt-5.6-luna', codex.map((m) => m.id));
+t(
+  'codex: hidden models dropped, sorted by priority',
+  codex.map((m) => m.id).join() === 'gpt-6.2-sol,gpt-6.1-sol,gpt-5.6-luna',
+  codex.map((m) => m.id),
+);
 t('codex: names and notes kept', codex[0].label === 'GPT-6.2-Sol' && !!codex[0].note);
 t('codex: bad output gives an empty list', parseCodexModels('not json').length === 0);
 
@@ -62,7 +66,14 @@ t('clean: added de-duplicated and checked', cleaned.claude.added.join() === 'x',
 t('clean: providers not sent keep what they had', cleaned.codex === migrated.codex);
 
 // ---- saving with a default switched off resets it
-const s: any = { pmProvider: 'claude', pmModel: 'opus', claudeWorkerModel: 'sonnet', codexWorkerModel: 'gpt-5.6-luna', localModel: 'gemma-c', models: { ...emptyModelPrefs(), claude: { on: { opus: false }, added: [] }, local: { on: { 'gemma-c': false }, added: [] } } };
+const s: any = {
+  pmProvider: 'claude',
+  pmModel: 'opus',
+  claudeWorkerModel: 'sonnet',
+  codexWorkerModel: 'gpt-5.6-luna',
+  localModel: 'gemma-c',
+  models: { ...emptyModelPrefs(), claude: { on: { opus: false }, added: [] }, local: { on: { 'gemma-c': false }, added: [] } },
+};
 resetOffDefaults(s, health);
 t('reset: Chief’s model off → CLI default', s.pmModel === '');
 t('reset: model still on is kept', s.claudeWorkerModel === 'sonnet');

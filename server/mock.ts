@@ -56,7 +56,12 @@ async function mockPM(o: TurnOpts, emit: (n: Norm) => void, sleep: (ms: number) 
   await sleep(500);
 
   if (user) {
-    const name = user.split(/[.!?\n]/)[0].split(/\s+/).slice(0, 5).join(' ').replace(/^(i want to|i need to|help me|please)\s+/i, '');
+    const name = user
+      .split(/[.!?\n]/)[0]
+      .split(/\s+/)
+      .slice(0, 5)
+      .join(' ')
+      .replace(/^(i want to|i need to|help me|please)\s+/i, '');
     const title = name.charAt(0).toUpperCase() + name.slice(1);
     const project = await call('create_project', { name: title, description: user });
     const plan = await call('create_tasks', {
@@ -68,7 +73,13 @@ async function mockPM(o: TurnOpts, emit: (n: Norm) => void, sleep: (ms: number) 
       ],
     });
     await call('spawn_agent', { project_id: project.id, task_id: plan.tasks[0].id, name: 'Researcher', prompt: `Research for: ${user}`, why_model: 'Everyday research, so a balanced model' });
-    await call('spawn_agent', { project_id: project.id, task_id: plan.tasks[1].id, name: 'Builder', prompt: `Build a first version of: ${user}`, why_model: 'Coding with a few trade-offs, so the stronger model' });
+    await call('spawn_agent', {
+      project_id: project.id,
+      task_id: plan.tasks[1].id,
+      name: 'Builder',
+      prompt: `Build a first version of: ${user}`,
+      why_model: 'Coding with a few trade-offs, so the stronger model',
+    });
     await say(
       `I've set up **${title}** with three tasks and started two agents in parallel — a researcher mapping the landscape and a builder on the first draft. The review task starts once the draft lands. I'll report back as they finish.`,
       emit,
@@ -86,11 +97,7 @@ async function mockPM(o: TurnOpts, emit: (n: Norm) => void, sleep: (ms: number) 
             finished.push(`**${a.name}** finished “${t.title}”`);
           }
         }
-    await say(
-      finished.length ? `${finished.join('; ')}. Output is in the project workspace.` : 'Noted — nothing else needs to change right now.',
-      emit,
-      sleep,
-    );
+    await say(finished.length ? `${finished.join('; ')}. Output is in the project workspace.` : 'Noted — nothing else needs to change right now.', emit, sleep);
   }
   emit({ kind: 'result', text: '', isError: false, costUsd: 0, tokensIn: 1800, tokensOut: 240 });
 }

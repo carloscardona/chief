@@ -54,7 +54,13 @@ rl.on('line', (l) => {
   { mode: 0o755 },
 );
 // stand-in Claude: what Claude Code would load (claude.ai connectors)
-const claudeTools = ['mcp__claude_ai_Airtable__list_bases', 'mcp__claude_ai_Google_Calendar__list_events', 'mcp__claude_ai_Google_Calendar__create_event', 'mcp__claude_ai_Slack__slack_send_message', 'mcp__claude_ai_Slack__slack_read_channel'];
+const claudeTools = [
+  'mcp__claude_ai_Airtable__list_bases',
+  'mcp__claude_ai_Google_Calendar__list_events',
+  'mcp__claude_ai_Google_Calendar__create_event',
+  'mcp__claude_ai_Slack__slack_send_message',
+  'mcp__claude_ai_Slack__slack_read_channel',
+];
 const init = { type: 'system', subtype: 'init', mcp_servers: [{ name: 'claude.ai Airtable' }, { name: 'claude.ai Google Calendar' }, { name: 'claude.ai Slack' }], tools: ['Bash', ...claudeTools] };
 fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\ncat > /dev/null\necho '${JSON.stringify(init)}'\nsleep 5\n`, { mode: 0o755 });
 process.env.PATH = `${bin}:${process.env.PATH}`;
@@ -66,7 +72,7 @@ const t = (label: string, good: boolean, got?: unknown) => {
 };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const until = async (f: () => boolean, ms = 10_000) => {
-  for (const end = Date.now() + ms; Date.now() < end; ) {
+  for (const end = Date.now() + ms; Date.now() < end;) {
     if (f()) return true;
     await sleep(20);
   }
@@ -98,7 +104,10 @@ t('a read-only label means it runs', hub.classify('anything', { readOnlyHint: tr
 t('a not-read-only label means it asks', hub.classify('list_things', { readOnlyHint: false }) === 'ask');
 t('without labels, reading verbs run and the rest ask', hub.classify('search_records') === 'read' && hub.classify('archive_thread') === 'ask' && hub.classify('do_it') === 'ask');
 t('secrets are never available, even when labelled read-only', hub.classify('list_secrets', { readOnlyHint: true }) === 'never');
-t('deleting a whole base or workspace is never available', hub.classify('delete_base') === 'never' && hub.classify('delete_workspace') === 'never' && hub.classify('delete_records_for_table') === 'ask');
+t(
+  'deleting a whole base or workspace is never available',
+  hub.classify('delete_base') === 'never' && hub.classify('delete_workspace') === 'never' && hub.classify('delete_records_for_table') === 'ask',
+);
 
 // ---- the catalog
 state.settings.connectors = { email: true, calendar: true, airtable: false } as any;
@@ -106,7 +115,11 @@ state.settings.connectorPrefs = {};
 await hub.refreshCatalog();
 await c.probeClaude(process.env, home);
 const cat = (id: string) => state.connectorCatalog.find((x) => x.id === id);
-t('ChatGPT apps are found through Codex', !!cat('airtable') && !!cat('gmail'), state.connectorCatalog.map((x) => x.id));
+t(
+  'ChatGPT apps are found through Codex',
+  !!cat('airtable') && !!cat('gmail'),
+  state.connectorCatalog.map((x) => x.id),
+);
 t('a connector on both accounts is reached through Chief (any agent)', cat('airtable')?.route === 'hub' && cat('airtable')!.sources.join() === 'chatgpt,claude', cat('airtable'));
 t('one only on Claude is Claude-only', cat('google_calendar')?.route === 'claude' && cat('slack')?.route === 'claude');
 t('Codex’s own MCP servers are found too; its internal ones are not', cat('beehiiv')?.sources.join() === 'codex' && !cat('node_repl') && !cat('plugin_creator'));
@@ -118,7 +131,10 @@ t('Airtable, off before, stays off; new connectors start off', cat('airtable')?.
 t('only connectors that are on count as ready', !state.connectorsReady.includes('airtable') && state.connectorsReady.includes('gmail'));
 hub.setPref('airtable', { mode: 'edit' });
 hub.setPref('airtable', { tool: 'delete_records_for_table', cls: 'never' });
-t('moving a tool changes its group', JSON.stringify(cat('airtable')?.counts) === '{"read":2,"ask":1,"never":3}' && hub.toolsOf('airtable').find((x) => x.name === 'delete_records_for_table')?.cls === 'never');
+t(
+  'moving a tool changes its group',
+  JSON.stringify(cat('airtable')?.counts) === '{"read":2,"ask":1,"never":3}' && hub.toolsOf('airtable').find((x) => x.name === 'delete_records_for_table')?.cls === 'never',
+);
 hub.setPref('airtable', { tool: 'delete_records_for_table', cls: null });
 t('… and back', JSON.stringify(cat('airtable')?.counts) === '{"read":2,"ask":2,"never":2}');
 
@@ -128,12 +144,23 @@ t('a connector that’s off can’t be granted', /switched off/.test(hub.grantPr
 hub.setPref('beehiiv', { mode: 'read' });
 t('read-only can’t be granted changes', /read only/.test(hub.grantProblem('beehiiv:edit', true)));
 t('changes need approvals on', /approvals/.test(hub.grantProblem('airtable:edit', false)) && hub.grantProblem('airtable:edit', true) === '');
-t('Claude-only grants are told apart', hub.claudeOnlyGrants(['google_calendar:read', 'airtable:read']).map((g) => g.id).join() === 'google_calendar');
+t(
+  'Claude-only grants are told apart',
+  hub
+    .claudeOnlyGrants(['google_calendar:read', 'airtable:read'])
+    .map((g) => g.id)
+    .join() === 'google_calendar',
+);
 
 // ---- Claude agents with a Claude-only connector
 const flags = c.claudeConnectorArgs({ connectors: {} }, ['google_calendar:edit']);
 const deny = flags.args[flags.args.indexOf('--disallowedTools') + 1]?.split(',') ?? [];
-t('Calendar (Claude-only): reading allowed, changing left to ask', flags.allowed.includes('mcp__claude_ai_Google_Calendar__list_events') && !flags.allowed.includes('mcp__claude_ai_Google_Calendar__create_event') && !deny.includes('mcp__claude_ai_Google_Calendar__create_event'));
+t(
+  'Calendar (Claude-only): reading allowed, changing left to ask',
+  flags.allowed.includes('mcp__claude_ai_Google_Calendar__list_events') &&
+    !flags.allowed.includes('mcp__claude_ai_Google_Calendar__create_event') &&
+    !deny.includes('mcp__claude_ai_Google_Calendar__create_event'),
+);
 t('… and other claude.ai connectors are switched off', deny.includes('mcp__claude_ai_Slack') && deny.includes('mcp__claude_ai_Airtable'));
 const viaHub = c.claudeConnectorArgs({ connectors: {} }, ['airtable:read']);
 t('Airtable comes through Chief, so no claude.ai connector loads', viaHub.args.includes('--strict-mcp-config'));
@@ -187,7 +214,11 @@ t('one with Calendar (Claude-only) waits for Claude', fallbackFor({ role: 'worke
 const { snapshot } = await import('./prompts.ts');
 const pm: any = state.agents.find((a) => a.role === 'pm') ?? (state.agents.push({ id: 'pm', role: 'pm', name: 'Chief', provider: 'claude' } as any), state.agents.at(-1));
 let snap = snapshot(state);
-t('status lists connectors with ids and Claude-only ones', /connectors: .*airtable \(Airtable: read \+ changes via a worker with "airtable:edit"\)/.test(snap) && /google_calendar \(Google Calendar: .*Claude only\)/.test(snap), snap.split('\n').find((l) => l.startsWith('connectors:')));
+t(
+  'status lists connectors with ids and Claude-only ones',
+  /connectors: .*airtable \(Airtable: read \+ changes via a worker with "airtable:edit"\)/.test(snap) && /google_calendar \(Google Calendar: .*Claude only\)/.test(snap),
+  snap.split('\n').find((l) => l.startsWith('connectors:')),
+);
 pm.provider = 'codex';
 snap = snapshot(state);
 const warn = snap.split('\n').find((l) => l.startsWith('SOME CONNECTORS ARE OFF')) ?? '';
@@ -206,7 +237,13 @@ const fake = http.createServer((req, res) => {
     if (m.id === undefined) return void res.end();
     const r = (result: unknown) => res.end(JSON.stringify({ jsonrpc: '2.0', id: m.id, result }));
     if (m.method === 'initialize') return r({ protocolVersion: '2025-06-18', capabilities: { tools: {} } });
-    if (m.method === 'tools/list') return r({ tools: [{ name: 'search_wiki', description: 'Search', annotations: { readOnlyHint: true } }, { name: 'edit_page', description: 'Edit' }] });
+    if (m.method === 'tools/list')
+      return r({
+        tools: [
+          { name: 'search_wiki', description: 'Search', annotations: { readOnlyHint: true } },
+          { name: 'edit_page', description: 'Edit' },
+        ],
+      });
     if (m.method === 'tools/call') return r({ content: [{ type: 'text', text: `wiki:${m.params.name}` }] });
     r({});
   });

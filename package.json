@@ -10,6 +10,8 @@
     "build": "vite build",
     "start": "NODE_ENV=production tsx server/index.ts",
     "typecheck": "tsc --noEmit",
+    "format": "prettier --write server shared src",
+    "format:check": "prettier --check server shared src",
     "test": "scripts/test.sh",
     "demo": "CHIEF_MOCK=1 PORT=4487 CHIEF_HOME=.chief-demo tsx server/index.ts",
     "autostart": "scripts/autostart.sh install",
@@ -36,6 +38,7 @@
     "@types/react-dom": "^18.3.5",
     "@types/web-push": "^3.6.4",
     "@vitejs/plugin-react": "^4.3.4",
+    "prettier": "3.10.1",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2",
     "vite": "^6.0.5"

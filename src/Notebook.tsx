@@ -103,7 +103,12 @@ export function NotebookSection({ app, project }: { app: AppState; project: Proj
     <div key={e.id} className={`nb-row ${isOld(e) ? 'old' : ''}`}>
       {editing === e.id ? (
         <div className="nb-edit">
-          <input value={editText} onChange={(x) => setEditText(x.target.value)} autoFocus onKeyDown={(x) => x.key === 'Enter' && run({ action: 'edit', id: e.id, text: editText }, () => setEditing(null))} />
+          <input
+            value={editText}
+            onChange={(x) => setEditText(x.target.value)}
+            autoFocus
+            onKeyDown={(x) => x.key === 'Enter' && run({ action: 'edit', id: e.id, text: editText }, () => setEditing(null))}
+          />
           <button className="btn small" onClick={() => run({ action: 'edit', id: e.id, text: editText }, () => setEditing(null))}>
             Save
           </button>

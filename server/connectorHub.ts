@@ -60,9 +60,27 @@ interface Entry {
 }
 
 const catalog = new Map<string, Entry>();
-const normId = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
-const NAMES: Record<string, string> = { github: 'GitHub', monday_com: 'monday.com', chatgpt_space: 'ChatGPT Space', google_drive: 'Google Drive', google_calendar: 'Google Calendar', linkedin: 'LinkedIn', godaddy: 'GoDaddy' };
-const nameOf = (id: string, given?: string) => NAMES[id] ?? given ?? id.split('_').map((w) => w[0]?.toUpperCase() + w.slice(1)).join(' ');
+const normId = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_|_$/g, '');
+const NAMES: Record<string, string> = {
+  github: 'GitHub',
+  monday_com: 'monday.com',
+  chatgpt_space: 'ChatGPT Space',
+  google_drive: 'Google Drive',
+  google_calendar: 'Google Calendar',
+  linkedin: 'LinkedIn',
+  godaddy: 'GoDaddy',
+};
+const nameOf = (id: string, given?: string) =>
+  NAMES[id] ??
+  given ??
+  id
+    .split('_')
+    .map((w) => w[0]?.toUpperCase() + w.slice(1))
+    .join(' ');
 /** Codex's own servers and ChatGPT's internal apps: not the user's connectors. */
 const CODEX_INTERNAL = new Set(['codex_app', 'computer-use', 'cua_repl', 'node_repl', 'openai']);
 const APP_INTERNAL = new Set(['plugin_creator', 'plugin_management', 'safety_settings', 'codex_document_control', 'search_service']);
@@ -132,7 +150,8 @@ function rebuild() {
     if (e.hub) continue;
     for (const full of claudeInv.tools) if (full.startsWith(`mcp__${server}__`)) addTool(e, { name: full.slice(`mcp__${server}__`.length) });
   }
-  for (const e of catalog.values()) if (!e.tools.size && !e.error) e.error = e.sources.has('claude') ? 'No tools came through. It may need connecting again on claude.ai (Settings › Connectors).' : 'No tools came through.';
+  for (const e of catalog.values())
+    if (!e.tools.size && !e.error) e.error = e.sources.has('claude') ? 'No tools came through. It may need connecting again on claude.ai (Settings › Connectors).' : 'No tools came through.';
   publish();
 }
 
@@ -188,7 +207,9 @@ function publish() {
 export function toolsOf(id: string): ConnectorToolInfo[] {
   const e = catalog.get(id);
   if (!e) throw new Error('No such connector.');
-  return [...e.tools.values()].sort((a, b) => a.name.localeCompare(b.name)).map((t) => ({ name: t.name, description: t.description.slice(0, 300), auto: t.auto, cls: clsOf(e, t), readOnly: t.readOnly, destructive: t.destructive }));
+  return [...e.tools.values()]
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map((t) => ({ name: t.name, description: t.description.slice(0, 300), auto: t.auto, cls: clsOf(e, t), readOnly: t.readOnly, destructive: t.destructive }));
 }
 
 export const connectorName = (id: string) => catalog.get(id)?.name ?? nameOf(id);
@@ -328,7 +349,10 @@ export async function connectorRpc(agent: Agent, access: Access[] | undefined, m
       let note: string | undefined;
       if (cls === 'ask') {
         if (!ask) return reply(result('Changes can’t be approved right now, so this wasn’t done.', true));
-        const d = describe(e.id, t.name, args) ?? { summary: `${e.name}: ${t.name.replace(/_/g, ' ')}`, reason: t.destructive ? `Changes or deletes something in your ${e.name}` : `Changes something in your ${e.name}` };
+        const d = describe(e.id, t.name, args) ?? {
+          summary: `${e.name}: ${t.name.replace(/_/g, ' ')}`,
+          reason: t.destructive ? `Changes or deletes something in your ${e.name}` : `Changes something in your ${e.name}`,
+        };
         const r = await ask(agent, { tool: `connector:${e.id}:${t.name}`, summary: d.summary, reason: d.reason, input: args });
         if (!r.allow) return reply(result(r.message ?? 'The user didn’t approve this, so it wasn’t done.', true));
         if (r.input) {
@@ -375,7 +399,9 @@ function saveCustom(list: Custom[]) {
 
 /** Add (or replace) an MCP server: checks the address, lists its tools, keeps the token in the Keychain. */
 export async function addCustomServer(b: { name?: unknown; url?: unknown; token?: unknown }) {
-  const name = String(b.name ?? '').trim().slice(0, 60);
+  const name = String(b.name ?? '')
+    .trim()
+    .slice(0, 60);
   if (!name) throw new Error('Give the server a name.');
   const url = checkUrl(String(b.url ?? '')).toString();
   const token = String(b.token ?? '').trim();

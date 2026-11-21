@@ -99,7 +99,9 @@ function keepAside(file: string, why: string): string {
   try {
     fs.copyFileSync(file, copy, fs.constants.COPYFILE_EXCL);
   } catch (e: any) {
-    throw new Error(`Chief's saved state (${file}) can't be loaded because ${why}, and it couldn't be copied aside (${e?.message ?? e}). Chief won't start, so the file isn't overwritten. Fix or move it, then start Chief again.`);
+    throw new Error(
+      `Chief's saved state (${file}) can't be loaded because ${why}, and it couldn't be copied aside (${e?.message ?? e}). Chief won't start, so the file isn't overwritten. Fix or move it, then start Chief again.`,
+    );
   }
   return `Chief’s saved state couldn’t be loaded because ${why}, so it started empty. The original file was kept unchanged as ${copy}.`;
 }
@@ -155,8 +157,7 @@ function load(): AppState {
   };
   for (const m of state.botMessages) if (m.status === 'pending') Object.assign(m, { status: 'failed', reply: 'Chief restarted before answering. Send it again.', answeredAt: Date.now() });
   // An approval can't outlive the agent that was waiting for it.
-  for (const a of state.approvals)
-    if (a.status === 'pending') Object.assign(a, { status: 'expired', decidedBy: 'restart', decidedAt: Date.now() });
+  for (const a of state.approvals) if (a.status === 'pending') Object.assign(a, { status: 'expired', decidedBy: 'restart', decidedAt: Date.now() });
   // Nothing survives a restart mid-turn: the child processes are gone.
   for (const a of state.agents) {
     if (a.status === 'running' || a.status === 'queued') {
@@ -186,7 +187,24 @@ bus.setMaxListeners(200);
 let saveTimer: NodeJS.Timeout | null = null;
 function writeState() {
   saveTimer = null;
-  const { health: _h, mock: _m, remote: _r, pushDevices: _p, connectorsReady: _c, connectorCatalog: _cc, deviceRequests: _d, thisDevice: _t, bot: _b, botWebhook: _w, n8n: _n8, playbooks: _pb, nextCheckin: _nc, search: _se, notebooks: _nb, ...persisted } = state;
+  const {
+    health: _h,
+    mock: _m,
+    remote: _r,
+    pushDevices: _p,
+    connectorsReady: _c,
+    connectorCatalog: _cc,
+    deviceRequests: _d,
+    thisDevice: _t,
+    bot: _b,
+    botWebhook: _w,
+    n8n: _n8,
+    playbooks: _pb,
+    nextCheckin: _nc,
+    search: _se,
+    notebooks: _nb,
+    ...persisted
+  } = state;
   // Bot messages in the queue aren't kept: on restart they're answered as failed.
   persisted.pmInbox = state.pmInbox.filter((i) => i.kind !== 'bot');
   const tmp = STATE_FILE + '.tmp';
@@ -257,7 +275,10 @@ export function archiveEvents(agentId: string) {
 export function readArchivedEvents(agentId: string): AgentEvent[] {
   let names: string[] = [];
   try {
-    names = fs.readdirSync(ARCHIVE_DIR).filter((n) => n.startsWith(`${agentId}-`) && n.endsWith('.jsonl')).sort();
+    names = fs
+      .readdirSync(ARCHIVE_DIR)
+      .filter((n) => n.startsWith(`${agentId}-`) && n.endsWith('.jsonl'))
+      .sort();
   } catch {
     return [];
   }

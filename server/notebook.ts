@@ -46,7 +46,7 @@ function parseEntry(line: string): NotebookEntry | null {
     else if (/^withdrawn$/i.test(p)) e.superseded = 'withdrawn';
     else if (/^(user|chief|agent \S+)$/i.test(p) && text.length) e.source = p;
     else if (kind === 'flag' && /^open$/i.test(p)) e.status = 'open';
-    else if (kind === 'flag' && (x = /^resolved (\d{4}-\d{2}-\d{2})$/i.exec(p))) (e.status = 'resolved'), (e.resolvedOn = x[1]);
+    else if (kind === 'flag' && (x = /^resolved (\d{4}-\d{2}-\d{2})$/i.exec(p))) ((e.status = 'resolved'), (e.resolvedOn = x[1]));
     else if (kind === 'flag' && (x = /^waiting on (user|external|agent)$/i.exec(p))) e.waitingOn = x[1].toLowerCase() as NotebookEntry['waitingOn'];
     else if (kind === 'flag' && (x = /^task (\S+)$/i.exec(p))) e.task = x[1];
     else text.push(p);
@@ -54,7 +54,7 @@ function parseEntry(line: string): NotebookEntry | null {
   let t = text.join(SEP).replace(/^~~(.*)~~$/, '$1');
   if (kind === 'flag') {
     const r = / → (.*)$/.exec(t);
-    if (r) (e.resolution = r[1]), (t = t.slice(0, r.index));
+    if (r) ((e.resolution = r[1]), (t = t.slice(0, r.index)));
     e.status ??= e.resolution ? 'resolved' : 'open';
   }
   e.text = t;
@@ -128,7 +128,12 @@ export function serializeNotebook(nb: Parsed, projectName: string): string {
     out.push('');
   }
   if (nb.other.length) out.push(...nb.other, '');
-  return out.join('\n').replace(/\n{3,}/g, '\n\n').trimEnd() + '\n';
+  return (
+    out
+      .join('\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trimEnd() + '\n'
+  );
 }
 
 // ---------------------------------------------------------------- reading and writing
@@ -391,7 +396,8 @@ export function fileReport(agent: Agent, report: string): string {
         have.add(clean(body).toLowerCase());
         done.facts++;
       } else if (kind === 'SHIPPED') {
-        const [, file, what] = linked && !/^https?:/.test(linked[2]) ? [null, linked[2].replace(/^file:\/\//, ''), plainLine(linked[3])] : (/^`?([^`—]+?)`?\s*(?:—|–| - )\s*(.*)$/.exec(body) ?? [null, body, '']);
+        const [, file, what] =
+          linked && !/^https?:/.test(linked[2]) ? [null, linked[2].replace(/^file:\/\//, ''), plainLine(linked[3])] : (/^`?([^`—]+?)`?\s*(?:—|–| - )\s*(.*)$/.exec(body) ?? [null, body, '']);
         const abs = path.resolve(p.path, String(file).trim());
         if (!(abs === p.path || abs.startsWith(p.path + path.sep)) || !fs.existsSync(abs)) {
           done.skipped.push(`SHIPPED ${file} (not a file in the project folder)`);
@@ -410,7 +416,11 @@ export function fileReport(agent: Agent, report: string): string {
       done.skipped.push(`${kind} (${e.message})`);
     }
   }
-  const parts = [done.facts && `${done.facts} fact${done.facts > 1 ? 's' : ''}`, done.shipped && `${done.shipped} shipped`, done.flags.length && `${done.flags.length} flag${done.flags.length > 1 ? 's' : ''} (${done.flags.join(', ')})`].filter(Boolean);
+  const parts = [
+    done.facts && `${done.facts} fact${done.facts > 1 ? 's' : ''}`,
+    done.shipped && `${done.shipped} shipped`,
+    done.flags.length && `${done.flags.length} flag${done.flags.length > 1 ? 's' : ''} (${done.flags.join(', ')})`,
+  ].filter(Boolean);
   return [parts.length ? `Filed to the notebook: ${parts.join(', ')}.` : '', done.skipped.length ? `Not filed: ${done.skipped.join('; ')}.` : ''].filter(Boolean).join(' ');
 }
 
@@ -465,21 +475,25 @@ export function snapshotLines(p: Project): string[] {
   const n = (k: NoteKind) => cur.filter((e) => e.kind === k).length;
   const flags = openFlags(nb);
   if (!nb.exists && !cur.length) return ['  notebook: empty'];
-  const lines = [`  notebook: ${n('decision')} decisions, ${n('fact')} facts, ${n('shipped')} shipped, ${flags.length} open flag${flags.length === 1 ? '' : 's'}${nb.notes ? ', notes' : ''} (read_notebook)`];
+  const lines = [
+    `  notebook: ${n('decision')} decisions, ${n('fact')} facts, ${n('shipped')} shipped, ${flags.length} open flag${flags.length === 1 ? '' : 's'}${nb.notes ? ', notes' : ''} (read_notebook)`,
+  ];
   for (const f of flags) lines.push(`  flag ${f.id} open since ${f.date}, waiting on ${f.waitingOn ?? 'user'}${f.task ? `, task ${f.task}` : ''}: ${f.text.slice(0, 160)}`);
   return lines;
 }
 
 /** Open flags across projects, for check-ins. */
 export function allOpenFlags(): { project: Project; flag: NotebookEntry }[] {
-  return state.projects.filter((p) => p.status !== 'done').flatMap((p) => {
-    try {
-      const nb = readNotebook(p);
-      return nb.error ? [] : openFlags(nb).map((flag) => ({ project: p, flag }));
-    } catch {
-      return [];
-    }
-  });
+  return state.projects
+    .filter((p) => p.status !== 'done')
+    .flatMap((p) => {
+      try {
+        const nb = readNotebook(p);
+        return nb.error ? [] : openFlags(nb).map((flag) => ({ project: p, flag }));
+      } catch {
+        return [];
+      }
+    });
 }
 
 /** For read_notebook. */

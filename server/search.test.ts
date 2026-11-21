@@ -39,13 +39,24 @@ const ddg = `
   <a class="result__snippet" href="#">255 Sands Ave, Las Vegas</a>
 </div>`;
 const r = search.parseDuckDuckGo(ddg);
-t('ddg: ad dropped, two results', r.length === 2, r.map((x) => x.url));
+t(
+  'ddg: ad dropped, two results',
+  r.length === 2,
+  r.map((x) => x.url),
+);
 t('ddg: title tags removed', r[0].title === 'John Mayer Tickets | Sphere', r[0].title);
 t('ddg: snippet entities decoded', r[0].snippet === "John Mayer will perform at Sphere & more '27", r[0].snippet);
 t('ddg: wrapped link unwrapped', r[1].url === 'https://example.com/sphere?a=1', r[1].url);
 
 // ---- Brave's JSON
-const b = search.parseBrave({ web: { results: [{ title: 'Sphere <strong>Las Vegas</strong>', url: 'https://www.thesphere.com/', description: 'The venue' }, { title: 'bad', url: 'javascript:alert(1)' }] } });
+const b = search.parseBrave({
+  web: {
+    results: [
+      { title: 'Sphere <strong>Las Vegas</strong>', url: 'https://www.thesphere.com/', description: 'The venue' },
+      { title: 'bad', url: 'javascript:alert(1)' },
+    ],
+  },
+});
 t('brave: parsed, bad links dropped', b.length === 1 && b[0].title === 'Sphere Las Vegas' && b[0].snippet === 'The venue', b);
 t('brave: empty reply → no results', search.parseBrave({}).length === 0);
 
@@ -128,7 +139,10 @@ t('shrink: keeps the start and the end, with a marker', cutText.length < 6300 &&
 t('shrink: short results are untouched', tmod.shrink('hello') === 'hello');
 const callVia = async (h: any, name: string) => {
   let body: any;
-  await h({ method: 'POST', body: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: {} } } }, { json: (o: any) => (body = o), status: () => ({ end() {} }), set: () => ({ end() {} }) });
+  await h(
+    { method: 'POST', body: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: {} } } },
+    { json: (o: any) => (body = o), status: () => ({ end() {} }), set: () => ({ end() {} }) },
+  );
   return body.result.content[0].text as string;
 };
 (tmod.workerTools as any).big_test = { description: 'x', schema: {}, run: () => big };
@@ -139,7 +153,10 @@ delete (tmod.workerTools as any).big_test;
 delete (tmod.tools as any).big_test;
 const { workerSystem } = await import('./prompts.ts');
 const w = (provider: string) => workerSystem({ id: 'a', provider, cwd: '/tmp/x', access: [] } as any);
-t('local workers are told to keep output small; Claude and Codex workers aren\'t', /Pipe long command output/.test(w('local')) && !/Pipe long command output/.test(w('claude')) && !/Pipe long command output/.test(w('codex')));
+t(
+  "local workers are told to keep output small; Claude and Codex workers aren't",
+  /Pipe long command output/.test(w('local')) && !/Pipe long command output/.test(w('claude')) && !/Pipe long command output/.test(w('codex')),
+);
 
 console.log(fails ? `\n${fails} failed` : '\nall passed');
 process.exit(fails ? 1 : 0);

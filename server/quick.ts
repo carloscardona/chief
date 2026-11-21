@@ -56,15 +56,24 @@ export async function gatherInputs(inputs: QuickInputs, root: string): Promise<{
   }
   const text = parts.join('\n\n');
   if (text.length > MAX_INPUT_CHARS)
-    throw new Error(`The inputs come to about ${Math.round(text.length / 4000)}k tokens; quick jobs take up to ${MAX_INPUT_CHARS / 4000}k. Split the job, trim the inputs, or use a worker (spawn_agent).`);
+    throw new Error(
+      `The inputs come to about ${Math.round(text.length / 4000)}k tokens; quick jobs take up to ${MAX_INPUT_CHARS / 4000}k. Split the job, trim the inputs, or use a worker (spawn_agent).`,
+    );
   return { text, listed };
 }
 
-const stripThinking = (s: string) => s.replace(/<think>[\s\S]*?<\/think>\s*/g, '').replace(/^[\s\S]*?<\/think>\s*/, '').trim();
+const stripThinking = (s: string) =>
+  s
+    .replace(/<think>[\s\S]*?<\/think>\s*/g, '')
+    .replace(/^[\s\S]*?<\/think>\s*/, '')
+    .trim();
 
 /** "```json\n{…}\n```" or "{…}" → parsed JSON, else undefined. */
 function readJson(s: string): unknown {
-  const t = s.replace(/^\s*```(?:json)?\s*/i, '').replace(/\s*```\s*$/, '').trim();
+  const t = s
+    .replace(/^\s*```(?:json)?\s*/i, '')
+    .replace(/\s*```\s*$/, '')
+    .trim();
   try {
     return JSON.parse(t);
   } catch {

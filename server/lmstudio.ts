@@ -14,7 +14,17 @@ export const hasLms = () => fs.existsSync(LMS);
 function lms(args: string[], timeout = 180_000): Promise<string> {
   return new Promise((resolve, reject) =>
     execFile(LMS, args, { timeout, maxBuffer: 8 * 1024 * 1024 }, (e, out, err) =>
-      e ? reject(new Error(String(err || out || e.message).trim().split('\n').slice(-3).join(' '))) : resolve(String(out)),
+      e
+        ? reject(
+            new Error(
+              String(err || out || e.message)
+                .trim()
+                .split('\n')
+                .slice(-3)
+                .join(' '),
+            ),
+          )
+        : resolve(String(out)),
     ),
   );
 }

@@ -38,17 +38,32 @@ const props = mr.toProposals(
       { text: 'Card 4111 1111 1111 1111 for hotels', why: 'secret' },
       { text: 'x', why: 'too short' },
     ],
-    update: [{ n: 2, text: 'Has Hilton Diamond status through 2027 and over 110,000 points.', why: 'points mentioned' }, { n: 9, text: 'no such memory', why: '' }],
+    update: [
+      { n: 2, text: 'Has Hilton Diamond status through 2027 and over 110,000 points.', why: 'points mentioned' },
+      { n: 9, text: 'no such memory', why: '' },
+    ],
     remove: [{ n: 3, why: 'duplicate of 1' }],
   },
   state.memory,
   'local',
 );
-t('good suggestions are kept', props.map((p) => p.kind).join() === 'add,update,remove', props.map((p) => `${p.kind}:${p.text ?? p.old}`));
+t(
+  'good suggestions are kept',
+  props.map((p) => p.kind).join() === 'add,update,remove',
+  props.map((p) => `${p.kind}:${p.text ?? p.old}`),
+);
 t('duplicates, secrets, too-short and unknown numbers are dropped', !props.some((p) => /aisle seats on flights|4111|^x$|no such/.test(p.text ?? '')));
 
-const twice = mr.toProposals({ add: [{ text: 'User prefers window seats on flights.', why: 'said so' }], update: [{ n: 1, text: 'Prefers window seats on flights.', why: 'changed' }] }, state.memory, 'local');
-t('a new memory that repeats a proposed update is dropped', twice.length === 1 && twice[0].kind === 'update', twice.map((p) => p.kind));
+const twice = mr.toProposals(
+  { add: [{ text: 'User prefers window seats on flights.', why: 'said so' }], update: [{ n: 1, text: 'Prefers window seats on flights.', why: 'changed' }] },
+  state.memory,
+  'local',
+);
+t(
+  'a new memory that repeats a proposed update is dropped',
+  twice.length === 1 && twice[0].kind === 'update',
+  twice.map((p) => p.kind),
+);
 
 // ---- keeping and skipping
 state.memoryProposals = props;
@@ -92,7 +107,10 @@ await sleep(5);
 calls.length = 0;
 state.settings.paused = { local: true, claude: true };
 run = await mr.runMemoryReview();
-t('paused models are skipped without being called', calls.join() === 'codex' && run.by === 'codex' && /local: paused/.test(run.skipped!.join()) && /claude: paused/.test(run.skipped!.join()), { calls, run });
+t('paused models are skipped without being called', calls.join() === 'codex' && run.by === 'codex' && /local: paused/.test(run.skipped!.join()) && /claude: paused/.test(run.skipped!.join()), {
+  calls,
+  run,
+});
 state.settings.paused = {};
 calls.length = 0;
 mr.models.local = async () => {
@@ -114,13 +132,38 @@ t('"look back 7 days" rereads the week', run.by === 'local' && calls.join() === 
 // Quiet in check-ins.
 const { review } = await import('./checkins.ts');
 const found = review(Date.now());
-t('check-ins mention waiting suggestions', found.some((g) => g.section === 'Memory suggestions waiting'));
+t(
+  'check-ins mention waiting suggestions',
+  found.some((g) => g.section === 'Memory suggestions waiting'),
+);
 
 // ---- resuming agents after a restart
 const agents = await import('./agents.ts');
 state.projects.push({ id: 'pr_r', name: 'R', description: '', status: 'active', path: fs.mkdtempSync(path.join(os.tmpdir(), 'chief-r-')), notes: '', createdAt: Date.now(), updatedAt: Date.now() });
 const mk = (id: string, extra: any) => {
-  const a: any = { id, role: 'worker', name: id, projectId: 'pr_r', provider: 'mock', status: 'stopped', cwd: state.projects.at(-1)!.path, prompt: 'do a thing', activity: '', result: '', error: 'Interrupted when Chief restarted.', todos: [], subagents: [], costUsd: 0, tokensIn: 0, tokensOut: 0, turns: 0, toolCalls: 0, createdAt: Date.now(), updatedAt: Date.now(), ...extra };
+  const a: any = {
+    id,
+    role: 'worker',
+    name: id,
+    projectId: 'pr_r',
+    provider: 'mock',
+    status: 'stopped',
+    cwd: state.projects.at(-1)!.path,
+    prompt: 'do a thing',
+    activity: '',
+    result: '',
+    error: 'Interrupted when Chief restarted.',
+    todos: [],
+    subagents: [],
+    costUsd: 0,
+    tokensIn: 0,
+    tokensOut: 0,
+    turns: 0,
+    toolCalls: 0,
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+    ...extra,
+  };
   state.agents.push(a);
   return a;
 };
@@ -175,7 +218,10 @@ const { archiveEvents, readArchivedEvents } = await import('./store.ts');
 addEvent('pm', { kind: 'user', text: 'My home airport is SFO.' });
 await sleep(20);
 archiveEvents('pm');
-t('the old conversation is archived, not deleted', readArchivedEvents('pm').some((e) => e.text === 'My home airport is SFO.'));
+t(
+  'the old conversation is archived, not deleted',
+  readArchivedEvents('pm').some((e) => e.text === 'My home airport is SFO.'),
+);
 t('… and the review still reads it', mr.chatSince(Date.now() - 60_000).text.includes('My home airport is SFO.'));
 
 console.log(fails ? `\n${fails} failed` : '\nall passed');

@@ -194,7 +194,10 @@ function checkN8nUrl(raw: string, slot: Slot) {
 let nextId = 0;
 
 class McpHttpError extends Error {
-  constructor(public status: number, message: string) {
+  constructor(
+    public status: number,
+    message: string,
+  ) {
     super(message);
   }
 }
@@ -256,7 +259,13 @@ async function rpc(c: { url: string; token: string }, L: Live, method: string, p
   return msg.result;
 }
 
-const textOf = (r: any) => (Array.isArray(r?.content) ? r.content.filter((b: any) => b?.type === 'text').map((b: any) => b.text).join('\n') : '');
+const textOf = (r: any) =>
+  Array.isArray(r?.content)
+    ? r.content
+        .filter((b: any) => b?.type === 'text')
+        .map((b: any) => b.text)
+        .join('\n')
+    : '';
 
 const notConnected = (slot: Slot) => new Error(`The ${slot} n8n isn’t connected. Set it up in Settings › n8n.`);
 
@@ -366,7 +375,9 @@ async function findWorkflow(ref: string) {
   let found = pick(await allWorkflows());
   if (!found.length) found = pick(await allWorkflows(true));
   if (found.length > 1)
-    throw new Error(`There’s an n8n workflow "${found[0].name}" on both instances. Say which one: "${found[0].name} (local)" or "${found[0].name} (cloud)", or use its ref (${found.map((w) => w.ref).join(' or ')}).`);
+    throw new Error(
+      `There’s an n8n workflow "${found[0].name}" on both instances. Say which one: "${found[0].name} (local)" or "${found[0].name} (cloud)", or use its ref (${found.map((w) => w.ref).join(' or ')}).`,
+    );
   const w = found[0];
   if (!w || modeOf(w.instance, w.id) === 'off') throw new Error(`No n8n workflow "${ref}" that Chief may use. Call list_n8n_workflows to see them.`);
   return { ...w, mode: modeOf(w.instance, w.id) };
@@ -426,11 +437,11 @@ function inputsFor(a: RunArgs, shape: Shape, kind?: InputKind) {
 function learn(error: string, state: { kind?: InputKind }, shape: Shape): boolean {
   const KEY: Record<string, InputKind> = { webhookData: 'webhook', chatInput: 'chat', formData: 'form' };
   const needs = /requires inputs matching \{\s*(webhookData|chatInput|formData)/i.exec(error);
-  if (needs && !state.kind) return void (state.kind = KEY[needs[1]]), true;
-  if (/unrecognized key\(s\)[^']*'type'/i.test(error) && shape.type) return void (shape.type = false), true;
-  if (/unrecognized key\(s\)[^']*'method'/i.test(error) && shape.method) return void (shape.method = false), true;
-  if (/\btype\b[^.]*(required|invalid discriminator)/i.test(error) && !shape.type) return void (shape.type = true), true;
-  if (/\bmethod\b[^.]*required/i.test(error) && !shape.method) return void (shape.method = true), true;
+  if (needs && !state.kind) return (void (state.kind = KEY[needs[1]]), true);
+  if (/unrecognized key\(s\)[^']*'type'/i.test(error) && shape.type) return (void (shape.type = false), true);
+  if (/unrecognized key\(s\)[^']*'method'/i.test(error) && shape.method) return (void (shape.method = false), true);
+  if (/\btype\b[^.]*(required|invalid discriminator)/i.test(error) && !shape.type) return (void (shape.type = true), true);
+  if (/\bmethod\b[^.]*required/i.test(error) && !shape.method) return (void (shape.method = true), true);
   return false;
 }
 
@@ -444,7 +455,17 @@ function outputOf(r: any): { output?: string; error?: string } {
   const last = rd?.lastNodeExecuted;
   const runs = last ? rd?.runData?.[last] : undefined;
   const items = runs?.at?.(-1)?.data?.main?.[0];
-  if (Array.isArray(items)) return { output: clip(JSON.stringify(items.map((i: any) => i?.json ?? i), null, 1)), error: err };
+  if (Array.isArray(items))
+    return {
+      output: clip(
+        JSON.stringify(
+          items.map((i: any) => i?.json ?? i),
+          null,
+          1,
+        ),
+      ),
+      error: err,
+    };
   if (data) return { output: clip(typeof data === 'string' ? data : JSON.stringify(data)), error: err };
   return { error: err };
 }
@@ -513,8 +534,8 @@ const asSlot = (v: unknown): Slot => {
 export async function saveN8n(b: { instance?: unknown; url?: unknown; token?: unknown }) {
   const slot = b.instance === undefined ? 'local' : asSlot(b.instance);
   const old = config.instances[slot];
-  const url = checkN8nUrl(typeof b.url === 'string' && b.url.trim() ? b.url : old?.url ?? '', slot);
-  const token = typeof b.token === 'string' && b.token.trim() ? b.token.trim() : old?.token ?? '';
+  const url = checkN8nUrl(typeof b.url === 'string' && b.url.trim() ? b.url : (old?.url ?? ''), slot);
+  const token = typeof b.token === 'string' && b.token.trim() ? b.token.trim() : (old?.token ?? '');
   if (!token) throw new Error('Paste n8n’s MCP access token (n8n › Settings › Instance-level MCP).');
   if (/[\r\n\s]/.test(token)) throw new Error('The token can’t contain spaces or line breaks.');
   const other = SLOTS.find((s) => s !== slot)!;
@@ -621,7 +642,7 @@ export const recentFailures = (since: number) => connected().flatMap((s) => live
 export function saveEvents(b: { url?: unknown; on?: unknown; newSecret?: unknown }) {
   const url = typeof b.url === 'string' && b.url.trim() ? checkUrl(b.url).toString() : config.eventsUrl;
   if (!url) throw new Error('Paste the n8n Webhook node’s production URL.');
-  const on = Array.isArray(b.on) ? (b.on.filter((e) => (N8N_EVENTS as readonly string[]).includes(e)) as N8nEvent[]) : config.events ?? DEFAULT_EVENTS;
+  const on = Array.isArray(b.on) ? (b.on.filter((e) => (N8N_EVENTS as readonly string[]).includes(e)) as N8nEvent[]) : (config.events ?? DEFAULT_EVENTS);
   const fresh = !config.eventsSecret || b.newSecret === true;
   const secret = fresh ? `chief_evt_${randomBytes(24).toString('base64url')}` : config.eventsSecret!;
   config = { ...config, eventsUrl: url, eventsSecret: secret, events: on };
@@ -714,7 +735,10 @@ export async function deliver() {
 export async function testEvents() {
   if (!config.eventsUrl) throw new Error('Set the Webhook node’s address first.');
   const r = await send({ event: 'test', id: uid('evt'), at: new Date().toISOString(), title: 'Test from Chief', text: 'If you can see this in n8n, Chief’s events reach your workflow.' });
-  if (!r.ok) throw new Error(`The test didn’t go through: ${r.error}.${r.status === 404 ? ' Is the workflow published (or, for the test URL, listening)?' : r.status === 401 || r.status === 403 ? ' Check the Header Auth credential uses the secret Chief showed you.' : ''}`);
+  if (!r.ok)
+    throw new Error(
+      `The test didn’t go through: ${r.error}.${r.status === 404 ? ' Is the workflow published (or, for the test URL, listening)?' : r.status === 401 || r.status === 403 ? ' Check the Header Auth credential uses the secret Chief showed you.' : ''}`,
+    );
   return { status: r.status };
 }
 
@@ -725,5 +749,8 @@ export function startN8n() {
     for (const s of buildSlots()) if (Date.now() - live[s].failuresAt > 20 * 60_000) refreshFailures(s).catch(() => {});
   }, 60_000).unref();
   // Learn the workflow lists at start, quietly.
-  for (const s of connected()) listWorkflows(s, true).then(() => (config.instances[s]?.build ? logBuildTools(s) : undefined)).catch(() => {});
+  for (const s of connected())
+    listWorkflows(s, true)
+      .then(() => (config.instances[s]?.build ? logBuildTools(s) : undefined))
+      .catch(() => {});
 }

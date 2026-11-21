@@ -86,9 +86,5 @@ function send(n: Notice) {
   bus.emit('notify', { ...n, body: clipped, desktop });
   if (!desktop || process.platform !== 'darwin' || state.mock || macApp()) return;
   // Pass the text as arguments, never inside the script, so nothing in it can be read as AppleScript.
-  execFile(
-    'osascript',
-    ['-e', 'on run argv', '-e', 'display notification (item 2 of argv) with title (item 1 of argv) sound name "Glass"', '-e', 'end run', n.title, clipped],
-    () => {},
-  );
+  execFile('osascript', ['-e', 'on run argv', '-e', 'display notification (item 2 of argv) with title (item 1 of argv) sound name "Glass"', '-e', 'end run', n.title, clipped], () => {});
 }

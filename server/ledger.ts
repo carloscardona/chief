@@ -25,7 +25,10 @@ function canonical(v: unknown): unknown {
 
 /** One action's fingerprint: the tool and its input. */
 export function actionKey(tool: string, input: unknown): string {
-  return createHash('sha256').update(JSON.stringify([tool, canonical(input ?? {})])).digest('hex').slice(0, 32);
+  return createHash('sha256')
+    .update(JSON.stringify([tool, canonical(input ?? {})]))
+    .digest('hex')
+    .slice(0, 32);
 }
 
 /** Remember that an action was done. */
@@ -37,9 +40,7 @@ export function record(e: Omit<LedgerEntry, 'at'> & { at?: number }) {
 
 /** The same action done before, in the same project (or by the same agent, for errands), recently. */
 export function findRepeat(key: string, scope: { projectId?: string; agentId: string }, within = REPEAT_MS, now = Date.now()): LedgerEntry | undefined {
-  return [...state.ledger]
-    .reverse()
-    .find((e) => e.key === key && now - e.at < within && (scope.projectId ? e.projectId === scope.projectId : e.agentId === scope.agentId));
+  return [...state.ledger].reverse().find((e) => e.key === key && now - e.at < within && (scope.projectId ? e.projectId === scope.projectId : e.agentId === scope.agentId));
 }
 
 const when = (t: number) => new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });

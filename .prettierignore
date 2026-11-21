@@ -1,0 +1,6 @@
+dist
+node_modules
+mac
+.chief-demo
+package-lock.json
+*.md

@@ -39,7 +39,10 @@ const cleanup = () => {
 try {
   // Old-style files with the secrets in plain text, as before this change.
   const TOKEN = 'eyJhbGciOiJIUzI1NiJ9.test-token.sig';
-  fs.writeFileSync(path.join(home, 'n8n.json'), JSON.stringify({ instances: { local: { url: 'http://localhost:5678', token: TOKEN, modes: {} } }, eventsUrl: 'http://localhost:5678/webhook/x', eventsSecret: 'chief_evt_abc' }));
+  fs.writeFileSync(
+    path.join(home, 'n8n.json'),
+    JSON.stringify({ instances: { local: { url: 'http://localhost:5678', token: TOKEN, modes: {} } }, eventsUrl: 'http://localhost:5678/webhook/x', eventsSecret: 'chief_evt_abc' }),
+  );
   fs.writeFileSync(path.join(home, 'bot-webhook.json'), JSON.stringify({ url: 'https://example.com/hook', key: 'Bearer sk "quoted" key', keyHeader: 'Authorization' }));
   fs.writeFileSync(path.join(home, 'push.json'), JSON.stringify({ publicKey: 'pub', privateKey: 'priv-key-123', devices: [] }));
   fs.writeFileSync(path.join(home, 'search.json'), JSON.stringify({ braveKey: 'BSA-test-key-0001' }));
@@ -60,7 +63,10 @@ try {
   const search = await import('./search.ts');
   search.publishSearch();
   const { state } = await import('./store.ts');
-  t('the Brave key moves, and Settings still shows its ending', kc('brave.key') === 'BSA-test-key-0001' && file('search.json').braveKey === 'keychain:brave.key' && state.search?.braveKey === 'ending …0001');
+  t(
+    'the Brave key moves, and Settings still shows its ending',
+    kc('brave.key') === 'BSA-test-key-0001' && file('search.json').braveKey === 'keychain:brave.key' && state.search?.braveKey === 'ending …0001',
+  );
 
   // A second start reads them back from the Keychain.
   const sec = await import('./secrets.ts');

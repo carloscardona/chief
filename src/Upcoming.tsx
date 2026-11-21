@@ -34,9 +34,7 @@ export function Upcoming({ app, projectId, onProject }: { app: AppState; project
     <section>
       <h3>Upcoming</h3>
       {rows.length === 0 ? (
-        <p className="upcoming-empty">
-          Nothing scheduled. Ask Chief to remind you of something, check back on a project later, or brief you every morning.
-        </p>
+        <p className="upcoming-empty">Nothing scheduled. Ask Chief to remind you of something, check back on a project later, or brief you every morning.</p>
       ) : (
         <div className="upcoming">
           {rows.map((r) => {
@@ -77,18 +75,10 @@ export function Upcoming({ app, projectId, onProject }: { app: AppState; project
                   <button className="icon-btn ghost" title={s.kind === 'reminder' ? 'Show it now' : 'Run it now'} onClick={() => api('POST', `/schedules/${s.id}`, { action: 'run' })}>
                     <Zap size={13} />
                   </button>
-                  <button
-                    className="icon-btn ghost"
-                    title={paused ? 'Resume' : 'Pause'}
-                    onClick={() => api('POST', `/schedules/${s.id}`, { action: paused ? 'resume' : 'pause' })}
-                  >
+                  <button className="icon-btn ghost" title={paused ? 'Resume' : 'Pause'} onClick={() => api('POST', `/schedules/${s.id}`, { action: paused ? 'resume' : 'pause' })}>
                     {paused ? <Play size={13} /> : <Pause size={13} />}
                   </button>
-                  <button
-                    className="icon-btn ghost"
-                    title="Delete"
-                    onClick={() => confirm(`Delete “${s.title}”?`) && api('DELETE', `/schedules/${s.id}`)}
-                  >
+                  <button className="icon-btn ghost" title="Delete" onClick={() => confirm(`Delete “${s.title}”?`) && api('DELETE', `/schedules/${s.id}`)}>
                     <Trash2 size={13} />
                   </button>
                 </div>

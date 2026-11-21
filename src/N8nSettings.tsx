@@ -61,7 +61,8 @@ export function N8nSettings({ app }: { app: AppState }) {
     <>
       <h3>n8n</h3>
       <p className="hint">
-        Connect n8n, the automation app: the one on this Mac, a hosted one (n8n Cloud), or both. Chief can then run the workflows you make available to it, reaching Slack, Sheets and anything else n8n connects to, and it can send its own events to an n8n workflow. n8n can’t approve, answer or change anything in Chief.
+        Connect n8n, the automation app: the one on this Mac, a hosted one (n8n Cloud), or both. Chief can then run the workflows you make available to it, reaching Slack, Sheets and anything else n8n
+        connects to, and it can send its own events to an n8n workflow. n8n can’t approve, answer or change anything in Chief.
       </p>
 
       <Connection app={app} slot="local" />
@@ -70,7 +71,8 @@ export function N8nSettings({ app }: { app: AppState }) {
       <div className="bot-hook">
         <b>Send Chief’s events to n8n</b>
         <p className="hint">
-          Add a <b>Webhook</b> node to a workflow (method POST, authentication Header Auth), paste its production URL here and publish the workflow. {n.events.configured ? `Now sending to ${n.events.host}.` : 'Not set.'}
+          Add a <b>Webhook</b> node to a workflow (method POST, authentication Header Auth), paste its production URL here and publish the workflow.{' '}
+          {n.events.configured ? `Now sending to ${n.events.host}.` : 'Not set.'}
         </p>
         <input placeholder={n.events.configured ? 'New address (leave empty to keep)' : 'http://localhost:5678/webhook/…'} value={evUrl} onChange={(e) => setEvUrl(e.target.value)} />
         <div className="n8n-events">
@@ -92,7 +94,10 @@ export function N8nSettings({ app }: { app: AppState }) {
               <button
                 className="btn ghost small"
                 disabled={busy}
-                onClick={() => confirm('Make a new secret? Update the Header Auth credential in n8n with it.') && run('/n8n/events', { newSecret: true }, () => 'New secret made.', setEvNote).then((r) => r?.secret && setSecret(r.secret))}
+                onClick={() =>
+                  confirm('Make a new secret? Update the Header Auth credential in n8n with it.') &&
+                  run('/n8n/events', { newSecret: true }, () => 'New secret made.', setEvNote).then((r) => r?.secret && setSecret(r.secret))
+                }
               >
                 New secret
               </button>
@@ -116,7 +121,11 @@ export function N8nSettings({ app }: { app: AppState }) {
             </div>
           </div>
         )}
-        {n.events.failed ? <p className="hint warn">{n.events.failed} event{n.events.failed === 1 ? '' : 's'} couldn’t be sent{n.events.lastError ? ` (${n.events.lastError})` : ''}.</p> : null}
+        {n.events.failed ? (
+          <p className="hint warn">
+            {n.events.failed} event{n.events.failed === 1 ? '' : 's'} couldn’t be sent{n.events.lastError ? ` (${n.events.lastError})` : ''}.
+          </p>
+        ) : null}
         {recent.length > 0 && (
           <div className="bot-log">
             {recent.map((d) => (
@@ -124,7 +133,9 @@ export function N8nSettings({ app }: { app: AppState }) {
                 <span className="muted">{when(d.at)}</span>
                 <b>{EVENT_LABEL[d.event] ?? d.event}</b>
                 <span className="grow">{String((d.payload as any)?.title ?? '').slice(0, 80)}</span>
-                <span className={`bot-st ${d.status === 'sent' ? 'done' : d.status === 'failed' ? 'failed' : 'pending'}`}>{d.status === 'pending' ? (d.attempts ? 'retrying' : 'sending') : d.status}</span>
+                <span className={`bot-st ${d.status === 'sent' ? 'done' : d.status === 'failed' ? 'failed' : 'pending'}`}>
+                  {d.status === 'pending' ? (d.attempts ? 'retrying' : 'sending') : d.status}
+                </span>
               </div>
             ))}
           </div>
@@ -187,7 +198,8 @@ function Connection({ app, slot }: { app: AppState; slot: N8nSlot }) {
       <b>{meta.title}</b>
       {!inst ? (
         <p className="hint">
-          {meta.hint} In that n8n, open <b>Settings › Instance-level MCP</b>, turn it on and copy the access token. Then, on each workflow Chief may use, turn on <b>Available in MCP</b> and publish it.
+          {meta.hint} In that n8n, open <b>Settings › Instance-level MCP</b>, turn it on and copy the access token. Then, on each workflow Chief may use, turn on <b>Available in MCP</b> and publish
+          it.
         </p>
       ) : (
         <p className="hint">
@@ -244,13 +256,18 @@ function Connection({ app, slot }: { app: AppState; slot: N8nSlot }) {
             <b>Let Chief build and fix workflows here</b>
           </label>
           <p className="hint">
-            Chief hands the job to a Claude agent with this n8n’s tools only. It can create new workflows as unpublished drafts and keep refining them. Changing your existing workflows, test runs (their nodes really run) and publishing each wait for your OK. It can use this n8n’s credentials but never sees or creates them, and check-ins tell you about workflows that failed.
+            Chief hands the job to a Claude agent with this n8n’s tools only. It can create new workflows as unpublished drafts and keep refining them. Changing your existing workflows, test runs
+            (their nodes really run) and publishing each wait for your OK. It can use this n8n’s credentials but never sees or creates them, and check-ins tell you about workflows that failed.
             {app.settings.approvals === 'off' && ' Needs approvals on (Settings › Safety).'}
           </p>
           {buildNote && <span className="muted">{buildNote}</span>}
           {inst.built?.length ? (
             <p className="hint">
-              Built so far: {inst.built.slice(-6).map((b) => b.name).join(', ')}
+              Built so far:{' '}
+              {inst.built
+                .slice(-6)
+                .map((b) => b.name)
+                .join(', ')}
               {inst.built.length > 6 ? ` and ${inst.built.length - 6} more` : ''}.
             </p>
           ) : null}

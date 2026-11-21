@@ -116,11 +116,7 @@ export function ModelPicker({ app, prefs, onChange }: { app: AppState; prefs: Pr
                   {m.added && <small className="tag">added</small>}
                 </div>
                 {m.note && <small className="muted mp-note">{m.note}</small>}
-                {t && (
-                  <small className={`mp-test ${t === 'running' ? '' : t.ok ? 'ok' : 'bad'}`}>
-                    {t === 'running' ? 'Testing…' : t.ok ? `Works: “${t.message}”` : `Didn’t work: ${t.message}`}
-                  </small>
-                )}
+                {t && <small className={`mp-test ${t === 'running' ? '' : t.ok ? 'ok' : 'bad'}`}>{t === 'running' ? 'Testing…' : t.ok ? `Works: “${t.message}”` : `Didn’t work: ${t.message}`}</small>}
               </div>
               {tab !== 'local' && (
                 <button className="btn ghost small" disabled={t === 'running'} onClick={() => test(m.id)} title="Send it one tiny request (uses a little of your subscription)">

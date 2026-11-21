@@ -461,7 +461,10 @@ p {
   background: var(--panel);
   color: var(--text-2);
   font-size: 13.5px;
-  transition: border-color 0.15s, color 0.15s, transform 0.15s;
+  transition:
+    border-color 0.15s,
+    color 0.15s,
+    transform 0.15s;
 }
 .suggestions button:hover {
   border-color: var(--line-strong);
@@ -640,7 +643,9 @@ p {
   border: 1px solid var(--line-strong);
   border-radius: 16px;
   padding: 8px 8px 8px 16px;
-  transition: border-color 0.15s, box-shadow 0.15s;
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
 }
 .composer:focus-within {
   border-color: color-mix(in srgb, var(--accent) 55%, transparent);
@@ -668,7 +673,9 @@ p {
   background: var(--accent);
   color: var(--accent-ink);
   flex: none;
-  transition: opacity 0.15s, transform 0.1s;
+  transition:
+    opacity 0.15s,
+    transform 0.1s;
 }
 .send:disabled {
   opacity: 0.3;
@@ -884,7 +891,10 @@ p {
   border-radius: 12px;
   padding: 11px 12px 10px;
   margin-bottom: 8px;
-  transition: border-color 0.15s, transform 0.15s, background 0.15s;
+  transition:
+    border-color 0.15s,
+    transform 0.15s,
+    background 0.15s;
 }
 .agent:hover {
   border-color: var(--line-strong);
@@ -1541,7 +1551,9 @@ p {
 .field select {
   appearance: none;
   background-image: linear-gradient(45deg, transparent 50%, var(--text-3) 50%), linear-gradient(135deg, var(--text-3) 50%, transparent 50%);
-  background-position: calc(100% - 15px) 50%, calc(100% - 10px) 50%;
+  background-position:
+    calc(100% - 15px) 50%,
+    calc(100% - 10px) 50%;
   background-size: 5px 5px;
   background-repeat: no-repeat;
   padding-right: 26px;

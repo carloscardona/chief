@@ -38,13 +38,15 @@ function serial<T>(key: string, fn: () => Promise<T>): Promise<T> {
 
 function repoFor(workTree: string) {
   const real = fs.realpathSync(workTree);
-  const name = `${path.basename(real).replace(/[^\w.-]/g, '_').slice(0, 40)}-${createHash('sha1').update(real).digest('hex').slice(0, 10)}.git`;
+  const name = `${path
+    .basename(real)
+    .replace(/[^\w.-]/g, '_')
+    .slice(0, 40)}-${createHash('sha1').update(real).digest('hex').slice(0, 10)}.git`;
   return { gitDir: path.join(ROOT, name), workTree: real };
 }
 
 async function ensure(gitDir: string, workTree: string) {
-  if (gitOk === null)
-    gitOk = await new Promise((r) => execFile('git', ['--version'], (e) => r(!e)));
+  if (gitOk === null) gitOk = await new Promise((r) => execFile('git', ['--version'], (e) => r(!e)));
   if (!gitOk) throw new Error('git is not installed');
   if (!fs.existsSync(path.join(gitDir, 'HEAD'))) {
     fs.mkdirSync(ROOT, { recursive: true });
@@ -120,11 +122,7 @@ export function fileDiff(folder: string, from: string, to: string, file: string)
 export function restore(folder: string, to: string, files: string[]): Promise<number> {
   const { gitDir, workTree } = repoFor(folder);
   return serial(gitDir, async () => {
-    const existed = new Set(
-      (await git(gitDir, workTree, ['ls-tree', '-r', '-z', '--name-only', to, '--', ...files]).catch(() => ''))
-        .split('\0')
-        .filter(Boolean),
-    );
+    const existed = new Set((await git(gitDir, workTree, ['ls-tree', '-r', '-z', '--name-only', to, '--', ...files]).catch(() => '')).split('\0').filter(Boolean));
     const back = files.filter((f) => existed.has(f));
     const gone = files.filter((f) => !existed.has(f));
     for (let i = 0; i < back.length; i += 200) await git(gitDir, workTree, ['checkout', to, '--', ...back.slice(i, i + 200)]);

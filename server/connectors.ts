@@ -31,7 +31,7 @@ export function probeClaude(env: NodeJS.ProcessEnv, cwd: string): Promise<void> 
     const timer = setTimeout(done, 90_000);
     child.stdout.on('data', (c: Buffer) => {
       buf += c.toString();
-      for (let i; (i = buf.indexOf('\n')) >= 0; ) {
+      for (let i; (i = buf.indexOf('\n')) >= 0;) {
         const line = buf.slice(0, i);
         buf = buf.slice(i + 1);
         if (!line.includes('"init"')) continue;
@@ -99,10 +99,7 @@ export function probeCodex(): Promise<void> {
   return new Promise((resolve) =>
     execFile('codex', ['mcp', 'list', '--json'], { timeout: 20_000 }, (e, out) => {
       try {
-        if (!e)
-          codexServers = (JSON.parse(String(out)) as any[])
-            .filter((s) => s.enabled !== false && defined.has(String(s.name)))
-            .map((s) => String(s.name));
+        if (!e) codexServers = (JSON.parse(String(out)) as any[]).filter((s) => s.enabled !== false && defined.has(String(s.name))).map((s) => String(s.name));
       } catch {
         /* keep the last list */
       }

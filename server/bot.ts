@@ -171,12 +171,22 @@ export function botRoutes(req: express.Request, res: express.Response) {
   if (req.headers.origin) return void res.status(403).json({ error: 'forbidden' });
   if (!authorized(req.headers.authorization)) return void res.status(403).json({ error: 'forbidden' });
   const kind = req.method === 'POST' ? 'send' : 'read';
-  if (rateLimited(kind)) return void res.status(429).set('Retry-After', '60').json({ error: `Too many requests: up to ${PER_MINUTE[kind]} ${kind === 'send' ? 'messages' : 'reads'} a minute.` });
+  if (rateLimited(kind))
+    return void res
+      .status(429)
+      .set('Retry-After', '60')
+      .json({ error: `Too many requests: up to ${PER_MINUTE[kind]} ${kind === 'send' ? 'messages' : 'reads'} a minute.` });
 
   const p = req.path.replace(/\/+$/, '') || '/';
   if (req.method === 'POST' && p === '/message') {
     if (!req.is('application/json')) return void res.status(415).end();
-    const from = clip(String(req.body?.from ?? '').replace(/[\r\n\t]+/g, ' ').trim(), 60) || 'a bot';
+    const from =
+      clip(
+        String(req.body?.from ?? '')
+          .replace(/[\r\n\t]+/g, ' ')
+          .trim(),
+        60,
+      ) || 'a bot';
     const text = String(req.body?.text ?? '').trim();
     if (!text) return void res.status(400).json({ error: 'text is required' });
     if (text.length > MAX_TEXT) return void res.status(413).json({ error: `text is over ${MAX_TEXT} characters` });

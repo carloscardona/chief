@@ -62,13 +62,24 @@ const tool = (name: string, a: any) => {
       return { success: true };
     case 'get_workflow_details':
       if (a.workflowId === 'new1') return { workflow: { id: 'new1', name: 'Time webhook', active: published.includes('new1') } };
-      return { workflow: { id: a.workflowId, active: true, nodes: [{ name: 'Webhook', type: 'n8n-nodes-base.webhook' }, { name: 'Slack', type: 'n8n-nodes-base.slack' }] }, triggerInfo: 'POST a JSON body with "text"' };
+      return {
+        workflow: {
+          id: a.workflowId,
+          active: true,
+          nodes: [
+            { name: 'Webhook', type: 'n8n-nodes-base.webhook' },
+            { name: 'Slack', type: 'n8n-nodes-base.slack' },
+          ],
+        },
+        triggerInfo: 'POST a JSON body with "text"',
+      };
     case 'execute_workflow':
       if (a.executionMode !== 'production') return { executionId: null, status: 'error', error: 'wrong mode' };
       if (execStyle) {
         const inp = a.inputs;
         execCalls.push(inp);
-        if (execStyle === 'plain' && inp && ('type' in inp || 'method' in (inp.webhookData ?? {}))) return { __mcpError: `Input validation error: Invalid arguments for tool execute_workflow: inputs: Unrecognized key(s) in object: '${'type' in inp ? 'type' : 'method'}'` };
+        if (execStyle === 'plain' && inp && ('type' in inp || 'method' in (inp.webhookData ?? {})))
+          return { __mcpError: `Input validation error: Invalid arguments for tool execute_workflow: inputs: Unrecognized key(s) in object: '${'type' in inp ? 'type' : 'method'}'` };
         if (execStyle === 'typed' && inp && !('type' in inp)) return { __mcpError: 'Input validation error: inputs.type: Invalid discriminator value. Expected chat | form | webhook' };
         if (!inp?.webhookData) return { executionId: null, status: 'error', error: 'Trigger node "Webhook" requires inputs matching { webhookData: { headers?, query?, body? } }.' };
       }
@@ -108,14 +119,30 @@ const server = http.createServer((req, res) => {
     if (msg.id === undefined) return void res.writeHead(202).end();
     if (msg.method === 'tools/list') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      const names = ['search_workflows', 'get_workflow_details', 'execute_workflow', 'create_workflow_from_code', 'update_workflow', 'publish_workflow', 'test_workflow', 'list_credentials', 'update_credential_description', 'create_agent', 'get_workflow_sdk_reference'];
+      const names = [
+        'search_workflows',
+        'get_workflow_details',
+        'execute_workflow',
+        'create_workflow_from_code',
+        'update_workflow',
+        'publish_workflow',
+        'test_workflow',
+        'list_credentials',
+        'update_credential_description',
+        'create_agent',
+        'get_workflow_sdk_reference',
+      ];
       return void res.end(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { tools: names.map((name) => ({ name, description: name, inputSchema: { type: 'object' } })) } }));
     }
     const out = tool(msg.params?.name, msg.params?.arguments ?? {});
     const reply = {
       jsonrpc: '2.0',
       id: msg.id,
-      result: out?.__mcpError ? { content: [{ type: 'text', text: out.__mcpError }], isError: true } : out ? { content: [{ type: 'text', text: JSON.stringify(out) }] } : { content: [{ type: 'text', text: 'unknown tool' }], isError: true },
+      result: out?.__mcpError
+        ? { content: [{ type: 'text', text: out.__mcpError }], isError: true }
+        : out
+          ? { content: [{ type: 'text', text: JSON.stringify(out) }] }
+          : { content: [{ type: 'text', text: 'unknown tool' }], isError: true },
     };
     if (sse) {
       res.writeHead(200, { 'Content-Type': 'text/event-stream' });
@@ -151,12 +178,19 @@ t('connects and lists only workflows available in MCP', r.workflows === 2 && sta
 t('address is cleaned up', state.n8n.instances[0]?.url === base, state.n8n.instances[0]?.url);
 t('token never in state', !JSON.stringify(state).includes(TOKEN));
 t('config file is private', (fs.statSync(path.join(process.env.CHIEF_HOME!, 'n8n.json')).mode & 0o777) === 0o600);
-t('new workflows ask first', state.n8n.workflows.every((w) => w.mode === 'ask'));
+t(
+  'new workflows ask first',
+  state.n8n.workflows.every((w) => w.mode === 'ask'),
+);
 
 // ---- modes
 n8n.setMode('w2', 'off');
 const forPM = await n8n.workflowsForPM();
-t('Off workflows are hidden from Chief', forPM.length === 1 && forPM[0].name === 'Post to Slack', forPM.map((w) => w.name));
+t(
+  'Off workflows are hidden from Chief',
+  forPM.length === 1 && forPM[0].name === 'Post to Slack',
+  forPM.map((w) => w.name),
+);
 try {
   await n8n.findWorkflow('Add CRM row');
   t('Off workflow cannot be found to run', false);
@@ -254,7 +288,11 @@ let off = await callP(agent, 'list_credentials', {});
 t('with building off, the proxy refuses', off.isError && /switched off/.test(off.content[0].text));
 n8n.setBuild('local', true);
 const listed = (await rpc(agent, 'tools/list')).result.tools.map((x: any) => x.name);
-t('tools/list leaves out credential changes and agent tools', listed.includes('create_workflow_from_code') && !listed.includes('update_credential_description') && !listed.includes('create_agent'), listed);
+t(
+  'tools/list leaves out credential changes and agent tools',
+  listed.includes('create_workflow_from_code') && !listed.includes('update_credential_description') && !listed.includes('create_agent'),
+  listed,
+);
 t('an agent without n8n access gets no tools', (await rpc(plain, 'tools/list')).result.tools.length === 0);
 const creds = await callP(agent, 'list_credentials', {});
 t('reading tools pass straight through', !creds.isError && creds.content[0].text.includes('Slack account'));
@@ -267,7 +305,11 @@ t('editing an unpublished workflow Chief built needs no OK', updated.includes('n
 const upd = callP(agent, 'update_workflow', { workflowId: 'w1', operations: [{ op: 'a' }, { op: 'b' }] });
 const ap1 = await answerNext('deny');
 const updR = await upd;
-t('editing one of the user’s workflows asks first; declined means not changed', ap1?.summary === 'Change n8n workflow “Post to Slack” (2 edits)' && updR.isError && !updated.includes('w1'), ap1?.summary);
+t(
+  'editing one of the user’s workflows asks first; declined means not changed',
+  ap1?.summary === 'Change n8n workflow “Post to Slack” (2 edits)' && updR.isError && !updated.includes('w1'),
+  ap1?.summary,
+);
 const pub = callP(agent, 'publish_workflow', { workflowId: 'new1' });
 const ap2 = await answerNext('approve');
 await pub;
@@ -317,7 +359,10 @@ const cloudTool = (name: string, a: any) => {
     case 'execute_workflow':
       return { executionId: 'ce1', status: 'started' };
     case 'get_workflow_execution':
-      return { execution: { id: 'ce1', status: 'success', stoppedAt: new Date().toISOString() }, data: { resultData: { lastNodeExecuted: 'Done', runData: { Done: [{ data: { main: [[{ json: { from: 'cloud' } }]] } }] } } } };
+      return {
+        execution: { id: 'ce1', status: 'success', stoppedAt: new Date().toISOString() },
+        data: { resultData: { lastNodeExecuted: 'Done', runData: { Done: [{ data: { main: [[{ json: { from: 'cloud' } }]] } }] } } },
+      };
     case 'create_workflow_from_code':
       cloudCreated.push(a);
       return { workflowId: 'cnew', name: a.name };
@@ -340,9 +385,17 @@ const cloud = http.createServer((req, res) => {
     if (msg.id === undefined) return void res.end();
     if (msg.method === 'initialize') return void res.end(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: '2025-06-18', capabilities: { tools: {} } } }));
     if (msg.method === 'tools/list')
-      return void res.end(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { tools: ['search_workflows', 'list_credentials', 'create_workflow_from_code', 'execute_workflow'].map((name) => ({ name, inputSchema: { type: 'object' } })) } }));
+      return void res.end(
+        JSON.stringify({
+          jsonrpc: '2.0',
+          id: msg.id,
+          result: { tools: ['search_workflows', 'list_credentials', 'create_workflow_from_code', 'execute_workflow'].map((name) => ({ name, inputSchema: { type: 'object' } })) },
+        }),
+      );
     const out = cloudTool(msg.params?.name, msg.params?.arguments ?? {});
-    res.end(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: out ? { content: [{ type: 'text', text: JSON.stringify(out) }] } : { content: [{ type: 'text', text: 'unknown tool' }], isError: true } }));
+    res.end(
+      JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: out ? { content: [{ type: 'text', text: JSON.stringify(out) }] } : { content: [{ type: 'text', text: 'unknown tool' }], isError: true } }),
+    );
   });
 });
 await new Promise<void>((r) => cloud.listen(0, '127.0.0.1', r));
@@ -365,12 +418,19 @@ try {
 }
 t('cloud: the local address can’t be connected twice', /already connected as the local/.test(msg), msg);
 const rc = await n8n.saveN8n({ instance: 'cloud', url: cloudBase, token: CLOUD_TOKEN });
-t('cloud: connects next to local', rc.workflows === 2 && state.n8n.instances.map((i) => i.slot).join() === 'local,cloud', state.n8n.instances.map((i) => i.slot));
+t(
+  'cloud: connects next to local',
+  rc.workflows === 2 && state.n8n.instances.map((i) => i.slot).join() === 'local,cloud',
+  state.n8n.instances.map((i) => i.slot),
+);
 t('cloud: token never in state', !JSON.stringify(state).includes(CLOUD_TOKEN));
 t('both: workflows carry their instance and ref', state.n8n.workflows.some((w) => w.ref === 'local:w1') && state.n8n.workflows.some((w) => w.ref === 'cloud:w1' && w.name === 'Lead intake'));
 
 // Same id on both: refs keep them apart, and modes are per instance.
-t('both: cloud:w1 starts as Asks first though local:w1 runs without asking', state.n8n.workflows.find((w) => w.ref === 'cloud:w1')?.mode === 'ask' && state.n8n.workflows.find((w) => w.ref === 'local:w1')?.mode === 'auto');
+t(
+  'both: cloud:w1 starts as Asks first though local:w1 runs without asking',
+  state.n8n.workflows.find((w) => w.ref === 'cloud:w1')?.mode === 'ask' && state.n8n.workflows.find((w) => w.ref === 'local:w1')?.mode === 'auto',
+);
 n8n.setMode('cloud:c2', 'auto');
 t('both: a mode set by ref changes only that one', state.n8n.workflows.find((w) => w.ref === 'cloud:c2')?.mode === 'auto' && state.n8n.workflows.find((w) => w.ref === 'local:w1')?.mode === 'auto');
 msg = '';
@@ -394,12 +454,20 @@ t('both: "(cloud)" picks the cloud one', pickedCloud.ref === 'cloud:c2', pickedC
 const byRef = await n8n.findWorkflow('cloud:w1');
 t('both: a ref picks exactly', byRef.name === 'Lead intake' && byRef.instance === 'cloud');
 const forPM2 = await n8n.workflowsForPM();
-t('both: Chief sees names tagged with their instance', forPM2.some((w) => w.name === 'Lead intake (cloud)') && forPM2.some((w) => w.name === 'Post to Slack (local)'), forPM2.map((w) => w.name));
+t(
+  'both: Chief sees names tagged with their instance',
+  forPM2.some((w) => w.name === 'Lead intake (cloud)') && forPM2.some((w) => w.name === 'Post to Slack (local)'),
+  forPM2.map((w) => w.name),
+);
 
 // Runs go to the right n8n.
 const before = cloudCalls.length;
 const cloudRun = await n8n.runWorkflow(byRef, { workflow: 'cloud:w1', body: { lead: 'Alex' } });
-t('both: a cloud run goes to the cloud n8n', cloudRun.status === 'success' && /cloud/.test(cloudRun.output ?? '') && cloudCalls.slice(before).some((c) => c.name === 'execute_workflow' && c.args.workflowId === 'w1'), cloudRun);
+t(
+  'both: a cloud run goes to the cloud n8n',
+  cloudRun.status === 'success' && /cloud/.test(cloudRun.output ?? '') && cloudCalls.slice(before).some((c) => c.name === 'execute_workflow' && c.args.workflowId === 'w1'),
+  cloudRun,
+);
 const localRun = await n8n.runWorkflow(found, { workflow: 'local:w1', body: { text: 'hi' } });
 t('both: a local run still goes to the local n8n', localRun.status === 'success' && /123.45/.test(localRun.output ?? ''));
 
@@ -425,7 +493,11 @@ t('approvals name the instance when both are connected', /\(cloud\)/.test(apc?.s
 // Failures are labelled with their instance.
 await n8n.refreshFailures('cloud');
 const fl = n8n.recentFailures(0);
-t('failed runs say which n8n', fl.some((f) => f.instance === 'cloud' && f.ref === 'cloud:w1' && f.name === 'Lead intake'), fl);
+t(
+  'failed runs say which n8n',
+  fl.some((f) => f.instance === 'cloud' && f.ref === 'cloud:w1' && f.name === 'Lead intake'),
+  fl,
+);
 
 // spawn_agent picks the instance.
 const { callTool } = await import('./tools.ts');
@@ -452,9 +524,29 @@ cloud.close();
 
 // ---- migration of a one-instance config file
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'chief-n8n-mig-'));
-fs.writeFileSync(path.join(tmp, 'old-local.json'), JSON.stringify({ url: 'http://localhost:5678', token: 'tk', modes: { a1: 'auto' }, build: true, built: [{ id: 'b1', name: 'B', at: 1, agentId: 'x' }], eventsUrl: 'https://n8n.example/webhook/x', eventsSecret: 'chief_evt_s' }));
+fs.writeFileSync(
+  path.join(tmp, 'old-local.json'),
+  JSON.stringify({
+    url: 'http://localhost:5678',
+    token: 'tk',
+    modes: { a1: 'auto' },
+    build: true,
+    built: [{ id: 'b1', name: 'B', at: 1, agentId: 'x' }],
+    eventsUrl: 'https://n8n.example/webhook/x',
+    eventsSecret: 'chief_evt_s',
+  }),
+);
 const m1 = n8n.readConfig(path.join(tmp, 'old-local.json'));
-t('migration: an old local file becomes the local instance, nothing lost', m1.migrated && m1.config.instances.local?.modes.a1 === 'auto' && m1.config.instances.local?.build === true && m1.config.instances.local?.built?.[0].id === 'b1' && m1.config.eventsSecret === 'chief_evt_s' && !m1.config.instances.cloud, m1.config);
+t(
+  'migration: an old local file becomes the local instance, nothing lost',
+  m1.migrated &&
+    m1.config.instances.local?.modes.a1 === 'auto' &&
+    m1.config.instances.local?.build === true &&
+    m1.config.instances.local?.built?.[0].id === 'b1' &&
+    m1.config.eventsSecret === 'chief_evt_s' &&
+    !m1.config.instances.cloud,
+  m1.config,
+);
 fs.writeFileSync(path.join(tmp, 'old-cloud.json'), JSON.stringify({ url: 'https://me.app.n8n.cloud', token: 'tk', modes: {} }));
 const m2 = n8n.readConfig(path.join(tmp, 'old-cloud.json'));
 t('migration: an old https file becomes the cloud instance', !!m2.config.instances.cloud && !m2.config.instances.local);

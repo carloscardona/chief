@@ -29,10 +29,7 @@ import type { AgentStatus, Provider, TaskStatus } from '../shared/types';
 export const MD = memo(function MD({ text }: { text: string }) {
   return (
     <div className="md">
-      <Markdown
-        remarkPlugins={[remarkGfm]}
-        components={{ a: (p) => <a {...p} target="_blank" rel="noreferrer" /> }}
-      >
+      <Markdown remarkPlugins={[remarkGfm]} components={{ a: (p) => <a {...p} target="_blank" rel="noreferrer" /> }}>
         {text}
       </Markdown>
     </div>

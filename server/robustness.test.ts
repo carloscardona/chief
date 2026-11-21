@@ -78,7 +78,10 @@ t('state: unreadable and uncopyable → refuses to start', /won't start/.test(re
 
 // ---- #4 spawn_agent: the task decides the project
 const { callTool } = await import('./tools.ts');
-state.projects.push({ id: 'pr_a', name: 'A', path: fs.mkdtempSync(path.join(os.tmpdir(), 'chief-pa-')) } as any, { id: 'pr_b', name: 'B', path: fs.mkdtempSync(path.join(os.tmpdir(), 'chief-pb-')) } as any);
+state.projects.push(
+  { id: 'pr_a', name: 'A', path: fs.mkdtempSync(path.join(os.tmpdir(), 'chief-pa-')) } as any,
+  { id: 'pr_b', name: 'B', path: fs.mkdtempSync(path.join(os.tmpdir(), 'chief-pb-')) } as any,
+);
 state.tasks.push({ id: 'tk_a', projectId: 'pr_a', title: 'Task in A', status: 'todo' } as any);
 const before = state.agents.length;
 let msg = '';
@@ -95,9 +98,15 @@ const a = state.agents.find((x) => x.id === out.agent_id);
 t('spawn: no project given → the task’s project', a?.projectId === 'pr_a' && a.cwd === state.projects[0].path, a?.projectId);
 
 const out2 = JSON.parse(await callTool('spawn_agent', { project_id: 'pr_a', task_id: 'tk_a', name: 'Match', prompt: 'x', why_model: 'test' }));
-t('spawn: matching project and task works', state.agents.some((x) => x.id === out2.agent_id && x.projectId === 'pr_a'));
+t(
+  'spawn: matching project and task works',
+  state.agents.some((x) => x.id === out2.agent_id && x.projectId === 'pr_a'),
+);
 const out3 = JSON.parse(await callTool('spawn_agent', { name: 'Errand', prompt: 'x', why_model: 'test' }));
-t('spawn: an errand with no project still works', state.agents.some((x) => x.id === out3.agent_id && !x.projectId));
+t(
+  'spawn: an errand with no project still works',
+  state.agents.some((x) => x.id === out3.agent_id && !x.projectId),
+);
 
 // ---- daily backups
 const { backupNow, BACKUPS } = await import('./backup.ts');
@@ -107,12 +116,19 @@ fs.writeFileSync(path.join(home, 'playbooks', 'trip.md'), '---\nname: Trip\n---\
 fs.writeFileSync(path.join(state.projects[0].path, 'NOTEBOOK.md'), '# Notebook\n\n## Decisions\n');
 const made = backupNow()!;
 const has = (rel: string) => fs.existsSync(path.join(made, rel));
-t('backup: state, configs, playbooks and notebooks are copied', !!made && has('state.json') && has('n8n.json') && has('playbooks/trip.md') && has(`notebooks/${path.basename(state.projects[0].path)}.md`) && has('notebooks/WHERE.tsv') && has('README.txt'), made);
+t(
+  'backup: state, configs, playbooks and notebooks are copied',
+  !!made && has('state.json') && has('n8n.json') && has('playbooks/trip.md') && has(`notebooks/${path.basename(state.projects[0].path)}.md`) && has('notebooks/WHERE.tsv') && has('README.txt'),
+  made,
+);
 t('backup: the folder and files are private', (fs.statSync(BACKUPS).mode & 0o777) === 0o700 && (fs.statSync(path.join(made, 'n8n.json')).mode & 0o777) === 0o600);
 t('backup: once a day', backupNow() === null);
 for (const d of ['2026-01-01', '2026-01-02', '2026-01-03', '2026-01-04', '2026-01-05', '2026-01-06', '2026-01-07', '2026-01-08']) fs.mkdirSync(path.join(BACKUPS, d));
 backupNow(true);
-const kept = fs.readdirSync(BACKUPS).filter((n) => /^\d{4}-\d{2}-\d{2}$/.test(n)).sort();
+const kept = fs
+  .readdirSync(BACKUPS)
+  .filter((n) => /^\d{4}-\d{2}-\d{2}$/.test(n))
+  .sort();
 t('backup: only the newest 7 days are kept', kept.length === 7 && !kept.includes('2026-01-01') && kept.includes(path.basename(made)), kept);
 t('backup: no half-made folder is left', !fs.readdirSync(BACKUPS).some((n) => n.endsWith('.partial')));
 

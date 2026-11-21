@@ -29,12 +29,15 @@ export function reviewReason(p: Omit<PlaybookInfo, 'review'> & { created?: numbe
   const reviewed = Math.max(p.reviewedAt ?? 0, p.created ?? 0) || p.updatedAt;
   const days = (t: number) => Math.floor((now - t) / DAY);
   if (p.lastProblem && p.lastProblem.at > reviewed)
-    return { kind: 'problem', key: `problem:${p.lastProblem.at}`, text: `hit a problem on its last run (${days(p.lastProblem.at) <= 0 ? 'today' : days(p.lastProblem.at) === 1 ? 'yesterday' : `${days(p.lastProblem.at)} days ago`}): ${p.lastProblem.note}` };
+    return {
+      kind: 'problem',
+      key: `problem:${p.lastProblem.at}`,
+      text: `hit a problem on its last run (${days(p.lastProblem.at) <= 0 ? 'today' : days(p.lastProblem.at) === 1 ? 'yesterday' : `${days(p.lastProblem.at)} days ago`}): ${p.lastProblem.note}`,
+    };
   if (p.uses >= STALE_USES && now - reviewed > STALE_DAYS * DAY)
     return { kind: 'stale', key: `stale:${reviewed}`, text: `used ${p.uses} times, and not looked over in ${days(reviewed)} days; check its steps still match how things are done` };
   const lastTouch = Math.max(p.lastUsed ?? 0, reviewed);
-  if (now - lastTouch > UNUSED_DAYS * DAY)
-    return { kind: 'unused', key: `unused:${lastTouch}`, text: `not used in ${days(lastTouch)} days; delete it if it's no longer needed` };
+  if (now - lastTouch > UNUSED_DAYS * DAY) return { kind: 'unused', key: `unused:${lastTouch}`, text: `not used in ${days(lastTouch)} days; delete it if it's no longer needed` };
   return null;
 }
 
@@ -234,7 +237,7 @@ export function writePlaybookFile(slug: string, text: string) {
   p.reviewedAt = Date.now();
   p.updatedAt = Date.now();
   p.lastProblem = undefined;
-  const out = serialize(p, old?.created ?? (/^created:\s*(.+)$/m.exec(text)?.[1]?.trim()));
+  const out = serialize(p, old?.created ?? /^created:\s*(.+)$/m.exec(text)?.[1]?.trim());
   fs.writeFileSync(fileFor(slug), out);
   refreshPlaybooks();
 }

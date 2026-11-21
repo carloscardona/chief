@@ -116,7 +116,14 @@ async function callFor(agent: Agent, slot: Slot, name: string, args: any) {
     const n = Array.isArray(args?.operations) ? args.operations.length : 0;
     // A draft Chief built itself and nobody relies on yet: no need to ask about each edit.
     if (!(isBuilt(slot, id) && !d.published)) {
-      const r = await ok(agent, name, `Change n8n workflow “${d.name}”${where} (${n} edit${n === 1 ? '' : 's'})`, d.published ? 'It’s published, so the change affects it right away' : 'It’s one of your workflows', { workflow_id: id, operations: args?.operations }, args ?? {});
+      const r = await ok(
+        agent,
+        name,
+        `Change n8n workflow “${d.name}”${where} (${n} edit${n === 1 ? '' : 's'})`,
+        d.published ? 'It’s published, so the change affects it right away' : 'It’s one of your workflows',
+        { workflow_id: id, operations: args?.operations },
+        args ?? {},
+      );
       if ('denied' in r) return r.denied;
       return told(await callRaw(slot, name, r.args), r.note);
     }
@@ -136,7 +143,14 @@ async function callFor(agent: Agent, slot: Slot, name: string, args: any) {
     const repeated = mode === 'auto' && args?.executionMode !== 'manual' && !!findRepeat(key, { projectId: agent.projectId, agentId: agent.id }, 30 * 60_000);
     if (mode !== 'auto' || args?.executionMode === 'manual' || repeated) {
       const d = await details(slot, id);
-      const r = await ok(agent, name, `Run n8n workflow “${d.name}”${where}${args?.executionMode === 'manual' ? ' (its draft)' : ''}`, 'It runs in n8n and can change things in other apps', { workflow_id: id, ...args }, args ?? {});
+      const r = await ok(
+        agent,
+        name,
+        `Run n8n workflow “${d.name}”${where}${args?.executionMode === 'manual' ? ' (its draft)' : ''}`,
+        'It runs in n8n and can change things in other apps',
+        { workflow_id: id, ...args },
+        args ?? {},
+      );
       if ('denied' in r) return r.denied;
       return told(await callRaw(slot, name, r.args), r.note);
     }
@@ -158,7 +172,14 @@ async function callFor(agent: Agent, slot: Slot, name: string, args: any) {
         : name === 'restore_workflow_version'
           ? 'Puts an older version back as the draft'
           : `It ${name === 'archive_workflow' ? 'moves the workflow to the archive' : 'stops its trigger'}`;
-  const r = await ok(agent, name, `${ASK[name]} n8n workflow “${d.name}”${where}`, reason, { workflow_id: id, ...(name === 'test_workflow' ? { pinData: args?.pinData } : {}), ...(args?.versionId ? { versionId: args.versionId } : {}) }, args ?? {});
+  const r = await ok(
+    agent,
+    name,
+    `${ASK[name]} n8n workflow “${d.name}”${where}`,
+    reason,
+    { workflow_id: id, ...(name === 'test_workflow' ? { pinData: args?.pinData } : {}), ...(args?.versionId ? { versionId: args.versionId } : {}) },
+    args ?? {},
+  );
   if ('denied' in r) return r.denied;
   return told(await callRaw(slot, name, r.args), r.note);
 }
@@ -200,4 +221,3 @@ export async function proxyRpc(agent: Agent, msg: any): Promise<object | null> {
     return msg.method === 'tools/call' ? reply(fail(short(String(e?.message ?? e), 600))) : error(short(String(e?.message ?? e), 600));
   }
 }
-

@@ -21,7 +21,12 @@ const ymd = (daysAgo: number) => new Date(now - daysAgo * DAY).toLocaleDateStrin
 const dir = path.join(home, 'playbooks');
 fs.mkdirSync(dir, { recursive: true });
 const write = (slug: string, head: Record<string, string | number>) =>
-  fs.writeFileSync(path.join(dir, `${slug}.md`), `---\n${Object.entries({ name: slug, ...head }).map(([k, v]) => `${k}: ${v}`).join('\n')}\n---\n\n## Steps\n1. Do it.\n`);
+  fs.writeFileSync(
+    path.join(dir, `${slug}.md`),
+    `---\n${Object.entries({ name: slug, ...head })
+      .map(([k, v]) => `${k}: ${v}`)
+      .join('\n')}\n---\n\n## Steps\n1. Do it.\n`,
+  );
 
 // fresh: made last week, used once
 write('fresh', { created: ymd(7), updated: ymd(7), uses: 1, last_used: ymd(2) });
@@ -61,7 +66,11 @@ t('Playbooks screen still shows them until looked at', kinds().stale === 'stale'
 // ---- a new problem is a new reason
 pb.recordProblem('broken', 'Chief had to skip step 3');
 found = review(now);
-t('a new problem is raised again', section('Playbooks to review').some((i) => /skip step 3/.test(i)), section('Playbooks to review'));
+t(
+  'a new problem is raised again',
+  section('Playbooks to review').some((i) => /skip step 3/.test(i)),
+  section('Playbooks to review'),
+);
 
 // ---- clearing
 pb.markReviewed('broken');

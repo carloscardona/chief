@@ -18,7 +18,7 @@ const t = (label: string, good: boolean, got?: unknown) => {
 };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const until = async (f: () => boolean, ms = 20_000) => {
-  for (const end = Date.now() + ms; Date.now() < end; ) {
+  for (const end = Date.now() + ms; Date.now() < end;) {
     if (f()) return true;
     await sleep(50);
   }
@@ -51,8 +51,16 @@ const p1 = askUser(w, { tool: 'mcp__claude_ai_Gmail__send_email', summary: 'Send
 await until(() => state.approvals.some((a) => a.status === 'pending'));
 decide(state.approvals.find((a) => a.status === 'pending')!.id, 'approve');
 await p1;
-t('approved step is recorded in the ledger', state.ledger.some((e) => e.tool === 'mcp__claude_ai_Gmail__send_email' && e.via === 'approved' && e.taskId === 'tk_9'));
-const p2 = askUser(w, { tool: 'mcp__claude_ai_Gmail__send_email', summary: 'Send email to alex@example.com', reason: 'Sends an email', input: { body: 'Here it is.', subject: 'Trip plan', to: 'alex@example.com' } });
+t(
+  'approved step is recorded in the ledger',
+  state.ledger.some((e) => e.tool === 'mcp__claude_ai_Gmail__send_email' && e.via === 'approved' && e.taskId === 'tk_9'),
+);
+const p2 = askUser(w, {
+  tool: 'mcp__claude_ai_Gmail__send_email',
+  summary: 'Send email to alex@example.com',
+  reason: 'Sends an email',
+  input: { body: 'Here it is.', subject: 'Trip plan', to: 'alex@example.com' },
+});
 await until(() => state.approvals.some((a) => a.status === 'pending'));
 const again = state.approvals.find((a) => a.status === 'pending')!;
 t('the same send again is labelled a repeat', again.summary.startsWith('Looks like a repeat') && /already done/.test(again.reason), again.summary);
@@ -79,7 +87,10 @@ const fake = http.createServer((req, res) => {
         : name === 'execute_workflow'
           ? (runs++, { executionId: `e${runs}`, status: 'started' })
           : name === 'get_workflow_execution'
-            ? { execution: { status: 'success', stoppedAt: new Date().toISOString() }, data: { resultData: { lastNodeExecuted: 'X', runData: { X: [{ data: { main: [[{ json: { ok: true } }]] } }] } } } }
+            ? {
+                execution: { status: 'success', stoppedAt: new Date().toISOString() },
+                data: { resultData: { lastNodeExecuted: 'X', runData: { X: [{ data: { main: [[{ json: { ok: true } }]] } }] } } },
+              }
             : {};
     r({ content: [{ type: 'text', text: JSON.stringify(out) }] });
   });
@@ -91,7 +102,10 @@ n8n.setMode('w1', 'auto');
 const { callTool } = await import('./tools.ts');
 const first = JSON.parse(await callTool('run_n8n_workflow', { workflow: 'Post to Slack', why: 'test', body: { text: 'hi' } }));
 t('an automatic run runs', first.status === 'success' && runs === 1, first.status);
-t('… and is recorded', state.ledger.some((e) => e.via === 'auto' && /Post to Slack/.test(e.summary)));
+t(
+  '… and is recorded',
+  state.ledger.some((e) => e.via === 'auto' && /Post to Slack/.test(e.summary)),
+);
 const second = JSON.parse(await callTool('run_n8n_workflow', { workflow: 'Post to Slack', why: 'test', body: { text: 'hi' } }));
 t('the same run again within 30 minutes waits for an OK', second.status === 'waiting_for_ok' && /already ran with the same input/.test(second.message) && runs === 1, second);
 await until(() => state.approvals.some((a) => a.status === 'pending'));
@@ -108,7 +122,10 @@ state.settings.agentLimits = { minutes: 0, toolCalls: 2, costUsd: 0 };
 const a = agents.createWorker({ projectId: 'pr_1', name: 'Looper', prompt: 'research something' });
 await until(() => a.status === 'failed' || a.status === 'done', 30_000);
 t('the tool-call limit stops the turn', a.status === 'failed' && /Stopped at the limit of 2 tool calls per turn/.test(a.error), { status: a.status, error: a.error, tools: a.toolCalls });
-t('… and Chief is told', state.pmInbox.some((i) => i.text.includes('Looper') && /FAILED/.test(i.text) && /limit of 2 tool calls/.test(i.text)) || JSON.stringify(state.agents.find((x) => x.role === 'pm')).length > 0);
+t(
+  '… and Chief is told',
+  state.pmInbox.some((i) => i.text.includes('Looper') && /FAILED/.test(i.text) && /limit of 2 tool calls/.test(i.text)) || JSON.stringify(state.agents.find((x) => x.role === 'pm')).length > 0,
+);
 
 // Time waiting for an approval doesn't count.
 state.settings.agentLimits = { minutes: 1, toolCalls: 0, costUsd: 0 };
@@ -116,7 +133,18 @@ const b = agents.createWorker({ projectId: 'pr_1', name: 'Waiter', prompt: 'rese
 // Past its start-up (the folder snapshot), mid-turn.
 await until(() => b.status === 'running' && b.toolCalls > 0);
 const start = b.startedAt!;
-state.approvals.push({ id: 'ap_wait', agentId: b.id, tool: 'Bash', summary: 'x', reason: 'x', input: {}, status: 'approved', createdAt: start + 1000, decidedAt: start + 1000 + 120_000, expiresAt: 0 } as any);
+state.approvals.push({
+  id: 'ap_wait',
+  agentId: b.id,
+  tool: 'Bash',
+  summary: 'x',
+  reason: 'x',
+  input: {},
+  status: 'approved',
+  createdAt: start + 1000,
+  decidedAt: start + 1000 + 120_000,
+  expiresAt: 0,
+} as any);
 agents.checkLimits(b, start + 150_000);
 t('2.5 minutes with 2 of them waiting for an OK is under a 1-minute limit', b.status === 'running');
 agents.checkLimits(b, start + 200_000);
@@ -141,7 +169,8 @@ t('memory in the snapshot is capped', memBlock.length < MEMORY_BUDGET + 400 && /
 t('the newest memories are the ones shown', snap.includes('Memory number 79') && !snap.includes('Prefers aisle seats'));
 const found = JSON.parse(await callTool('recall_memory', { query: 'aisle' }));
 t('recall_memory finds an old one', found.found === 1 && found.memories[0].text === 'Prefers aisle seats on flights.' && found.total === 80);
-for (let i = 0; i < 12; i++) state.agents.push({ id: `ag_old${i}`, role: 'worker', name: `Old ${i}`, projectId: 'pr_1', provider: 'claude', status: 'done', endedAt: Date.now() - i * 1000, updatedAt: Date.now() } as any);
+for (let i = 0; i < 12; i++)
+  state.agents.push({ id: `ag_old${i}`, role: 'worker', name: `Old ${i}`, projectId: 'pr_1', provider: 'claude', status: 'done', endedAt: Date.now() - i * 1000, updatedAt: Date.now() } as any);
 snap = snapshot(state);
 t('finished agents per project are capped', /older agents \(list_projects \/ get_agent\)/.test(snap) && !snap.includes('"Old 11"'), snap.split('\n').filter((l) => l.includes('agent ag_old')).length);
 state.tasks.push({ id: 'tk_d', projectId: 'pr_1', title: 'Done thing', status: 'done' } as any, { id: 'tk_o', projectId: 'pr_1', title: 'Open thing', status: 'todo' } as any);
