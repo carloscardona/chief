@@ -75,9 +75,14 @@ export interface TurnHandle {
 }
 
 const PM_BUILTINS = 'Read,Glob,Grep,WebSearch,WebFetch';
-// Web search and fetch are served by Anthropic, so a local model can't use them.
-const LOCAL_PM_BUILTINS = 'Read,Glob,Grep';
-const LOCAL_WORKER_TOOLS = 'Bash,Read,Write,Edit,Glob,Grep';
+// Local models, coding plans and OpenRouter run Claude Code slimmed down (--bare), which offers only
+// Bash, Edit and Read (Edit also creates files; there's no Glob, Grep or Write). Web search and fetch
+// are served by Anthropic, so they're out too. Chief itself gets Read here, and searches files with
+// its own find_files and search_files; workers search with Bash. The health check below makes sure
+// Claude Code still offers these.
+export const BARE_TOOLS = ['Bash', 'Edit', 'Read'];
+const LOCAL_PM_BUILTINS = 'Read';
+const LOCAL_WORKER_TOOLS = BARE_TOOLS.join(',');
 
 /** Local models, coding plans and OpenRouter run through the same Claude Code CLI, pointed at LM
  *  Studio, the plan's server or OpenRouter instead of Anthropic. */
@@ -689,6 +694,53 @@ async function helpFor(cmd: string, args: string[], version: string) {
   }
   return helpCache.get(key)!;
 }
+/** Tools Claude Code offers in --bare mode, read once per version from its first line of output.
+ *  That line comes before any request; the run then stops, with no key and an address on this Mac
+ *  that nothing answers, so nothing leaves it. */
+const bareCache = new Map<string, string[] | null>();
+async function bareTools(version: string): Promise<string[] | null> {
+  if (bareCache.has(version)) return bareCache.get(version)!;
+  const env: NodeJS.ProcessEnv = { ...childEnv, ANTHROPIC_BASE_URL: 'http://127.0.0.1:9', DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1' };
+  delete env.ANTHROPIC_API_KEY;
+  delete env.ANTHROPIC_AUTH_TOKEN;
+  const tools = await new Promise<string[] | null>((resolve) => {
+    const c = spawn(
+      'claude',
+      ['-p', 'hi', '--bare', '--tools', BARE_TOOLS.join(','), '--output-format', 'stream-json', '--verbose', '--max-turns', '1', '--strict-mcp-config', '--setting-sources', ''],
+      {
+        cwd: os.tmpdir(),
+        env,
+        stdio: ['ignore', 'pipe', 'ignore'],
+      },
+    );
+    const timer = setTimeout(() => c.kill('SIGTERM'), 20_000);
+    let done = false;
+    readline.createInterface({ input: c.stdout! }).on('line', (line) => {
+      if (done) return;
+      try {
+        const j = JSON.parse(line);
+        if (j.type === 'system' && Array.isArray(j.tools)) {
+          done = true;
+          resolve(j.tools.map(String));
+          c.kill('SIGTERM');
+        }
+      } catch {
+        /* not JSON */
+      }
+    });
+    c.on('error', () => resolve(null));
+    c.on('close', () => {
+      clearTimeout(timer);
+      if (!done) resolve(null);
+    });
+  });
+  bareCache.set(version, tools);
+  return tools;
+}
+
+/** What local, plan and OpenRouter agents would be missing (null: couldn't tell, so don't complain). */
+export const missingBareTools = (offered: string[] | null) => (offered ? BARE_TOOLS.filter((t) => !offered.includes(t)) : []);
+
 const tooOld = (name: string, version: string, missing: string[], fix: string) =>
   `${name} ${version.replace(/\s*\(.*\)$/, '')} is too old for Chief (it doesn’t know ${missing.slice(0, 2).join(' and ')}). Update it: ${fix}`;
 
@@ -721,6 +773,12 @@ export async function checkHealth(
   const claudeMissing = claudeHelp ? missingFlags(claudeHelp, CLAUDE_FLAGS) : [];
   const codexMissing = codexHelp ? missingFlags(codexHelp, CODEX_FLAGS) : [];
   const claudeOld = claudeMissing.length ? tooOld('Claude Code', claudeVersion, claudeMissing, '`claude update`') : '';
+  // Agents on other models need Claude Code's slim mode to keep offering these tools.
+  const bareMissing = claudeVersion && !claudeOld ? missingBareTools(await bareTools(claudeVersion)) : [];
+  const slimBroken = bareMissing.length
+    ? `Claude Code ${claudeVersion.replace(/\s*\(.*\)$/, '')} no longer offers ${bareMissing.join(' and ')} to models other than Claude, which their agents need. Update Chief, or tell its developer.`
+    : '';
+  if (slimBroken) console.log(`[chief] ${slimBroken}`);
   const codexOld = codexMissing.length ? tooOld('Codex', codexVersion, codexMissing, '`codex update`') : '';
   if (claudeOld) console.log(`[chief] ${claudeOld}`);
   if (codexOld) console.log(`[chief] ${codexOld}`);
@@ -746,11 +804,11 @@ export async function checkHealth(
       ...local,
       installed: local.installed && !cv.missing,
       // Local models run through Claude Code too.
-      loggedIn: local.loggedIn && !claudeOld,
-      outdated: claudeOld || undefined,
-      detail: cv.missing ? 'Needs the Claude Code CLI, which runs local models too' : claudeOld ? `Local models run through Claude Code: ${claudeOld}` : local.detail,
+      loggedIn: local.loggedIn && !claudeOld && !slimBroken,
+      outdated: claudeOld || slimBroken || undefined,
+      detail: cv.missing ? 'Needs the Claude Code CLI, which runs local models too' : claudeOld ? `Local models run through Claude Code: ${claudeOld}` : slimBroken || local.detail,
     },
-    plan: planHealth(plan, !cv.missing, claudeOld),
-    openrouter: openrouterHealth(openrouter.hasKey, openrouter.models, !cv.missing, claudeOld),
+    plan: planHealth(plan, !cv.missing, claudeOld || slimBroken),
+    openrouter: openrouterHealth(openrouter.hasKey, openrouter.models, !cv.missing, claudeOld || slimBroken),
   };
 }

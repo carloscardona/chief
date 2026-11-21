@@ -12,6 +12,7 @@ import { gatherInputs } from './quick.ts';
 import { getPlaybook, listPlaybooks, savePlaybook, recordProblem } from './playbooks.ts';
 import { fetchUrl } from './web.ts';
 import { searchText } from './search.ts';
+import { findFiles, searchFiles } from './filesearch.ts';
 import { actionKey, findRepeat, record } from './ledger.ts';
 import { PM_SYSTEM, snapshot } from './prompts.ts';
 /** An automatic n8n run repeated this soon, with the same input, asks first. */
@@ -602,7 +603,34 @@ export const tools: Record<string, Tool> = {
       return { total: state.memory.length, found: hits.length, memories: hits.slice(-200) };
     },
   },
+  find_files: {
+    description:
+      'Find files by name pattern, newest first (read-only). For when you have no Glob tool (on a local model, a coding plan or OpenRouter); on Claude, Glob does the same. Key and password files are skipped.',
+    schema: {
+      pattern: str('A glob, e.g. "**/*.md" or "reports/*.csv" (default: every file)'),
+      folder: str('Folder to search: absolute, or relative to the current project’s folder (default: that folder)'),
+    },
+    run: ({ pattern, folder }) => findFiles(String(pattern ?? ''), folder, searchRoot()),
+  },
+  search_files: {
+    description:
+      'Search inside files for text or a regular expression (read-only), returning "file:line: text". For when you have no Grep tool (on a local model, a coding plan or OpenRouter); on Claude, Grep does the same. Key and password files are skipped.',
+    schema: {
+      query: str('Text or regular expression to look for'),
+      folder: str('Folder to search: absolute, or relative to the current project’s folder (default: that folder)'),
+      glob: str('Only files matching this glob, e.g. "**/*.ts"'),
+      case_sensitive: { type: 'boolean', description: 'Match case exactly (default: no)' },
+    },
+    required: ['query'],
+    run: ({ query, folder, glob, case_sensitive }) => searchFiles(String(query), folder, searchRoot(), glob, !case_sensitive),
+  },
 };
+
+/** Where Chief's file search starts: the project it's talking about, else the workspaces folder. */
+function searchRoot() {
+  const pid = currentProjectId();
+  return state.projects.find((p) => p.id === pid)?.path ?? WORKSPACES;
+}
 
 const sleep = (ms: number) => new Promise<null>((r) => setTimeout(() => r(null), ms));
 const short = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s);

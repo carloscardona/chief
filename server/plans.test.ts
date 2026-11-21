@@ -85,13 +85,13 @@ t('worker: key comes from apiKeyHelper', JSON.parse(after('--settings')).apiKeyH
 t('worker: only one --settings (no hook settings under --bare)', w.filter((a) => a === '--settings').length === 1);
 t('worker: Claude Code’s own prompt kept, Chief’s appended', after('--append-system-prompt') === 'CHIEF-SYSTEM' && !w.includes('--system-prompt'));
 t('worker: no dollar budget (Anthropic prices mean nothing here)', !w.some((a) => a.startsWith('--max-budget-usd')));
-t('worker: plain tools, no Anthropic web tools', after('--tools') === 'Bash,Read,Write,Edit,Glob,Grep');
+t('worker: plain tools, no Anthropic web tools', after('--tools') === 'Bash,Edit,Read');
 t('worker: Chief’s web search instead', JSON.parse(after('--mcp-config')).mcpServers.web?.url === 'http://127.0.0.1:1/web' && w.includes('--strict-mcp-config'));
 t('worker: Chief’s rules judge permissions (not auto mode)', after('--permission-mode') === 'acceptEdits');
 t('worker: key files can’t be read', after('--disallowedTools').includes('Read(**/.env)'));
 t('worker: model passed', w.includes('--model=glm-5.3'));
 const pm = claudeArgs({ ...base, role: 'pm', model: 'glm-5.3', hosted: run, mcpUrl: 'http://127.0.0.1:1/mcp' });
-t('Chief on the plan: bare, read-only tools, its own tools only', pm.includes('--bare') && after('--tools', pm) === 'Read,Glob,Grep' && JSON.parse(after('--mcp-config', pm)).mcpServers.chief);
+t('Chief on the plan: bare, read-only tools, its own tools only', pm.includes('--bare') && after('--tools', pm) === 'Read' && JSON.parse(after('--mcp-config', pm)).mcpServers.chief);
 threw = '';
 try {
   claudeArgs({ ...base, role: 'worker' });
