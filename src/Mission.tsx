@@ -4,6 +4,7 @@ import { accessText } from '../shared/describe';
 import type { Agent, AppState, ConnectorSummary, Task } from '../shared/types';
 import { fmtDuration, fmtTokens, modelLabel } from '../shared/describe';
 import { api, useNow } from './store';
+import { fmtUsd, summarize } from '../shared/spending';
 import { ERRANDS, ProviderMark, StatusPill, TaskIcon, finishedErrand, inView } from './bits';
 import { Upcoming, dueLabel } from './Upcoming';
 import { Approvals } from './Approvals';
@@ -149,6 +150,7 @@ export function Mission({
           <Stat n={agents.filter((a) => a.status === 'done').length} label="Done" />
           <Stat n={tasks.filter((t) => t.status === 'done').length} of={tasks.length} label="Tasks" />
         </div>
+        <Spending app={app} view={projectId} />
       </header>
 
       <div className="mission-scroll">
@@ -230,6 +232,37 @@ export function Mission({
         {project && <NotebookSection app={app} project={project} />}
       </div>
     </aside>
+  );
+}
+
+/** Money spent per use in this view: finished turns from the spending record, plus what agents still
+ *  working have spent so far. Only OpenRouter charges per use. */
+function Spending({ app, view }: { app: AppState; view: string | null }) {
+  const s = summarize(app.spending, view);
+  // Spending not in the record yet (a turn still running): each agent's total minus what's recorded for it.
+  const recorded = new Map<string, number>();
+  for (const e of app.spending ?? []) recorded.set(e.agentId, (recorded.get(e.agentId) ?? 0) + e.usd);
+  const live = app.agents
+    .filter((a) => a.role === 'worker' && a.provider === 'openrouter' && inView(a.projectId, view))
+    .reduce((sum, a) => sum + Math.max(0, a.costUsd - (recorded.get(a.id) ?? 0)), 0);
+  const total = s.total + live;
+  if (total <= 0) return null;
+  const projectName = (id: string | null) => (id ? (app.projects.find((p) => p.id === id)?.name ?? 'Deleted project') : 'Errands and the main chat');
+  const lines = [
+    'Charged per use, at OpenRouter’s prices. Claude, Codex, coding plans, local models and free models cost nothing per use.',
+    '',
+    ...(view === null && s.byProject.length > 1 ? [...s.byProject.map((p) => `${projectName(p.projectId)}: ${fmtUsd(p.usd)}`), ''] : []),
+    ...s.byModel.map((m) => `${m.model || 'unknown model'}: ${fmtUsd(m.usd)}`),
+    ...(live > 0 ? [`Agents still working: ${fmtUsd(live)} so far`] : []),
+  ];
+  return (
+    <div className="spend-line" title={lines.join('\n')}>
+      <Coins size={12} />
+      <span>Spent per use</span>
+      <b>{fmtUsd(total)}</b>
+      {s.month + live < total - 1e-9 && <span className="muted">· {fmtUsd(s.month + live)} this month</span>}
+      {s.today + live > 0 && s.today + live < total - 1e-9 && <span className="muted">· {fmtUsd(s.today + live)} today</span>}
+    </div>
   );
 }
 

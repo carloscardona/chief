@@ -852,6 +852,20 @@ p {
   gap: 6px;
   margin-top: 14px;
 }
+.spend-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--text-2);
+  cursor: default;
+}
+.spend-line b {
+  color: var(--text);
+  font-weight: 600;
+}
 .stat {
   background: var(--raised);
   border: 1px solid var(--line);

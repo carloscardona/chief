@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
-import type { Agent, AgentEvent, AppState, Settings } from '../shared/types.ts';
+import type { Agent, AgentEvent, AppState, Settings, SpendEntry } from '../shared/types.ts';
 import { ALL_PROVIDERS, CLAUDE_MODELS, emptyModelPrefs } from '../shared/models.ts';
 
 /** Model choices, filled in for older state files. The first time, every model already chosen in
@@ -28,6 +28,21 @@ export function withModels(saved: Partial<Settings> | undefined): Settings['mode
   keep('codex', saved?.codexWorkerModel);
   keep('local', saved?.localModel);
   return m;
+}
+
+/** Before spending was kept on its own: one entry per OpenRouter agent that cost something. */
+function spendingFrom(agents: unknown): SpendEntry[] {
+  return (Array.isArray(agents) ? agents : [])
+    .filter((a: any) => a?.provider === 'openrouter' && typeof a.costUsd === 'number' && a.costUsd > 0)
+    .map((a: any) => ({
+      at: a.endedAt || a.updatedAt || Date.now(),
+      projectId: a.projectId || undefined,
+      agentId: a.id,
+      agent: a.role === 'pm' ? 'Chief' : a.name,
+      provider: 'openrouter' as const,
+      model: a.activeModel || a.model || '',
+      usd: a.costUsd,
+    }));
 }
 
 export const HOME = process.env.CHIEF_HOME || path.join(os.homedir(), '.chief');
@@ -143,6 +158,7 @@ function load(): AppState {
     notebooks: {},
     botMessages: saved.botMessages ?? [],
     ledger: Array.isArray(saved.ledger) ? saved.ledger : [],
+    spending: Array.isArray(saved.spending) ? saved.spending.filter((e: any) => e && typeof e.usd === 'number' && typeof e.at === 'number') : spendingFrom(saved.agents),
     memoryProposals: Array.isArray(saved.memoryProposals) ? saved.memoryProposals : [],
     quietHeld: Array.isArray(saved.quietHeld) ? saved.quietHeld : [],
     memoryReviews: Array.isArray(saved.memoryReviews) ? saved.memoryReviews : [],

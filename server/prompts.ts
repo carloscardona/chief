@@ -1,5 +1,6 @@
 import { ALL_PROVIDERS, enabledModels } from '../shared/models.ts';
 import { planById } from '../shared/plans.ts';
+import { fmtUsd, summarize } from '../shared/spending.ts';
 import type { Agent, AppState, BotMessage, Project, RealProvider } from '../shared/types.ts';
 import { describeRepeat, fmtWhen } from '../shared/describe.ts';
 import { state as appState } from './store.ts';
@@ -183,6 +184,13 @@ export function snapshot(state: AppState): string {
     lines.push(
       `usage limits: ${state.settings.fallback === 'off' ? 'fallback is OFF: work for a provider that reached its limit waits for the reset' : `work for a provider that reached its limit moves automatically to ${state.settings.fallback === 'any' ? 'another provider (Claude ↔ Codex, else local)' : 'the other cloud provider (Claude ↔ Codex)'}; agents with a Claude-only connector or n8n access wait for Claude`}. You can still spawn on any provider; Chief reroutes it.`,
     );
+  const spend = summarize(state.spending, null);
+  if (spend.turns) {
+    const name = (id: string | null) => (id ? (state.projects.find((p) => p.id === id)?.name ?? 'a deleted project') : 'errands and the main chat');
+    lines.push(
+      `money spent per use (OpenRouter only; Claude, Codex, coding plans, local and free models cost nothing per use): today ${fmtUsd(spend.today)}, this month ${fmtUsd(spend.month)}, all time ${fmtUsd(spend.total)}; by project: ${spend.byProject.map((p) => `${name(p.projectId)} ${fmtUsd(p.usd)}`).join(', ')}`,
+    );
+  }
   const canSend = state.settings.approvals !== 'off';
   const on = (state.connectorCatalog ?? []).filter((c) => state.connectorsReady.includes(c.id));
   lines.push(

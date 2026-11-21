@@ -807,6 +807,8 @@ function startTurn(agent: Agent, message: string, retried = false) {
   const answers = new Map<string, Usage>();
   const priced = (u: Usage) => costOf(priceOf(agent.activeModel || agent.model), u);
   const answersCost = () => [...answers.values()].reduce((sum, u) => sum + priced(u), 0);
+  // Where this turn's spending is counted: the agent's project, or for Chief, the conversation it's in.
+  const spendProject = agent.role === 'worker' ? agent.projectId : state.pmActiveThread !== 'main' ? state.pmActiveThread : undefined;
   agent.endedAt = undefined;
   agent.updatedAt = now;
   agent.subagents = agent.subagents.filter((s) => s.done);
@@ -985,6 +987,21 @@ function startTurn(agent: Agent, message: string, retried = false) {
 
     handle.done.then(({ code, stderr }) => {
       handles.delete(agent.id);
+      // Money spent per use this turn (OpenRouter's free models, plans, local models and the
+      // subscriptions cost nothing per use), kept for spending by project.
+      const spent = agent.provider === 'openrouter' ? agent.costUsd - turnCost0 : 0;
+      if (spent > 0) {
+        state.spending.push({
+          at: Date.now(),
+          projectId: spendProject,
+          agentId: agent.id,
+          agent: agent.role === 'pm' ? 'Chief' : agent.name,
+          provider: agent.provider,
+          model: agent.activeModel || agent.model || '',
+          usd: Math.round(spent * 1e6) / 1e6,
+        });
+        if (state.spending.length > 20_000) state.spending.splice(0, state.spending.length - 20_000);
+      }
       // Its turn is over, so nothing is waiting on an answer any more: clear its open approvals
       // (e.g. a tool call that gave up waiting) instead of leaving them in the user's inbox.
       if (agent.role === 'worker') cancelFor(agent.id);

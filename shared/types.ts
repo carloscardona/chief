@@ -292,6 +292,20 @@ export interface LedgerEntry {
   via: 'approved' | 'auto';
 }
 
+/** One agent turn that cost money per use (OpenRouter), for spending by project (shared/spending.ts). */
+export interface SpendEntry {
+  at: number;
+  /** None: an errand, or Chief itself in the main conversation. */
+  projectId?: string;
+  agentId: string;
+  /** The agent's name then ("Hotel comparer"; "Chief" for Chief itself). */
+  agent: string;
+  provider: Provider;
+  model: string;
+  /** US dollars, at the provider's prices. */
+  usd: number;
+}
+
 /** A memory change the nightly review proposed, waiting for Keep or Skip. */
 export interface MemoryProposal {
   id: string;
@@ -583,6 +597,8 @@ export interface AppState {
   pmActiveThread: string;
   /** Actions with outside effects that were done (see LedgerEntry). */
   ledger: LedgerEntry[];
+  /** Turns that cost money per use (OpenRouter), kept after their agents are cleared. */
+  spending: SpendEntry[];
   memoryProposals: MemoryProposal[];
   /** Notifications held during quiet hours, sent as one summary when they end. */
   quietHeld: { title: string; body: string; reason: string; at: number; url?: string }[];
