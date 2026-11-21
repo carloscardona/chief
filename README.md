@@ -7,7 +7,7 @@ back. You watch every agent and task live in one place instead of juggling threa
 Agents run through the **Claude Code** and **OpenAI Codex** command-line tools, so usage counts
 against the subscriptions those are signed in with. There are no API keys.
 
-https://github.com/user-attachments/assets/bda825a6-bcd8-4286-ad63-f3b5a7440ea7
+https://github.com/user-attachments/assets/b33cc8a8-238c-4af9-9605-dec1d3ae849c
 
 **What makes it different:**
 - **Your subscriptions, not API bills.** When one runs out, the work moves to another (Claude ↔
