@@ -84,5 +84,23 @@ t('Chief can give a Claude agent Airtable editing', !!agent && JSON.stringify(ag
 const { snapshot } = await import('./prompts.ts');
 t('Chief’s status says Airtable is readable', /connectors: Airtable \(read\); sending\/changing via a worker with send_email \/ edit_calendar \/ edit_airtable: available/.test(snapshot(state)));
 
+// ---- Chief itself on Codex: its connectors are off, and it's told so
+let pm = state.agents.find((a) => a.role === 'pm') as any;
+if (!pm) state.agents.push((pm = { id: 'pm', role: 'pm', name: 'Chief', provider: 'claude' } as any));
+pm.provider = 'claude';
+t('on Claude: no warning', !/YOUR CONNECTORS ARE OFF/.test(snapshot(state)));
+pm.provider = 'codex';
+const until = new Date(2026, 10, 21, 16, 0).getTime();
+state.limits = { claude: { until, since: Date.now(), message: '', known: true } } as any;
+const off = snapshot(state).split('\n').find((l) => l.startsWith('YOUR CONNECTORS ARE OFF')) ?? '';
+t('on Codex: told its connectors are off and when Claude is back', /running on Codex, and Airtable only works on Claude/.test(off) && /out of usage until about 4:00/.test(off) && /offer to queue it/.test(off), off);
+state.limits = {} as any;
+state.settings.paused = { claude: true };
+t('… or that Claude is paused', /paused by the user/.test(snapshot(state)));
+state.settings.paused = {};
+pm.provider = 'local';
+t('on the local model: the same', /running on the local model/.test(snapshot(state)));
+pm.provider = 'claude';
+
 console.log(fails ? `\n${fails} failed` : '\nall passed');
 process.exit(fails ? 1 : 0);

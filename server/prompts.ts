@@ -161,6 +161,20 @@ export function snapshot(state: AppState): string {
       state.connectorsReady.length ? `; sending/changing via a worker with send_email / edit_calendar / edit_airtable: ${canSend ? 'available (each needs the user’s yes)' : 'OFF (approvals are off)'}` : ''
     }`,
   );
+  // Connectors only load when Chief runs on Claude. On Codex or a local model it has none of its own,
+  // and workers with connector access wait for Claude: say so, so it doesn't try and fail.
+  const me = state.agents.find((a) => a.role === 'pm')?.provider;
+  if (state.connectorsReady.length && (me === 'codex' || me === 'local')) {
+    const lim = state.limits?.claude;
+    const claudeBack = state.settings.paused?.claude
+      ? 'Claude is paused by the user, so that waits until they unpause it'
+      : lim
+        ? `Claude is out of usage${lim.known && lim.until ? ` until about ${new Date(lim.until).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''}, so that waits for the reset`
+        : 'Claude is available, so that can start now';
+    lines.push(
+      `YOUR CONNECTORS ARE OFF RIGHT NOW: you're running on ${me === 'codex' ? 'Codex' : 'the local model'}, and ${state.connectorsReady.map((a) => (ACCESS_LABEL[a] ?? a).split(' (')[0]).join(', ')} only work${state.connectorsReady.length === 1 ? 's' : ''} on Claude. Don't call their tools. Work that needs them goes to a Claude worker with access; ${claudeBack}. Tell the user that plainly and offer to queue it.`,
+    );
+  }
   if (state.n8n?.configured) {
     const both = state.n8n.instances.length > 1;
     const tag = (w: { name: string; instance: string }) => (both ? `${w.name} (${w.instance})` : w.name);
