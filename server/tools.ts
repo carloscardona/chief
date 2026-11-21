@@ -212,9 +212,9 @@ export const tools: Record<string, Tool> = {
       why_model: str('Why this provider and model suit the task, in a few words the user will read on the agent’s card, e.g. "Everyday research; Codex to spread usage" or "Hard trade-offs, so the strongest model".'),
       access: {
         type: 'array',
-        items: { type: 'string', enum: ['email', 'calendar', 'send_email', 'edit_calendar'] },
+        items: { type: 'string', enum: ['email', 'calendar', 'send_email', 'edit_calendar', 'airtable', 'edit_airtable'] },
         description:
-          'Connector access, only when the task needs it; Claude agents only; agents get none otherwise. "email": read Gmail and save drafts. "calendar": read Google Calendar. "send_email": also send, reply and forward. "edit_calendar": also create, change, delete and answer events. Every send or change waits for the user’s yes.',
+          'Connector access, only when the task needs it; Claude agents only; agents get none otherwise. "email": read Gmail and save drafts. "calendar": read Google Calendar. "send_email": also send, reply and forward. "edit_calendar": also create, change, delete and answer events. "airtable": read the user’s Airtable bases, tables and records. "edit_airtable": also create, update and delete records and add comments. Every send or change waits for the user’s yes.',
       },
       n8n: {
         type: 'string',
@@ -236,15 +236,15 @@ export const tools: Record<string, Tool> = {
       if (task && !project_id) project_id = task.projectId;
       const p = availableProvider(provider);
       const want: Access[] = Array.isArray(access)
-        ? ([...new Set(access.filter((x: unknown) => ['email', 'calendar', 'send_email', 'edit_calendar'].includes(String(x))))] as Access[])
+        ? ([...new Set(access.filter((x: unknown) => ['email', 'calendar', 'send_email', 'edit_calendar', 'airtable', 'edit_airtable'].includes(String(x))))] as Access[])
         : [];
-      if (want.length && inBotTurn()) throw new Error('A bot asked for this, so the agent can’t get email or calendar access. Ask the user if it should.');
+      if (want.length && inBotTurn()) throw new Error('A bot asked for this, so the agent can’t get email, calendar or Airtable access. Ask the user if it should.');
       if (want.length && p !== 'claude' && p !== 'mock')
-        throw new Error('Only Claude agents can be given email or calendar access. Use provider "claude", or read what is needed yourself and put it in the brief.');
+        throw new Error('Only Claude agents can be given email, calendar or Airtable access. Use provider "claude", or read what is needed yourself and put it in the brief.');
       const missing = want.filter((x) => !grantable(x, state.connectorsReady, state.settings.approvals !== 'off'));
       if (missing.length)
         throw new Error(
-          `${missing.join(' and ')} access isn’t available: it is switched off in Chief’s Settings, not connected in the user’s Claude account${missing.some((m) => m.startsWith('send') || m.startsWith('edit')) ? ', or approvals are off (sending and changing events need them)' : ''}.`,
+          `${missing.join(' and ')} access isn’t available: it is switched off in Chief’s Settings, not connected in the user’s Claude account${missing.some((m) => m.startsWith('send') || m.startsWith('edit')) ? ', or approvals are off (sending, and changing events or records, need them)' : ''}.`,
         );
       // Which n8n the agent works on: the one named, or the only one with building on.
       let slot: 'local' | 'cloud' | undefined;

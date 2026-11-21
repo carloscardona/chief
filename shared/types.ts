@@ -65,8 +65,11 @@ export interface Todo {
 }
 
 /** Connectors Chief can grant to an agent. email/calendar read (and draft); send_email and
- *  edit_calendar also allow sending and changing events, each one only after the user's yes. */
-export type Access = 'email' | 'calendar' | 'send_email' | 'edit_calendar';
+ *  edit_calendar also allow sending and changing events, each one only after the user's yes. airtable reads
+ *  the user's Airtable bases; edit_airtable also creates, updates and deletes records and adds comments, each after a yes. */
+export type Access = 'email' | 'calendar' | 'send_email' | 'edit_calendar' | 'airtable' | 'edit_airtable';
+/** The read connectors a user can switch on in Settings (each with a send/edit variant above). */
+export type Connector = 'email' | 'calendar' | 'airtable';
 
 export interface FileChange {
   path: string;
@@ -318,7 +321,7 @@ export interface Settings {
   /** Same choices, for phones that signed up for notifications. */
   phoneNotifications: 'all' | 'scheduled' | 'off';
   /** Which of the user's connectors Chief may read and grant to agents. */
-  connectors: Record<'email' | 'calendar', boolean>;
+  connectors: Record<Connector, boolean>;
   /** Devices allowed to open Chief through Tailscale, besides this Mac. */
   trustedDevices: Device[];
   /** risky: agents wait for the user's yes before risky steps. off: they never ask (risky steps are

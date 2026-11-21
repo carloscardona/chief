@@ -817,7 +817,7 @@ function startTurn(agent: Agent, message: string, retried = false) {
       agent.status = 'queued';
       agent.activity = waitingFor(agent.provider);
       addEvent(agent.id, { kind: 'notice', text: `${usedUp(agent.provider)}. This agent carries on when it resets.` });
-      notePM(`Agent ${agent.id} "${agent.name}" stopped partway: ${usedUp(agent.provider)} and no other provider can take over${agent.access?.length ? ' (it has email/calendar access, which only works on Claude)' : ''}. It carries on by itself when the limit resets; nothing for you to do unless the user wants it sooner.`);
+      notePM(`Agent ${agent.id} "${agent.name}" stopped partway: ${usedUp(agent.provider)} and no other provider can take over${agent.access?.length ? ' (it has email, calendar or Airtable access, which only works on Claude)' : ''}. It carries on by itself when the limit resets; nothing for you to do unless the user wants it sooner.`);
       changed();
       return schedule();
     }

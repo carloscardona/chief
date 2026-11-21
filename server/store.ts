@@ -52,7 +52,7 @@ const defaultSettings: Settings = {
   autonomy: 'auto',
   notifications: 'scheduled',
   phoneNotifications: 'scheduled',
-  connectors: { email: true, calendar: true },
+  connectors: { email: true, calendar: true, airtable: true },
   trustedDevices: [],
   approvals: 'risky',
   approvalTimeoutMin: 30,

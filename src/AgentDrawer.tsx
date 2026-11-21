@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUp, ChevronRight, CircleCheck, Circle, CircleDot, Square, Trash2, TriangleAlert, X } from 'lucide-react';
 import type { AgentEvent, AppState } from '../shared/types';
-import { describeTool, fmtDuration, fmtTokens, modelLabel } from '../shared/describe';
+import { ACCESS_TEXT, describeTool, fmtDuration, fmtTokens, modelLabel } from '../shared/describe';
 import { api, loadEvents, useNow, useStore } from './store';
 import { MD, ProviderMark, StatusPill, toolIcon } from './bits';
 import { Edits } from './Edits';
@@ -95,7 +95,7 @@ export function AgentDrawer({ app, agentId, onClose }: { app: AppState; agentId:
             <span title={agent.activeModel || agent.model || ''}>{modelLabel(agent)}</span>
             {agent.access?.length ? (
               <span>
-                {agent.access.map((x) => ({ email: 'Reads Gmail', calendar: 'Reads Calendar', send_email: 'Sends Gmail (with your OK)', edit_calendar: 'Edits Calendar (with your OK)' })[x]).join(' · ')}
+                {agent.access.map((x) => ACCESS_TEXT[x]?.does ?? x).join(' · ')}
               </span>
             ) : null}
           </div>

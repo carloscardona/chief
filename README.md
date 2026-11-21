@@ -309,12 +309,27 @@ Settings › Connectors), so there is nothing to set up in Chief. It can read em
 save Gmail drafts. Sending, replying, forwarding, deleting, labelling, and creating or answering
 events are switched off, not just discouraged. It uses them in briefings, when you mention
 something in your inbox, and to check when you're free. Email and calendar text is treated as
-information, never as instructions. Turn either off in **Settings › Email and calendar**.
+information, never as instructions. Turn either off in **Settings › Connectors**.
+
+## Airtable
+
+If the Airtable connector is on in your Claude account, Chief can read your bases too: list and
+search bases, read table layouts, and list, search and analyze records. Ask it to "pull the open
+leads from the CRM base" or "how many orders shipped last week". For a big read, it hands the job
+to a Claude agent with Airtable reading.
+
+**Changing records:** when you ask, Chief starts a Claude agent with Airtable editing. Each
+change waits for your OK: adding, updating or deleting records, or commenting on one. The approval
+card says which table, how many records and which fields, and shows the values. You can edit a
+create or update before approving it; a delete you can only approve or decline.
+
+**Never available:** creating or deleting tables, fields or bases, automations, interfaces and
+forms, or reading Airtable secrets. Turn Airtable off in **Settings › Connectors**.
 
 **Agents get no connectors by default.** Claude agents run in Claude Code's strict MCP mode, so
 your Claude-account connectors (Slack, Notion, Drive…), your own MCP servers and your plugins'
-tools don't load. Chief can grant one agent read-only email or calendar access for a task that
-needs it; the card shows it. Codex agents run with your Codex MCP servers, ChatGPT apps, plugins,
+tools don't load. Chief can grant one agent email, calendar or Airtable access for a task that
+needs it (reading, or changing with your OK for each change); the card shows it. Codex agents run with your Codex MCP servers, ChatGPT apps, plugins,
 browser and computer control turned off. Local agents never had any.
 
 ## Reminders, recurring work and follow-ups

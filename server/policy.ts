@@ -142,6 +142,8 @@ const list = (v: unknown) => (Array.isArray(v) ? v.join(', ') : String(v ?? ''))
 
 /** Email and calendar actions that need a yes, described the way you'd say them. */
 function connectorAction(tool: string, i: any): { summary: string; reason: string } | null {
+  const at = /^mcp__claude_ai_Airtable__(\w+)$/.exec(tool)?.[1];
+  if (at) return airtableAction(at, i);
   const m = /^mcp__claude_ai_(Gmail|Google_Calendar)__(\w+)$/.exec(tool);
   if (!m) return null;
   const t = m[2];
@@ -166,6 +168,31 @@ function connectorAction(tool: string, i: any): { summary: string; reason: strin
       return { summary: `Delete event ${i?.eventId ?? ''}`, reason: 'Deletes an event from your Google Calendar' };
     case 'respond_to_event':
       return { summary: `Answer “${i?.responseStatus ?? ''}” to event ${i?.eventId ?? ''}`, reason: 'Replies to an invitation for you' };
+    default:
+      return null;
+  }
+}
+
+/** Airtable record changes, said plainly: which table, how many records, which fields. */
+function airtableAction(t: string, i: any): { summary: string; reason: string } | null {
+  const where = `table ${i?.tableId ?? '?'} in base ${i?.baseId ?? '?'}`;
+  const recs: any[] = Array.isArray(i?.records) ? i.records : [];
+  const n = (k: number, w: string) => `${k} ${w}${k === 1 ? '' : 's'}`;
+  const fields = () => {
+    const f = [...new Set(recs.flatMap((r) => Object.keys(r?.fields ?? {})))];
+    return f.length ? ` (fields ${f.slice(0, 6).join(', ')}${f.length > 6 ? ', …' : ''})` : '';
+  };
+  switch (t) {
+    case 'create_records_for_table':
+      return { summary: `Add ${n(recs.length, 'record')} to Airtable ${where}${fields()}`, reason: 'Adds records to your Airtable' };
+    case 'update_records_for_table':
+      return { summary: `Change ${n(recs.length, 'record')} in Airtable ${where}${fields()}${i?.performUpsert ? ', adding any that don’t match' : ''}`, reason: 'Changes records in your Airtable' };
+    case 'delete_records_for_table': {
+      const ids: string[] = Array.isArray(i?.recordIds) ? i.recordIds : [];
+      return { summary: `Delete ${n(ids.length, 'record')} from Airtable ${where}: ${ids.slice(0, 5).join(', ')}${ids.length > 5 ? ', …' : ''}`, reason: 'Deletes records from your Airtable' };
+    }
+    case 'create_record_comment':
+      return { summary: `Comment on Airtable record ${i?.recordId ?? '?'}: “${oneLine(String(i?.text ?? ''), 100)}”`, reason: 'Adds a comment in your Airtable (people mentioned are notified)' };
     default:
       return null;
   }
@@ -214,8 +241,9 @@ export function check(tool: string, input: any, cwd: string, careful = false): V
   if (tool === 'mcp__web__fetch_url' || tool === 'mcp__web__search_web') return no;
   const c = connectorAction(tool, input);
   if (c) return { ask: true, reason: c.reason, summary: c.summary };
-  // Reading email and calendar was granted for the task.
-  if (/^mcp__claude_ai_(Gmail|Google_Calendar)__/.test(tool)) return no;
+  // Reading email, calendar and Airtable was granted for the task (the tools that change things
+  // were caught above, and anything else on these connectors is switched off for the run).
+  if (/^mcp__claude_ai_(Gmail|Google_Calendar|Airtable)__/.test(tool)) return no;
 
   if (['Write', 'Edit', 'MultiEdit', 'NotebookEdit'].includes(tool)) {
     const file = expand(input?.file_path ?? input?.notebook_path ?? '', cwd);

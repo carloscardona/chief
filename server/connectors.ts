@@ -5,7 +5,7 @@ import { spawn, execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { Access } from '../shared/types.ts';
+import type { Access, Connector } from '../shared/types.ts';
 
 interface AccessDef {
   /** Tool-name prefix Claude Code gives this connector: mcp__<server>__<tool>. */
@@ -16,8 +16,23 @@ interface AccessDef {
   /** Tools that are available but each call waits for the user's yes (approval inbox). */
   ask?: string[];
   /** Which read access has to be ready for this one to be offered. */
-  needs?: 'email' | 'calendar';
+  needs?: Connector;
 }
+
+const AIRTABLE_READ = [
+  'ping',
+  'list_workspaces',
+  'list_bases',
+  'search_bases',
+  'list_tables_for_base',
+  'get_table_schema',
+  'list_views_for_table',
+  'list_records_for_table',
+  'search_records',
+  'analyze_table',
+  'list_record_comments',
+  'search_candidate_linked_records',
+];
 
 export const ACCESS: Record<Access, AccessDef> = {
   email: {
@@ -44,6 +59,22 @@ export const ACCESS: Record<Access, AccessDef> = {
     tools: ['list_calendars', 'list_events', 'get_event', 'search_events', 'suggest_time'],
     ask: ['create_event', 'update_event', 'delete_event', 'respond_to_event'],
     needs: 'calendar',
+  },
+  airtable: {
+    server: 'claude_ai_Airtable',
+    label: 'Airtable',
+    // Reading bases, tables and records. Not list_secrets, and nothing about interfaces, pages,
+    // automations or forms.
+    tools: AIRTABLE_READ,
+  },
+  edit_airtable: {
+    server: 'claude_ai_Airtable',
+    label: 'Airtable (change records, with your OK)',
+    tools: AIRTABLE_READ,
+    // Records and comments only. Creating or deleting tables, fields, bases, automations or
+    // interfaces, and publishing forms, are never available.
+    ask: ['create_records_for_table', 'update_records_for_table', 'delete_records_for_table', 'create_record_comment'],
+    needs: 'airtable',
   },
 };
 
@@ -101,8 +132,8 @@ export function probeClaude(env: NodeJS.ProcessEnv, cwd: string): Promise<void> 
 }
 
 /** Which grants can actually work: the connector is on in Settings and was found connected. */
-export function available(enabled: Record<'email' | 'calendar', boolean>): Access[] {
-  return (['email', 'calendar'] as const).filter((a) => enabled[a] && !!claude?.tools.some((t) => t.startsWith(`mcp__${ACCESS[a].server}__`)));
+export function available(enabled: Partial<Record<Connector, boolean>>): Access[] {
+  return (['email', 'calendar', 'airtable'] as const).filter((a) => enabled[a] && !!claude?.tools.some((t) => t.startsWith(`mcp__${ACCESS[a].server}__`)));
 }
 
 /** Whether a grant can be given now: its read access is ready, and sending needs approvals on. */

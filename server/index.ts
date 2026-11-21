@@ -437,7 +437,7 @@ app.post('/api/settings', wrap(async (req) => {
   if (b.approvals === 'risky' || b.approvals === 'off') s.approvals = b.approvals;
   if (Number.isFinite(b.approvalTimeoutMin)) s.approvalTimeoutMin = Math.max(5, Math.min(240, Math.round(b.approvalTimeoutMin)));
   if (b.connectors && typeof b.connectors === 'object') {
-    for (const k of ['email', 'calendar'] as const) if (typeof b.connectors[k] === 'boolean') s.connectors[k] = b.connectors[k];
+    for (const k of ['email', 'calendar', 'airtable'] as const) if (typeof b.connectors[k] === 'boolean') s.connectors[k] = b.connectors[k];
     state.connectorsReady = available(s.connectors);
   }
   if (Number.isFinite(b.maxConcurrentAgents)) s.maxConcurrentAgents = Math.max(1, Math.min(12, Math.round(b.maxConcurrentAgents)));

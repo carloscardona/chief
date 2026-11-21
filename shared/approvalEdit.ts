@@ -14,7 +14,7 @@ export interface EditField {
 }
 
 /** Steps whose input only says which thing to act on: editing would point it at something else. */
-const TARGET_ONLY = /^(mcp__claude_ai_Google_Calendar__(delete_event|respond_to_event)|n8n-build:(publish_workflow|unpublish_workflow|archive_workflow|restore_workflow_version))$/;
+const TARGET_ONLY = /^(mcp__claude_ai_Google_Calendar__(delete_event|respond_to_event)|mcp__claude_ai_Airtable__delete_records_for_table|n8n-build:(publish_workflow|unpublish_workflow|archive_workflow|restore_workflow_version))$/;
 
 /** How this step can be edited, or null if it can't. */
 export function editKind(tool: string, input: unknown): EditKind | null {
@@ -75,7 +75,7 @@ export function applyEdit(tool: string, original: unknown, edited: unknown): Rec
   const e = edited as Record<string, unknown>;
   if (kind === 'json') {
     // Raw JSON, but the ids that say what it acts on stay put.
-    for (const k of ['workflow_id', 'workflowId', 'messageId', 'eventId', 'file_path', 'notebook_path'])
+    for (const k of ['workflow_id', 'workflowId', 'messageId', 'eventId', 'file_path', 'notebook_path', 'baseId', 'tableId', 'recordId'])
       if (k in o && JSON.stringify(e[k]) !== JSON.stringify(o[k])) throw new Error(`“${k}” can’t be changed here; decline the step instead.`);
     return { ...e };
   }

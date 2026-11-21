@@ -43,7 +43,7 @@ type Section = 'models' | 'safety' | 'email' | 'phone' | 'bots' | 'n8n' | 'memor
 const SECTIONS: { id: Section; title: string; icon: typeof Cpu }[] = [
   { id: 'models', title: 'Models', icon: Cpu },
   { id: 'safety', title: 'Safety', icon: ShieldCheck },
-  { id: 'email', title: 'Email & calendar', icon: Mail },
+  { id: 'email', title: 'Connectors', icon: Mail },
   { id: 'phone', title: 'Phone & alerts', icon: Bell },
   { id: 'bots', title: 'Bots', icon: Bot },
   { id: 'n8n', title: 'n8n', icon: Workflow },
@@ -167,8 +167,8 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
       continue;
     }
     if (k === 'connectors') {
-      for (const c of ['email', 'calendar'] as const)
-        if (v?.[c] !== undefined && v[c] !== was[c]) changes.push({ key: `connectors.${c}`, section: 'email', text: `${c === 'email' ? 'Gmail' : 'Google Calendar'}: ${v[c] ? 'on' : 'off'}` });
+      for (const c of ['email', 'calendar', 'airtable'] as const)
+        if (v?.[c] !== undefined && v[c] !== was[c]) changes.push({ key: `connectors.${c}`, section: 'email', text: `${{ email: 'Gmail', calendar: 'Google Calendar', airtable: 'Airtable' }[c]}: ${v[c] ? 'on' : 'off'}` });
       continue;
     }
     if (v === was) continue;
@@ -457,16 +457,18 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
           {section === 'n8n' && !app.mock && <N8nSettings app={app} />}
 
           {section === 'email' && (<>
-          <h3>Email and calendar</h3>
+          <h3>Email, calendar and Airtable</h3>
           <p className="hint">
-            From the connectors in your Claude account. Chief can read them and save Gmail drafts; it can’t send, delete or change
-            events. Agents get them only when Chief grants them for a task. Disconnect them on claude.ai under Settings › Connectors.
+            From the connectors in your Claude account. Chief can read them and save Gmail drafts. Sending email and changing events or
+            Airtable records is done by an agent Chief grants it to for one task, and each one waits for your OK. Disconnect them on
+            claude.ai under Settings › Connectors.
           </p>
           <div className="connectors">
             {(
               [
                 ['email', 'Gmail', 'Read email, save drafts'],
                 ['calendar', 'Google Calendar', 'Read events'],
+                ['airtable', 'Airtable', 'Read bases and records; changes need your OK'],
               ] as const
             ).map(([k, name, what]) => {
               const on = s.connectors[k];

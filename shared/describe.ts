@@ -1,3 +1,5 @@
+import type { Access } from './types';
+
 const short = (s: unknown, n = 90) => {
   const str = typeof s === 'string' ? s : s == null ? '' : JSON.stringify(s);
   const one = str.replace(/\s+/g, ' ').trim();
@@ -146,3 +148,13 @@ export function fmtTokens(n: number) {
   if (n < 1_000_000) return (n / 1000).toFixed(n < 10_000 ? 1 : 0) + 'k';
   return (n / 1_000_000).toFixed(1) + 'M';
 }
+
+/** How each kind of connector access reads on an agent's card. */
+export const ACCESS_TEXT: Record<Access, { tag: string; does: string; title: string }> = {
+  email: { tag: 'Gmail', does: 'Reads Gmail', title: 'Can read your Gmail and save drafts' },
+  calendar: { tag: 'Calendar', does: 'Reads Calendar', title: 'Can read your Google Calendar' },
+  send_email: { tag: 'Gmail · send', does: 'Sends Gmail (with your OK)', title: 'Can send email from your Gmail, each one after your OK' },
+  edit_calendar: { tag: 'Calendar · edit', does: 'Edits Calendar (with your OK)', title: 'Can change your calendar, each change after your OK' },
+  airtable: { tag: 'Airtable', does: 'Reads Airtable', title: 'Can read your Airtable bases and records' },
+  edit_airtable: { tag: 'Airtable · edit', does: 'Edits Airtable (with your OK)', title: 'Can create, update and delete Airtable records, each change after your OK' },
+};

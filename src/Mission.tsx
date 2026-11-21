@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { ArrowRightLeft, Bot, Zap, CalendarDays, Clock, Coins, Cpu, Folder, Gauge, Mail, Split, Trash2, Wrench, X } from 'lucide-react';
+import { ArrowRightLeft, Bot, Zap, CalendarDays, Clock, Coins, Cpu, Folder, Gauge, Mail, Sheet, Split, Trash2, Wrench, X } from 'lucide-react';
+import { ACCESS_TEXT } from '../shared/describe';
 import type { Agent, AppState, Task } from '../shared/types';
 import { fmtDuration, fmtTokens, modelLabel } from '../shared/describe';
 import { api, useNow } from './store';
@@ -302,11 +303,9 @@ function AgentCard({
           <span
             key={x}
             className="agent-access"
-            title={
-              { email: 'Can read your Gmail and save drafts', calendar: 'Can read your Google Calendar', send_email: 'Can send email from your Gmail, each one after your OK', edit_calendar: 'Can change your calendar, each change after your OK' }[x]
-            }
+            title={ACCESS_TEXT[x]?.title}
           >
-            {x.includes('email') ? <Mail size={11} /> : <CalendarDays size={11} />} {{ email: 'Gmail', calendar: 'Calendar', send_email: 'Gmail · send', edit_calendar: 'Calendar · edit' }[x]}
+            {x.includes('email') ? <Mail size={11} /> : x.includes('airtable') ? <Sheet size={11} /> : <CalendarDays size={11} />} {ACCESS_TEXT[x]?.tag ?? x}
           </span>
         ))}
         {a.startedAt && (

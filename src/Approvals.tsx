@@ -68,6 +68,19 @@ function Card({ a, app, now, showAgent, onOpenAgent }: { a: Approval; app: AppSt
           <p>{(a.input as any).body ?? (a.input as any).forwardText ?? stripHtml((a.input as any).htmlBody ?? '')}</p>
         </div>
       )}
+      {airtable(a) && (
+        <div className="approval-email">
+          {((a.input as any).records as any[]).slice(0, 5).map((r, i) => (
+            <p key={i}>
+              {r.id && <b>{r.id} </b>}
+              {Object.entries(r.fields ?? {})
+                .map(([k, v]) => `${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`)
+                .join(' · ')}
+            </p>
+          ))}
+          {(a.input as any).records.length > 5 && <p>… and {(a.input as any).records.length - 5} more</p>}
+        </div>
+      )}
       {open && <pre className="approval-input">{typeof a.input === 'string' ? a.input : JSON.stringify(a.input, null, 2)}</pre>}
       {editing ? (
         <EditForm a={a} onCancel={() => setEditing(false)} />
@@ -265,6 +278,8 @@ function BeforeAfter({ before, after }: { before: unknown; after: unknown }) {
   );
 }
 
+/** Airtable records being added or changed: show the values, not just JSON. */
+const airtable = (a: Approval) => /^mcp__claude_ai_Airtable__(create|update)_records_for_table$/.test(a.tool) && Array.isArray((a.input as any)?.records);
 /** Outgoing email: show what will be sent, not just JSON. */
 const email = (a: Approval) => /^mcp__claude_ai_Gmail__(send_message|reply|forward)$/.test(a.tool) && !!a.input && !(a.input as any).draftId;
 const stripHtml = (h: string) => h.replace(/<br\s*\/?>/gi, '\n').replace(/<\/p>/gi, '\n\n').replace(/<[^>]+>/g, '').trim();
