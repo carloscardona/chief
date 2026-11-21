@@ -1,6 +1,6 @@
 // The approval inbox. Before a worker's tool call, Claude Code asks Chief (a PreToolUse hook);
 // Chief's rules flag the risky ones, Claude Code then hands those to Chief's approval tool (its
-// permission prompt tool), and Chief holds that call until Carlos answers or the wait times out.
+// permission prompt tool), and Chief holds that call until the user answers or the wait times out.
 import { randomBytes } from 'node:crypto';
 import type { Agent, Approval } from '../shared/types.ts';
 import { addEvent, changed, getAgent, state, uid } from './store.ts';
@@ -70,7 +70,7 @@ export function hookDecision(agent: Agent, body: any): object {
   if (!tool || allowedInProject(agent, tool, input)) return {};
   const v = check(tool, input, agent.cwd, careful());
   if (!v.ask) return {};
-  return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: `Needs Carlos's OK: ${v.reason}` } };
+  return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: `Needs the user's OK: ${v.reason}` } };
 }
 
 /** An answer: allowed or not, and the changed input if the user edited the step first. */
@@ -106,7 +106,7 @@ export async function gate(agent: Agent, args: any): Promise<Answer> {
   const v = check(tool, input, agent.cwd, careful());
   // Local models and Careful mode send everything that needs permission here, not just risky
   // steps; the rules decide those. On Balanced, a call here means the hook or Claude Code's own
-  // check wants a human, so it always goes to Carlos.
+  // check wants a human, so it always goes to the user.
   const ruleDecides = agent.provider === 'local' || careful();
   if ((ruleDecides && !v.ask) || allowedInProject(agent, tool, input)) return { allow: true };
 
@@ -121,11 +121,11 @@ let onAsk: ((a: Approval, agent: Agent) => void) | null = null;
 /** Told about every new approval (Chief's events to n8n). */
 export const onApprovalAsked = (fn: (a: Approval, agent: Agent) => void) => (onAsk = fn);
 
-/** Put a step in the approval inbox and wait for Carlos's answer (or the timeout). */
+/** Put a step in the approval inbox and wait for the user's answer (or the timeout). */
 export async function askUser(agent: Agent, q: { tool: string; summary: string; reason: string; input: unknown; toolUseId?: string }): Promise<Answer> {
   const now = Date.now();
   const timeoutMs = Math.max(1, state.settings.approvalTimeoutMin) * 60_000;
-  // The same step done before (a retry, a provider switch, a restart)? Say so; Carlos still decides.
+  // The same step done before (a retry, a provider switch, a restart)? Say so; the user still decides.
   const key = actionKey(q.tool, q.input);
   const repeat = repeatNote(findRepeat(key, { projectId: agent.projectId, agentId: agent.id }));
   const a: Approval = {
@@ -186,8 +186,8 @@ function finish(id: string, status: 'approved' | 'denied' | 'expired', by: Appro
   if (agent) addEvent(agent.id, { kind: 'notice', text: `${label}: ${a.summary}${a.editNote ? ` (${a.editNote})` : ''}` });
   const skip =
     status === 'denied'
-      ? `Carlos declined this step${note ? ` (“${note}”)` : ''}. Don't try it another way. Skip it, carry on with the rest, and say in your report that it was skipped.`
-      : `No answer from Carlos in time, so this step was not done. Don't try it another way. Skip it, carry on with the rest, and say in your report that it was skipped and still needs his OK.`;
+      ? `The user declined this step${note ? ` (“${note}”)` : ''}. Don't try it another way. Skip it, carry on with the rest, and say in your report that it was skipped.`
+      : `No answer from the user in time, so this step was not done. Don't try it another way. Skip it, carry on with the rest, and say in your report that it was skipped and still needs the user's OK.`;
   w?.resolve(status === 'approved' ? { allow: true, input: a.editedInput as Record<string, unknown> | undefined } : { allow: false, message: skip });
   if (status !== 'approved' && agent && agent.role === 'worker' && by !== 'stopped')
     notePMHook?.(`${status === 'denied' ? 'The user declined' : 'Nobody approved in time'}: agent ${agent.id} "${agent.name}" wanted to ${a.summary.replace(/^Run: /, 'run ')}. It was told to skip that step. Don't mark the work done if that step mattered; ask the user if it's still needed.`);
@@ -291,7 +291,7 @@ export async function gateRpc(agent: Agent, msg: any): Promise<object | null> {
         tools: [
           {
             name: 'approve',
-            description: 'Asks Carlos (through Chief) whether a tool call may run.',
+            description: 'Asks the user (through Chief) whether a tool call may run.',
             inputSchema: { type: 'object', properties: { tool_name: { type: 'string' }, input: { type: 'object' }, tool_use_id: { type: 'string' } }, required: ['tool_name'] },
           },
         ],

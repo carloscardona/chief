@@ -75,7 +75,7 @@ export function claudeArgs(o: TurnOpts): string[] {
   const local = o.provider === 'local';
   const gate = o.role === 'worker' ? o.gate : null;
   // With approvals on, anything that needs permission goes to Chief's approval tool instead of
-  // being refused; Chief answers itself or waits for Carlos.
+  // being refused; Chief answers itself or waits for the user.
   const args = ['-p', '--output-format', 'stream-json', '--verbose', '--permission-prompts', gate ? 'host' : 'none'];
   if (gate) {
     args.push('--permission-prompt-tool', 'mcp__gate__approve');
@@ -368,7 +368,7 @@ export function runTurn(o: TurnOpts): TurnHandle {
   // the PM's run_quick, which returns the quick job's answer when it's done.
   const toolWait = o.gate && o.approvalWaitMs ? o.approvalWaitMs : o.role === 'pm' ? 240_000 : 0;
   // Claude Code 2.1.3xx also aborts a tool call that's silent for 5 minutes, which is exactly what a
-  // tool waiting for Carlos's OK is: raise that limit to the same wait.
+  // tool waiting for the user's OK is: raise that limit to the same wait.
   const env = toolWait ? { ...baseEnv, MCP_TOOL_TIMEOUT: String(toolWait), CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT: String(toolWait) } : baseEnv;
   const child = spawn(bin, args, { cwd: o.cwd, detached: true, stdio: ['pipe', 'pipe', 'pipe'], env });
   live.add(child);

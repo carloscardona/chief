@@ -15,7 +15,7 @@ const PLACEHOLDER: Record<NoteKind, string> = {
   decision: 'e.g. Leave Fri Apr 9 in the morning',
   fact: 'e.g. John Mayer at Sphere, Sat Apr 10, 8:00 PM (livenation.com)',
   shipped: 'e.g. trip-plan.md — day-by-day plan and budget',
-  flag: 'e.g. Need the Hyatt login to check award rates',
+  flag: 'e.g. Need the Hilton login to check award rates',
 };
 
 const send = (projectId: string, body: object) => api('POST', `/notebook/${projectId}`, body);

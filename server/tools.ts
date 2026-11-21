@@ -592,7 +592,7 @@ export const tools: Record<string, Tool> = {
 const sleep = (ms: number) => new Promise<null>((r) => setTimeout(() => r(null), ms));
 const short = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
 
-/** Run an n8n workflow for Chief: at once, or after Carlos's OK. Long or approved runs report back later. */
+/** Run an n8n workflow for Chief: at once, or after the user's OK. Long or approved runs report back later. */
 async function runN8n(a: RunArgs & { why?: string }) {
   const w = await findWorkflow(String(a.workflow ?? ''));
   if (!w.active) throw new Error(`"${w.name}" isn't published in n8n, so it can't run. Ask the user to publish it in n8n.`);

@@ -1,7 +1,7 @@
 // The n8n tools an agent gets when Chief asks it to build or fix workflows. Chief serves them
-// itself (one URL per agent) and passes each call on to n8n with Carlos's token, which the agent
+// itself (one URL per agent) and passes each call on to n8n with the user's token, which the agent
 // never sees. Reading and checking is free; building a new, unpublished workflow is free; changing
-// his workflows, test runs (their nodes really run), publishing and restoring ask him first.
+// their workflows, test runs (their nodes really run), publishing and restoring ask them first.
 import type { Agent } from '../shared/types.ts';
 import { askUser, editedMessage } from './approvals.ts';
 import { buildEnabled, buildSlots, call, connected, callRaw, findWorkflow, isBuilt, listTools, recordBuilt, refOf, type Slot } from './n8n.ts';
@@ -30,7 +30,7 @@ const FREE = new Set([
   'validate_workflow',
   'prepare_workflow_pin_data',
 ]);
-/** Always wait for Carlos. */
+/** Always wait for the user. */
 const ASK: Record<string, string> = {
   test_workflow: 'Test-run',
   publish_workflow: 'Publish',
@@ -75,7 +75,7 @@ async function details(slot: Slot, id: string): Promise<{ name: string; publishe
  *  step), or the refusal to hand back. */
 async function ok(agent: Agent, tool: string, summary: string, reason: string, input: unknown, args: any): Promise<{ denied: object } | { args: any; note?: string }> {
   const r = await askUser(agent, { tool: `n8n-build:${tool}`, summary, reason, input });
-  if (!r.allow) return { denied: fail(r.message ?? 'Carlos didn’t approve this, so it wasn’t done.') };
+  if (!r.allow) return { denied: fail(r.message ?? 'The user didn’t approve this, so it wasn’t done.') };
   if (!r.input) return { args };
   const { workflow_id: _w, ...changed } = r.input;
   const a = state.approvals.find((x) => x.agentId === agent.id && x.editedInput === r.input);

@@ -6,3 +6,7 @@ dist
 .claude/settings.local.json
 mac/.build
 mac/build
+
+# Private planning notes (kept locally, not published)
+docs/plans/
+.claude/launch.json

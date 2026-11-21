@@ -16,7 +16,7 @@
 - **Output:** end with a node whose output is the answer (a Set node with `ok`, `url`, `summary`…). Chief reads the last node's items, up to 8,000 characters.
 
 ### Asking Chief
-Just say it: "Post the trip summary to Slack" or "Add Dana to the CRM". Chief picks the workflow, says which one it's running, and, for **Asks first** workflows, waits for your OK in the approvals inbox. Its answer then tells you what the workflow returned.
+Just say it: "Post the trip summary to Slack" or "Add Alex to the CRM". Chief picks the workflow, says which one it's running, and, for **Asks first** workflows, waits for your OK in the approvals inbox. Its answer then tells you what the workflow returned.
 
 ## 2. Let Chief build and fix workflows
 

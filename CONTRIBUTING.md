@@ -1,0 +1,48 @@
+# Contributing to Chief
+
+Thanks for helping. Chief is a personal agent harness that runs on your own Mac and your own
+subscriptions, so the bar is simple: it has to stay safe to leave running, and easy to understand.
+
+## Getting set up
+
+```bash
+npm install
+npm run demo        # simulated agents, no subscription usage, data in .chief-demo/ — http://localhost:4487
+npm run dev         # the real thing, data in ~/.chief — http://localhost:4477
+npm test            # typecheck + every suite in server/*.test.ts
+```
+
+You need macOS for the full feature set (the Mac app, the Keychain, desktop dialogs), Node.js, and
+the Claude Code CLI. Codex, LM Studio, Tailscale and n8n are optional. `npm run demo` needs none
+of them.
+
+**Never test against your real data.** Each test suite makes its own temporary `CHIEF_HOME`. For
+a manual check, run a copy with `CHIEF_HOME=/tmp/chief-test PORT=4516 npm run dev`. A copy like
+that keeps its secrets in its own files, never in your Keychain.
+
+## Making a change
+
+- **One change per pull request,** with a test. New behaviour gets a check in an existing
+  `server/*.test.ts` suite, or a new suite (`scripts/test.sh` picks up any `*.test.ts`).
+- **Safety rules live in code, not prompts.** What needs the user's OK is decided in
+  `server/policy.ts`, with tests in `server/policy.test.ts`. If you change what agents may do,
+  change and test it there. Don't rely on asking the model nicely.
+- **Interface text is plain language.** Say what happens ("Sends an email from your Gmail"), not
+  how it's built. Keep it short, and avoid jargon in anything the user reads.
+- **No secrets in the repo,** not even in tests. Use obviously fake values (`alex@example.com`,
+  `tok`), and keep personal details out of examples.
+- **Update the README** when you add or change a feature someone would use.
+- Run `npm test` before you push. Pull requests should pass it.
+
+## Reporting problems
+
+Open an issue with what you did, what you expected and what happened. Include the relevant lines
+from Chief's log (`npm run logs`, or the terminal it runs in). Remove anything personal first:
+log lines can contain project names, prompts or email subjects.
+
+**Security issues:** please don't open a public issue. Use GitHub's "Report a vulnerability"
+(private security advisories) on this repository instead.
+
+## License
+
+By contributing, you agree that your contributions are licensed under the [MIT License](LICENSE).

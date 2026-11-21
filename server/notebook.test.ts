@@ -28,7 +28,7 @@ const nbk = await import('./notebook.ts');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'chief-nb-proj-'));
 const now = Date.now();
-state.projects.push({ id: 'pr_v', name: 'Vegas trip', description: '', status: 'active', path: dir, notes: 'Has Hyatt Globalist status through 2027.', createdAt: now, updatedAt: now });
+state.projects.push({ id: 'pr_v', name: 'Vegas trip', description: '', status: 'active', path: dir, notes: 'Has Hilton Diamond status through 2027.', createdAt: now, updatedAt: now });
 state.tasks.push({ id: 'tk_h', projectId: 'pr_v', title: 'Book hotel', description: '', status: 'todo', notes: '', createdAt: now, updatedAt: now } as any);
 state.tasks.push({ id: 'tk_x', projectId: 'pr_other', title: 'Elsewhere', description: '', status: 'todo', notes: '', createdAt: now, updatedAt: now } as any);
 const file = path.join(dir, 'NOTEBOOK.md');
@@ -36,7 +36,7 @@ const p = () => state.projects.find((x) => x.id === 'pr_v')!;
 const nb = () => nbk.readNotebook(p());
 
 // ---- migration of the old free-text notes
-t('first read moves Project.notes into the notebook', nb().notes === 'Has Hyatt Globalist status through 2027.' && p().notes === '' && fs.existsSync(file));
+t('first read moves Project.notes into the notebook', nb().notes === 'Has Hilton Diamond status through 2027.' && p().notes === '' && fs.existsSync(file));
 
 // ---- adding and the file format
 const d1 = nbk.addNote('pr_v', 'decision', 'Stay at Tuscany Suites', 'cheapest near Sphere', 'user');
@@ -67,21 +67,21 @@ t('lines Chief can’t parse survive a rewrite', fs.readFileSync(file, 'utf8').i
 // ---- secrets
 for (const [text, what] of [
   ['Card 4111 1111 1111 1111 for the deposit', 'card'],
-  ['Hyatt password: hunter22', 'password'],
+  ['Hilton password: hunter22', 'password'],
   ['Key sk-ant-abcdefghijklmnopqrstuvwx', 'API key'],
 ] as const)
   t(`secrets refused: ${what}`, /looks like it contains/.test(fails_(() => nbk.addNote('pr_v', 'fact', text, undefined, 'chief'))));
 t('ordinary numbers are fine (a phone number, a date, a price)', !fails_(() => nbk.addNote('pr_v', 'fact', 'Hotel desk (702) 555-0142, check-in 2026-04-09, $189/night', undefined, 'chief')));
 
 // ---- flags
-const fl = nbk.raiseFlag('pr_v', 'Need the Hyatt login to check award rates', 'user', 'tk_h', 'chief');
+const fl = nbk.raiseFlag('pr_v', 'Need the Hilton login to check award rates', 'user', 'tk_h', 'chief');
 const task = () => state.tasks.find((x) => x.id === 'tk_h')!;
 t('raising a flag on a task blocks it', fl === '!1' && task().status === 'blocked', task().status);
 t('a task from another project is refused', /another project/.test(fails_(() => nbk.raiseFlag('pr_v', 'x', 'user', 'tk_x', 'chief'))));
-const fl2 = nbk.raiseFlag('pr_v', 'Waiting for Hyatt to reply about the suite upgrade', 'external', 'tk_h', 'chief');
+const fl2 = nbk.raiseFlag('pr_v', 'Waiting for Hilton to reply about the suite upgrade', 'external', 'tk_h', 'chief');
 nbk.resolveFlag('pr_v', fl, 'User logged in; 3 award nights available', 'user');
 t('resolving one of two flags keeps the task blocked', task().status === 'blocked');
-nbk.resolveFlag('pr_v', fl2, 'Hyatt confirmed the upgrade', 'chief');
+nbk.resolveFlag('pr_v', fl2, 'Hilton confirmed the upgrade', 'chief');
 t('resolving the last flag unblocks the task', task().status === 'todo', task().status);
 const resolved = nb().entries.find((e) => e.id === fl);
 t('the resolution is kept', resolved?.status === 'resolved' && resolved.resolution === 'User logged in; 3 award nights available' && !!resolved.resolvedOn);

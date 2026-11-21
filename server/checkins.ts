@@ -1,4 +1,4 @@
-// Check-ins: once or twice a day, Chief looks over everything and tells Carlos only what needs him.
+// Check-ins: once or twice a day, Chief looks over everything and tells the user only what needs them.
 // The review itself is plain code and costs nothing; Chief (a model) is woken only when it finds
 // something, to handle the routine follow-ups and write the note.
 import { emit, recentFailures } from './n8n.ts';

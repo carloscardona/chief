@@ -1,4 +1,4 @@
-// What was already done outside Chief: each step Carlos approved and each n8n run Chief made on its
+// What was already done outside Chief: each step the user approved and each n8n run Chief made on its
 // own. After a retry, a switch to another provider or a restart, an agent may try the same thing
 // again; the ledger lets Chief say "looks like a repeat" and tell the agent what's already done,
 // so an email isn't sent twice.

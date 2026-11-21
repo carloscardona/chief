@@ -1,5 +1,5 @@
 // The nightly memory review ("dreaming"). A model reads the day's chat with Chief and proposes
-// memory changes: new durable facts about Carlos, corrections, duplicates to drop. Nothing changes
+// memory changes: new durable facts about the user, corrections, duplicates to drop. Nothing changes
 // on its own: each proposal waits for Keep or Skip in Settings › Memory, and the check-in mentions
 // them. The local model does it when it can (free, private); otherwise Claude's smallest model,
 // then Codex.
@@ -27,7 +27,7 @@ const KEEP_RUNS = 14;
 const PROMPT = `You keep the long-term memory of Chief, a personal assistant. Below are the current memories (numbered) and today's conversation between the user and Chief.
 
 Propose changes to the memory:
-- add: durable facts about the user that will matter beyond today and beyond one project: preferences ("prefers aisle seats"), people ("Dana is the user's wife"), standing rules ("never book red-eyes"), accounts and memberships, how they like to work. One self-contained sentence each.
+- add: durable facts about the user that will matter beyond today and beyond one project: preferences ("prefers aisle seats"), people ("Alex is the user's wife"), standing rules ("never book red-eyes"), accounts and memberships, how they like to work. One self-contained sentence each.
 - update: a memory that today's conversation corrects or makes more precise. Give its number and the new sentence.
 - remove: a memory that is wrong, outdated, or duplicates another one. Give its number.
 
@@ -112,7 +112,7 @@ const one = (s: unknown) => String(s ?? '').replace(/\s+/g, ' ').trim();
 /** For spotting the same fact said twice: no "the user", case or punctuation. */
 const gist = (s: string) => s.toLowerCase().replace(/\b(the user'?s?|user'?s?)\b/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 
-/** The model's answer as proposals Carlos can keep or skip: checked, deduplicated and capped. */
+/** The model's answer as proposals the user can keep or skip: checked, deduplicated and capped. */
 export function toProposals(j: any, memory: string[], by: string, now = Date.now()): MemoryProposal[] {
   const out: MemoryProposal[] = [];
   const have = new Set(memory.map((m) => m.toLowerCase()));

@@ -1,5 +1,5 @@
 // Playbooks: how a kind of job was done well, saved so Chief can do it the same way next time.
-// Each one is a Markdown file in ~/.chief/playbooks/ with a short header, so Carlos can read and
+// Each one is a Markdown file in ~/.chief/playbooks/ with a short header, so the user can read and
 // edit them anywhere. Chief finds them by name and "use when", follows them in its briefs, and
 // improves them when it learns something.
 import fs from 'node:fs';
@@ -157,7 +157,7 @@ export function savePlaybook(input: { slug?: string; name: string; description?:
     uses: old?.uses ?? 0,
     lastUsed: old?.lastUsed,
     updatedAt: Date.now(),
-    // A new playbook is saved after Carlos said yes: that counts as looking it over. Chief changing
+    // A new playbook is saved after the user said yes: that counts as looking it over. Chief changing
     // one later doesn't, but a change made after a problem is Chief's fix for it.
     reviewedAt: old ? old.reviewedAt : Date.now(),
     lastProblem: undefined,
@@ -171,7 +171,7 @@ export function savePlaybook(input: { slug?: string; name: string; description?:
   return slug;
 }
 
-/** Carlos looked it over and it's fine. */
+/** The user looked it over and it's fine. */
 export function markReviewed(slug: string) {
   const p = read(slug);
   if (!p) throw new Error(`No playbook "${slug}".`);
@@ -227,7 +227,7 @@ export function writePlaybookFile(slug: string, text: string) {
   if (Buffer.byteLength(text) > MAX_BYTES) throw new Error(`Playbooks can be up to ${MAX_BYTES / 1000} KB.`);
   const p = parse(slug, text, Date.now());
   if (!p.body) throw new Error('The playbook has no steps.');
-  // Carlos edited it himself: that's a review. Keep his text, update only the header.
+  // The user edited it themselves: that's a review. Keep their text, update only the header.
   const old = read(slug);
   p.uses = old?.uses ?? p.uses;
   p.lastUsed = old?.lastUsed ?? p.lastUsed;

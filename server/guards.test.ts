@@ -46,20 +46,20 @@ const { askUser, decide } = await import('./approvals.ts');
 state.projects.push({ id: 'pr_1', name: 'P', description: '', status: 'active', path: fs.mkdtempSync(path.join(os.tmpdir(), 'chief-g-')), notes: '', createdAt: Date.now(), updatedAt: Date.now() });
 const w: any = { id: 'ag_w', role: 'worker', name: 'Mailer', projectId: 'pr_1', taskId: 'tk_9', activity: '', provider: 'claude' };
 state.agents.push(w);
-const send = { to: 'dana@example.com', subject: 'Trip plan', body: 'Here it is.' };
-const p1 = askUser(w, { tool: 'mcp__claude_ai_Gmail__send_email', summary: 'Send email to dana@example.com', reason: 'Sends an email', input: send });
+const send = { to: 'alex@example.com', subject: 'Trip plan', body: 'Here it is.' };
+const p1 = askUser(w, { tool: 'mcp__claude_ai_Gmail__send_email', summary: 'Send email to alex@example.com', reason: 'Sends an email', input: send });
 await until(() => state.approvals.some((a) => a.status === 'pending'));
 decide(state.approvals.find((a) => a.status === 'pending')!.id, 'approve');
 await p1;
 t('approved step is recorded in the ledger', state.ledger.some((e) => e.tool === 'mcp__claude_ai_Gmail__send_email' && e.via === 'approved' && e.taskId === 'tk_9'));
-const p2 = askUser(w, { tool: 'mcp__claude_ai_Gmail__send_email', summary: 'Send email to dana@example.com', reason: 'Sends an email', input: { body: 'Here it is.', subject: 'Trip plan', to: 'dana@example.com' } });
+const p2 = askUser(w, { tool: 'mcp__claude_ai_Gmail__send_email', summary: 'Send email to alex@example.com', reason: 'Sends an email', input: { body: 'Here it is.', subject: 'Trip plan', to: 'alex@example.com' } });
 await until(() => state.approvals.some((a) => a.status === 'pending'));
 const again = state.approvals.find((a) => a.status === 'pending')!;
 t('the same send again is labelled a repeat', again.summary.startsWith('Looks like a repeat') && /already done/.test(again.reason), again.summary);
 decide(again.id, 'deny');
 await p2;
 t('a declined repeat isn’t recorded again', state.ledger.filter((e) => e.tool === 'mcp__claude_ai_Gmail__send_email').length === 1);
-t('already-done list names it for this task', /Send email to dana@example.com/.test(ledger.doneFor({ ...w, id: 'ag_new' })), ledger.doneFor({ ...w, id: 'ag_new' }));
+t('already-done list names it for this task', /Send email to alex@example.com/.test(ledger.doneFor({ ...w, id: 'ag_new' })), ledger.doneFor({ ...w, id: 'ag_new' }));
 
 // ---- an automatic n8n run repeated within 30 minutes asks first
 let runs = 0;

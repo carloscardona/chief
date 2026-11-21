@@ -44,8 +44,8 @@ export function inQuietHours(now = new Date()): boolean {
   return from === to ? false : from < to ? t >= from && t < to : t >= from || t < to;
 }
 
-/** During quiet hours, hold a notice for the summary. Reminders always go off (Carlos set their time);
- *  approvals too, unless he chose to hold them. */
+/** During quiet hours, hold a notice for the summary. Reminders always go off (the user set their time);
+ *  approvals too, unless they chose to hold them. */
 function holdForQuiet(n: Notice, now = new Date()): boolean {
   if (!inQuietHours(now) || n.reason === 'reminder') return false;
   if (n.reason === 'approval' && state.settings.quietHours.approvals === 'through') return false;

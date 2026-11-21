@@ -1,4 +1,4 @@
-// The bot inbox: another program (a bot on Carlos's tailnet, a script on this Mac) can send Chief
+// The bot inbox: another program (a bot on the user's tailnet, a script on this Mac) can send Chief
 // a message, read Chief's reply to it, and see a trimmed status. That's all its key allows. It
 // can't open the app, stop or undo anything, approve steps, or change settings.
 import { emit } from './n8n.ts';
@@ -200,7 +200,7 @@ export function botRoutes(req: express.Request, res: express.Response) {
       answered_at: m.answeredAt,
       final_reply: m.finishedAt ? m.finalReply : undefined,
       finished_at: m.finishedAt,
-      // Still going: whether anything is waiting for Carlos's OK.
+      // Still going: whether anything is waiting for the user's OK.
       waiting_for_user_ok: !m.finishedAt && state.approvals.some((a) => a.status === 'pending' && linked(m.id).some((x) => x.id === a.agentId)) ? true : undefined,
     });
   }

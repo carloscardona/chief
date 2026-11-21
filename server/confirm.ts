@@ -6,7 +6,7 @@ import { execFile } from 'node:child_process';
 
 const WAIT_S = 120;
 
-/** True if Carlos pressed the confirm button. False if he cancelled, it timed out, or no dialog could be shown. */
+/** True if the user pressed the confirm button. False if they cancelled, it timed out, or no dialog could be shown. */
 export function confirmOnMac(message: string, confirm: string): Promise<boolean> {
   // Tests and demo mode have nobody at the screen.
   if (process.env.CHIEF_CONFIRM === 'yes') return Promise.resolve(true);

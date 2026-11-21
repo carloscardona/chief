@@ -233,7 +233,7 @@ t('a 4xx is not retried and shows as failed', rem?.status === 'failed' && state.
 
 n8n.saveEvents({ on: ['checkin'] });
 n8n.emit('limit', { title: 'Codex usage limit reached' });
-t('events Carlos unticked are not queued', state.n8nOutbox.filter((x) => x.event === 'limit').length === 1);
+t('events the user unticked are not queued', state.n8nOutbox.filter((x) => x.event === 'limit').length === 1);
 
 // ---- the agents' n8n proxy (building and fixing)
 const { proxyRpc } = await import('./n8nproxy.ts');
@@ -267,7 +267,7 @@ t('editing an unpublished workflow Chief built needs no OK', updated.includes('n
 const upd = callP(agent, 'update_workflow', { workflowId: 'w1', operations: [{ op: 'a' }, { op: 'b' }] });
 const ap1 = await answerNext('deny');
 const updR = await upd;
-t('editing one of Carlos’s workflows asks first; declined means not changed', ap1?.summary === 'Change n8n workflow “Post to Slack” (2 edits)' && updR.isError && !updated.includes('w1'), ap1?.summary);
+t('editing one of the user’s workflows asks first; declined means not changed', ap1?.summary === 'Change n8n workflow “Post to Slack” (2 edits)' && updR.isError && !updated.includes('w1'), ap1?.summary);
 const pub = callP(agent, 'publish_workflow', { workflowId: 'new1' });
 const ap2 = await answerNext('approve');
 await pub;
@@ -398,7 +398,7 @@ t('both: Chief sees names tagged with their instance', forPM2.some((w) => w.name
 
 // Runs go to the right n8n.
 const before = cloudCalls.length;
-const cloudRun = await n8n.runWorkflow(byRef, { workflow: 'cloud:w1', body: { lead: 'Dana' } });
+const cloudRun = await n8n.runWorkflow(byRef, { workflow: 'cloud:w1', body: { lead: 'Alex' } });
 t('both: a cloud run goes to the cloud n8n', cloudRun.status === 'success' && /cloud/.test(cloudRun.output ?? '') && cloudCalls.slice(before).some((c) => c.name === 'execute_workflow' && c.args.workflowId === 'w1'), cloudRun);
 const localRun = await n8n.runWorkflow(found, { workflow: 'local:w1', body: { text: 'hi' } });
 t('both: a local run still goes to the local n8n', localRun.status === 'success' && /123.45/.test(localRun.output ?? ''));

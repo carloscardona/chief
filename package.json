@@ -2,6 +2,7 @@
   "name": "chief",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "description": "A personal project-manager agent harness: talk to one agent, it runs the rest.",
   "scripts": {

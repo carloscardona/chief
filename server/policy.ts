@@ -1,4 +1,4 @@
-// What needs Carlos's yes. Claude Code's own judgement (Balanced/auto mode) still decides
+// What needs the user's yes. Claude Code's own judgement (Balanced/auto mode) still decides
 // everything else; these rules are the "always ask me" list on top, because auto mode runs
 // whatever a brief tells it to, including pushes, uploads and deletes outside the project.
 import os from 'node:os';
@@ -187,9 +187,9 @@ export function ruleKey(tool: string, input: any): string {
   return tool;
 }
 
-/** Chief's own API on this Mac. Agents run as Carlos, so they pass the server's checks like the app
+/** Chief's own API on this Mac. Agents run as the user, so they pass the server's checks like the app
  *  does: a command or script that talks to Chief itself (to approve its own steps, change settings,
- *  read memory) has to wait for his yes. This is a tripwire, not a wall: code that builds the address
+ *  read memory) has to wait for their yes. This is a tripwire, not a wall: code that builds the address
  *  in pieces can slip past it. */
 const CHIEF_PORT = String(process.env.PORT || 4477);
 const LOOPBACK = /(localhost|127\.0\.0\.1|0\.0\.0\.0|::1\b|\[::1\]|::ffff:127\.0\.0\.1)/i;
@@ -201,7 +201,7 @@ export function touchesChief(text: string): boolean {
 const writtenText = (input: any): string =>
   [input?.content, input?.new_string, input?.new_source, ...(Array.isArray(input?.edits) ? input.edits.map((e: any) => e?.new_string) : [])].filter((x) => typeof x === 'string').join('\n');
 
-/** Should this action wait for Carlos? `careful` is Careful mode, where only read-only commands run unasked. */
+/** Should this action wait for the user? `careful` is Careful mode, where only read-only commands run unasked. */
 export function check(tool: string, input: any, cwd: string, careful = false): Verdict {
   const summary = describeAction(tool, input);
   const no = { ask: false, reason: '', summary };

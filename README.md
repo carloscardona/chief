@@ -7,6 +7,23 @@ back. You watch every agent and task live in one place instead of juggling threa
 Agents run through the **Claude Code** and **OpenAI Codex** command-line tools, so usage counts
 against the subscriptions those are signed in with. There are no API keys.
 
+**What makes it different:**
+- **Your subscriptions, not API bills.** When one runs out, the work moves to another (Claude ↔
+  Codex, or a free local model), with a structured handoff.
+- **Risky steps wait for you.** Pushing code, sending email, deleting outside the project: the
+  agent pauses, and you approve, decline or edit the step first. These rules are enforced in code,
+  not just requested in a prompt.
+- **It stays on your Mac.** Its data lives in `~/.chief`, its tokens in the macOS Keychain, and
+  you reach it from your phone over your own Tailscale network.
+
+**Status:** early. It's one person's daily tool, made open for others to use and improve. Expect
+rough edges, and see [CONTRIBUTING.md](CONTRIBUTING.md) to help.
+
+**You'll need:** a Mac (macOS) for the full feature set, Node.js, and the
+[Claude Code](https://docs.claude.com/en/docs/claude-code) CLI signed in to a Claude subscription.
+Optional: OpenAI Codex, [LM Studio](https://lmstudio.ai) for local models, Tailscale for your
+phone, n8n for automations.
+
 ## Run it
 
 ```bash
@@ -448,3 +465,7 @@ Project folders themselves aren't copied. `README.txt` in each backup says how t
 
 The server listens on 127.0.0.1 only and rejects requests from other origins. `CHIEF_DEBUG=1` logs
 the exact CLI invocations and raw agent output.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

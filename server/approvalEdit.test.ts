@@ -47,8 +47,8 @@ t('publishing an n8n workflow: not editable', editKind('n8n-build:publish_workfl
 t('email form fields', editFields('email', SEND, {}).map((f) => f.key).join() === 'to,cc,subject,body');
 
 // ---- merging an edit
-const merged = applyEdit(SEND, { to: ['dana@example.com'], subject: 'Trip', body: 'Hi' }, { to: 'dana@example.com, sam@example.com', subject: 'Trip plan', body: 'Hi', messageId: 'evil' });
-t('addresses typed as text become a list; only form fields change', JSON.stringify(merged.to) === '["dana@example.com","sam@example.com"]' && merged.subject === 'Trip plan' && !('messageId' in merged), merged);
+const merged = applyEdit(SEND, { to: ['alex@example.com'], subject: 'Trip', body: 'Hi' }, { to: 'alex@example.com, sam@example.com', subject: 'Trip plan', body: 'Hi', messageId: 'evil' });
+t('addresses typed as text become a list; only form fields change', JSON.stringify(merged.to) === '["alex@example.com","sam@example.com"]' && merged.subject === 'Trip plan' && !('messageId' in merged), merged);
 t('a bad address is refused', /isn’t an email address/.test(throws(() => applyEdit(SEND, { to: ['a@x.com'] }, { to: 'not-an-address' }))));
 t('an empty command is refused', /can’t be empty/.test(throws(() => applyEdit('Bash', { command: 'ls' }, { command: '  ' }))));
 t('Write: the file path stays put', applyEdit('Write', { file_path: '/p/a.md', content: 'x' }, { file_path: '/etc/hosts', content: 'y' }).file_path === '/p/a.md');
@@ -91,11 +91,11 @@ await call2;
 t('an edit that changes nothing is recorded as a plain approval', !state.approvals.find((a) => a.id === p2.id)!.editNote);
 
 // ---- email: a new recipient needs the second confirm, a new subject doesn't
-const call3 = ap.askUser({ ...w, id: 'ag_mail' } as any, { tool: SEND, summary: 'Send email', reason: 'Sends an email', input: { to: ['dana@example.com'], subject: 'Trip', body: 'Hi' } });
+const call3 = ap.askUser({ ...w, id: 'ag_mail' } as any, { tool: SEND, summary: 'Send email', reason: 'Sends an email', input: { to: ['alex@example.com'], subject: 'Trip', body: 'Hi' } });
 await until(() => !!state.approvals.find((a) => a.status === 'pending'));
 const p3 = pending();
-t('email: changing the subject is fine', ap.prepareEdit(p3.id, { to: 'dana@example.com', subject: 'Trip plan', body: 'Hi' }).risk === null);
-t('email: a new recipient needs a second confirm', /also goes to sam@example\.com/.test(ap.prepareEdit(p3.id, { to: 'dana@example.com', cc: 'sam@example.com', body: 'Hi' }).risk ?? ''));
+t('email: changing the subject is fine', ap.prepareEdit(p3.id, { to: 'alex@example.com', subject: 'Trip plan', body: 'Hi' }).risk === null);
+t('email: a new recipient needs a second confirm', /also goes to sam@example\.com/.test(ap.prepareEdit(p3.id, { to: 'alex@example.com', cc: 'sam@example.com', body: 'Hi' }).risk ?? ''));
 ap.decide(p3.id, 'deny');
 await call3;
 

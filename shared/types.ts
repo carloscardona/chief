@@ -186,7 +186,7 @@ export interface PlaybookInfo {
   uses: number;
   lastUsed?: number;
   updatedAt: number;
-  /** When Carlos last looked it over: made it, edited it, or pressed "Looks fine". */
+  /** When the user last looked it over: made it, edited it, or pressed "Looks fine". */
   reviewedAt?: number;
   /** The last time following it went wrong (an agent failed, or Chief had to work around a step). */
   lastProblem?: { at: number; note: string };
@@ -329,12 +329,12 @@ export interface Settings {
   /** When Claude or Codex hits its usage limit. cloud: move the work to the other one.
    *  any: also to the local model. off: wait for the limit to reset. */
   fallback: 'cloud' | 'any' | 'off';
-  /** Providers Carlos paused: no new work goes to them until he unpauses. */
+  /** Providers the user paused: no new work goes to them until they unpause. */
   paused: Partial<Record<RealProvider, boolean>>;
   /** Daily check-ins: Chief reviews everything and tells you what needs you. Times are HH:MM, local. */
   checkins: { mode: 'off' | 'morning' | 'twice'; morning: string; evening: string; allClear: boolean };
   /** Settings › Models: which models Chief may use. `on` overrides a model's default (most are on;
-   *  older ones start off); `added` are ids Carlos typed in himself. */
+   *  older ones start off); `added` are ids the user typed in themselves. */
   models: Record<RealProvider, { on: Record<string, boolean>; added: string[] }>;
   /** Where local agents' web searches go (Chief runs them; local models have no search of their own). */
   localSearch: 'duckduckgo' | 'brave' | 'off';
@@ -434,7 +434,7 @@ export interface RemoteInfo {
   detail: string;
 }
 
-/** How Chief may use an n8n workflow: ask Carlos first (default), run on its own, or not at all. */
+/** How Chief may use an n8n workflow: ask the user first (default), run on its own, or not at all. */
 export type N8nMode = 'ask' | 'auto' | 'off';
 export const N8N_EVENTS = ['agent.finished', 'agent.failed', 'approval.waiting', 'checkin', 'limit', 'reminder', 'bot.failed'] as const;
 export type N8nEvent = (typeof N8N_EVENTS)[number];

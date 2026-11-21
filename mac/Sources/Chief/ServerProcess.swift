@@ -17,7 +17,7 @@ final class ServerProcess {
     /// the app was force-quit): the app takes it over instead of starting a second one.
     private var adoptedPid: pid_t?
 
-    /// The PATH from Carlos's login shell, so the server finds node, claude, codex and lms.
+    /// The PATH from the user's login shell, so the server finds node, claude, codex and lms.
     private lazy var loginPath: String = {
         // A login shell's PATH (an interactive one can hang without a terminal), plus the PATH the
         // old start-at-login service had saved from Terminal, plus the usual places.

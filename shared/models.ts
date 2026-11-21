@@ -1,4 +1,4 @@
-// Which models each provider offers, and which ones Carlos switched on (Settings › Models).
+// Which models each provider offers, and which ones the user switched on (Settings › Models).
 // Used by the server (what Chief may pick) and by the Settings screen, so both agree.
 import type { ProviderHealth, RealProvider, Settings } from './types.ts';
 
@@ -7,9 +7,9 @@ export interface ModelInfo {
   label: string;
   /** A short description (Codex has one for each model). */
   note?: string;
-  /** Carlos added it himself. */
+  /** The user added it themselves. */
   added?: boolean;
-  /** On until Carlos changes it. */
+  /** On until the user changes it. */
   defaultOn: boolean;
 }
 
@@ -37,7 +37,7 @@ export const emptyModelPrefs = (): ModelPrefs => ({ claude: { on: {}, added: [] 
 
 const OLD = /legacy|previous generation/i;
 
-/** Every model a provider offers: built in or reported by the provider, plus the ones Carlos added. */
+/** Every model a provider offers: built in or reported by the provider, plus the ones the user added. */
 export function catalog(p: RealProvider, prefs: ModelPrefs | undefined, health: Partial<Record<RealProvider, ProviderHealth>>): ModelInfo[] {
   const h = health[p];
   const base: ModelInfo[] =

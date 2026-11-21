@@ -1,5 +1,5 @@
 // Web search for local agents. Claude Code's own WebSearch runs on Anthropic's servers, so a
-// local model can't use it: Chief runs the search itself (DuckDuckGo, or Brave with Carlos's key)
+// local model can't use it: Chief runs the search itself (DuckDuckGo, or Brave with the user's key)
 // and hands back titles, links and snippets. The agent then reads pages with fetch_url.
 import fs from 'node:fs';
 import path from 'node:path';

@@ -1,7 +1,7 @@
 import AppKit
 import ServiceManagement
 
-/// The menu-bar icon: what Chief is doing, steps waiting for Carlos, and quick actions.
+/// The menu-bar icon: what Chief is doing, steps waiting for the user, and quick actions.
 final class StatusBar: NSObject, NSMenuDelegate {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let menu = NSMenu()

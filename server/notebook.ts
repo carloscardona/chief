@@ -1,6 +1,6 @@
 // Project notebooks: what was decided, facts worth keeping, what shipped, and open blockers
 // (flags), in one Markdown file per project (<project folder>/NOTEBOOK.md). The file is the only
-// copy: Carlos can edit it anywhere, and Chief reads it again when it changes. Lines Chief can't
+// copy: the user can edit it anywhere, and Chief reads it again when it changes. Lines Chief can't
 // parse are kept as they are, and a file it can't read at all is never written.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -218,7 +218,7 @@ export function looksSecret(text: string): string | null {
 function noSecrets(...texts: (string | undefined)[]) {
   for (const t of texts) {
     const why = t && looksSecret(t);
-    if (why) throw new Error(`That looks like it contains ${why}. Notebooks are plain files: write where to find it instead (e.g. "in the email from Hyatt").`);
+    if (why) throw new Error(`That looks like it contains ${why}. Notebooks are plain files: write where to find it instead (e.g. "in the email from Hilton").`);
   }
 }
 

@@ -55,7 +55,7 @@ export function limitFor(p: Provider): ProviderLimit | undefined {
   const l = state.limits[p];
   return l && l.until > Date.now() ? l : undefined;
 }
-/** Paused by Carlos in Settings: no new work goes to it until he unpauses it. */
+/** Paused by the user in Settings: no new work goes to it until they unpause it. */
 export const isPaused = (p: Provider) => real(p) && !!state.settings.paused?.[p];
 /** Can't take work now: paused, or its usage limit is used up. */
 export const isLimited = (p: Provider) => isPaused(p) || !!limitFor(p);
@@ -115,8 +115,8 @@ export function fallbackFor(agent: Agent, from: Provider = agent.provider): Real
   // Chief itself must always have somewhere to run; local agents wait rather than move to a paid model.
   const order: RealProvider[] = from === 'claude' ? ['codex', 'local'] : from === 'codex' ? ['claude', 'local'] : agent.role === 'pm' ? ['claude', 'codex'] : [];
   for (const p of order) {
-    // The local model takes over from a cloud one only if fallback allows it, or if Carlos paused
-    // the cloud one himself (then any ready model is better than nothing running).
+    // The local model takes over from a cloud one only if fallback allows it, or if the user paused
+    // the cloud one themselves (then any ready model is better than nothing running).
     if (p === 'local' && s.fallback !== 'any' && !isPaused(from)) continue;
     if (p === 'local' && isPaused('local')) continue;
     // Codex can't pause for approvals; with everything else unrestricted it would skip the checks.

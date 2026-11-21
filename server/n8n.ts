@@ -1,8 +1,8 @@
-// n8n, the automation app. Carlos can connect two: the one on this Mac ("local") and a hosted one
+// n8n, the automation app. The user can connect two: the one on this Mac ("local") and a hosted one
 // ("cloud", e.g. yourname.app.n8n.cloud), both set up in Settings › n8n.
-// 1. Chief can run his n8n workflows (the ones he marked "Available in MCP" in n8n). Chief's server
+// 1. Chief can run the user's n8n workflows (the ones they marked "Available in MCP" in n8n). Chief's server
 //    talks to each n8n's instance-level MCP server itself, so the access tokens never reach an
-//    agent, and a workflow set to "Asks first" only runs after his OK in the approval inbox.
+//    agent, and a workflow set to "Asks first" only runs after their OK in the approval inbox.
 // 2. Chief sends its own events (agent finished or failed, waiting for your OK, check-ins, usage
 //    limits, reminders, failed bot messages) to an n8n Webhook node, which routes them anywhere.
 // n8n never gets a way to approve, answer or change anything in Chief.
@@ -36,7 +36,7 @@ interface Inst {
   url: string;
   token: string;
   modes: Record<string, N8nMode>;
-  /** Let Chief's agents build, change and fix workflows here (off until Carlos turns it on). */
+  /** Let Chief's agents build, change and fix workflows here (off until the user turns it on). */
   build?: boolean;
   /** Workflows Chief's agents created here. */
   built?: { id: string; name: string; at: number; agentId: string }[];
@@ -320,7 +320,7 @@ function parseList(r: any, slot: Slot): { all: number; list: N8nWorkflow[] } {
   return { all: data.length, list };
 }
 
-/** The workflows Carlos made available to MCP on one instance (cached for a minute). */
+/** The workflows the user made available to MCP on one instance (cached for a minute). */
 export async function listWorkflows(slot: Slot, force = false): Promise<N8nWorkflow[]> {
   const L = live[slot];
   if (!force && Date.now() - L.listedAt < LIST_TTL_MS) return L.workflows;
@@ -661,7 +661,7 @@ export interface EventInfo {
   approval?: { id: string; summary: string };
 }
 
-/** Something happened in Chief: queue it for n8n if Carlos wants that event. */
+/** Something happened in Chief: queue it for n8n if the user wants that event. */
 export function emit(event: N8nEvent, info: EventInfo) {
   if (!config.eventsUrl) return;
   if (!(config.events ?? DEFAULT_EVENTS).includes(event)) return;

@@ -69,7 +69,7 @@ const defaultSettings: Settings = {
 
 const blankHealth = { installed: false, loggedIn: false, version: '', detail: 'checking…' };
 
-/** Set when state.json couldn't be read: where the original was kept. Shown to Carlos at startup. */
+/** Set when state.json couldn't be read: where the original was kept. Shown to the user at startup. */
 export let loadProblem = '';
 
 /** state.json as saved. A missing file is a first run. A file that can't be read or parsed is

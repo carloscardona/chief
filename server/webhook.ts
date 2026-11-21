@@ -1,5 +1,5 @@
 // The bot webhook: when work a bot asked for is finished, Chief POSTs the result to one address
-// Carlos set in Settings (a bot's "job finished" routine). Nothing else ever goes there.
+// the user set in Settings (a bot's "job finished" routine). Nothing else ever goes there.
 import fs from 'node:fs';
 import path from 'node:path';
 import type { BotMessage } from '../shared/types.ts';
@@ -83,12 +83,12 @@ export function removeWebhook() {
 
 export type PostResult = { ok: boolean; retry: boolean; status?: number; error?: string };
 
-/** One JSON POST to an address Carlos set: no redirects, a 10 s limit, and only host and status logged.
+/** One JSON POST to an address the user set: no redirects, a 10 s limit, and only host and status logged.
  *  ok, or whether trying again could help (network trouble or a 5xx; a 4xx won't get better). */
 export async function postJson(url: string, headers: Record<string, string>, body: unknown, label: string): Promise<PostResult> {
   const host = new URL(url).host;
   try {
-    // No redirects: it goes to the address Carlos set and nowhere else.
+    // No redirects: it goes to the address the user set and nowhere else.
     const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'User-Agent': 'Chief', ...headers }, body: JSON.stringify(body), redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT_MS) });
     console.log(`[chief] ${label} → ${host}: HTTP ${res.status}`);
     if (res.status >= 200 && res.status < 300) return { ok: true, retry: false, status: res.status };

@@ -28,7 +28,7 @@ const turnInfo = new Map<string, { at: number; tools0: number }>();
 /** Workers stopped because they reached a limit, and which one: reported, not silent. */
 const limitStops = new Map<string, string>();
 
-/** Time a worker spent waiting for Carlos's answers since `since`: it doesn't count against its limit. */
+/** Time a worker spent waiting for the user's answers since `since`: it doesn't count against its limit. */
 function approvalWaitMs(agentId: string, since: number) {
   const now = Date.now();
   return state.approvals
@@ -766,7 +766,7 @@ function startTurn(agent: Agent, message: string, retried = false) {
   handle.done.then(({ code, stderr }) => {
     handles.delete(agent.id);
     // Its turn is over, so nothing is waiting on an answer any more: clear its open approvals
-    // (e.g. a tool call that gave up waiting) instead of leaving them in Carlos's inbox.
+    // (e.g. a tool call that gave up waiting) instead of leaving them in the user's inbox.
     if (agent.role === 'worker') cancelFor(agent.id);
     if (agent.role === 'worker' && !agent.quick) void afterSnapshot(agent);
     const stoppedByUser = stopping.delete(agent.id);
@@ -904,7 +904,7 @@ function startTurn(agent: Agent, message: string, retried = false) {
   }
 }
 
-/** A worker finished or failed: tell n8n, if Carlos wants that. */
+/** A worker finished or failed: tell n8n, if the user wants that. */
 function emitAgent(agent: Agent) {
   const project = state.projects.find((p) => p.id === agent.projectId);
   const ok = agent.status === 'done';

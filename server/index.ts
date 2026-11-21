@@ -485,7 +485,7 @@ app.post('/api/checkin', wrap(() => runCheckin('now')));
 app.get('/api/playbooks/:slug', wrap((req) => ({ text: playbookFile(req.params.slug) })));
 app.post('/api/playbooks/:slug', wrap((req) => writePlaybookFile(req.params.slug, String(req.body?.text ?? ''))));
 app.delete('/api/playbooks/:slug', wrap((req) => deletePlaybook(req.params.slug)));
-// A project's notebook, changed from the project view. Changes made here are Carlos's own.
+// A project's notebook, changed from the project view. Changes made here are the user's own.
 app.post('/api/notebook/:projectId', wrap((req) => {
   const pid = req.params.projectId;
   const b = req.body ?? {};
@@ -507,10 +507,10 @@ app.post('/api/notebook/:projectId', wrap((req) => {
       throw new Error('Unknown notebook action.');
   }
 }));
-// Carlos looked a playbook over and it's fine: no review flag until something new happens.
+// The user looked a playbook over and it's fine: no review flag until something new happens.
 app.post('/api/playbooks/:slug/reviewed', wrap((req) => markReviewed(req.params.slug)));
 
-// n8n: Chief runs Carlos's workflows, and sends its events to a Webhook node. Owner-only, like the bot settings.
+// n8n: Chief runs the user's workflows, and sends its events to a Webhook node. Owner-only, like the bot settings.
 app.post('/api/n8n', wrap(async (req) => {
   const b = req.body ?? {};
   // Which n8n: "local" (this Mac) or "cloud" (a hosted one). Older clients send none: local.

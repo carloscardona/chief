@@ -29,16 +29,16 @@ try {
 t('no JSON is an error (so the next model is tried)', /no JSON/.test(threw));
 
 // ---- proposals are checked
-state.memory = ['Prefers aisle seats on flights.', 'Has Hyatt Globalist status through 2027.', 'Prefers aisle seats.'];
+state.memory = ['Prefers aisle seats on flights.', 'Has Hilton Diamond status through 2027.', 'Prefers aisle seats.'];
 const props = mr.toProposals(
   {
     add: [
-      { text: 'Dana is the user’s wife.', why: 'mentioned the trip is for two with Dana' },
+      { text: 'Alex is the user’s wife.', why: 'mentioned the trip is for two with Alex' },
       { text: 'Prefers aisle seats on flights.', why: 'already there' },
       { text: 'Card 4111 1111 1111 1111 for hotels', why: 'secret' },
       { text: 'x', why: 'too short' },
     ],
-    update: [{ n: 2, text: 'Has Hyatt Globalist status through 2027 and over 110,000 points.', why: 'points mentioned' }, { n: 9, text: 'no such memory', why: '' }],
+    update: [{ n: 2, text: 'Has Hilton Diamond status through 2027 and over 110,000 points.', why: 'points mentioned' }, { n: 9, text: 'no such memory', why: '' }],
     remove: [{ n: 3, why: 'duplicate of 1' }],
   },
   state.memory,
@@ -53,14 +53,14 @@ t('a new memory that repeats a proposed update is dropped', twice.length === 1 &
 // ---- keeping and skipping
 state.memoryProposals = props;
 mr.decideProposal(props[0].id, true);
-t('keep an add', state.memory.includes('Dana is the user’s wife.'));
+t('keep an add', state.memory.includes('Alex is the user’s wife.'));
 mr.decideProposal(props[1].id, true);
-t('keep an update (changes that memory in place)', state.memory[1] === 'Has Hyatt Globalist status through 2027 and over 110,000 points.');
+t('keep an update (changes that memory in place)', state.memory[1] === 'Has Hilton Diamond status through 2027 and over 110,000 points.');
 mr.decideProposal(props[2].id, false);
 t('skip a removal (memory unchanged)', state.memory.includes('Prefers aisle seats.') && state.memoryProposals.length === 0);
 
 // ---- running it: local first, then the fallback
-addEvent('pm', { kind: 'user', text: 'Book it for me and my wife Dana. I never take red-eye flights.' });
+addEvent('pm', { kind: 'user', text: 'Book it for me and my wife Alex. I never take red-eye flights.' });
 addEvent('pm', { kind: 'text', text: 'Noted, no red-eyes.' });
 addEvent('pm', { kind: 'user', text: 'from a bot', from: 'grok' } as any);
 const chat = mr.chatSince(Date.now() - 60_000).text;
@@ -172,11 +172,11 @@ t('when quiet hours end, one summary goes out', sent.some((s) => /While quiet ho
 
 // ---- "New conversation" keeps the old chat, and the review still reads it
 const { archiveEvents, readArchivedEvents } = await import('./store.ts');
-addEvent('pm', { kind: 'user', text: 'My home airport is CLT.' });
+addEvent('pm', { kind: 'user', text: 'My home airport is SFO.' });
 await sleep(20);
 archiveEvents('pm');
-t('the old conversation is archived, not deleted', readArchivedEvents('pm').some((e) => e.text === 'My home airport is CLT.'));
-t('… and the review still reads it', mr.chatSince(Date.now() - 60_000).text.includes('My home airport is CLT.'));
+t('the old conversation is archived, not deleted', readArchivedEvents('pm').some((e) => e.text === 'My home airport is SFO.'));
+t('… and the review still reads it', mr.chatSince(Date.now() - 60_000).text.includes('My home airport is SFO.'));
 
 console.log(fails ? `\n${fails} failed` : '\nall passed');
 process.exit(fails ? 1 : 0);
