@@ -6,8 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Request, Response } from 'express';
 import type { Access, Provider, TaskStatus, RealProvider } from '../shared/types.ts';
-import { WORKSPACES, addEvent, changed, getAgent, slugify, state, uid } from './store.ts';
-import { agentBrief, awaitAgent, createWorker, inBotTurn, messageAgent, pm, stopAgent, tellPM } from './agents.ts';
+import { WORKSPACES, addEvent, changed, evId, getAgent, slugify, state, uid } from './store.ts';
+import { agentBrief, awaitAgent, copyIntoThread, createWorker, currentProjectId, inBotTurn, messageAgent, pm, stopAgent, tellPM } from './agents.ts';
 import { gatherInputs } from './quick.ts';
 import { getPlaybook, listPlaybooks, savePlaybook, recordProblem } from './playbooks.ts';
 import { fetchUrl } from './web.ts';
@@ -114,7 +114,9 @@ export const tools: Record<string, Tool> = {
       state.projects.push(p);
       changed();
       refreshNotebooks();
-      return { id: p.id, name: p.name, path: p.path };
+      // The talk that led to it goes with it, so the user can carry on in its conversation.
+      const copied = copyIntoThread(p.id);
+      return { id: p.id, name: p.name, path: p.path, conversation: copied ? `The ${copied} messages that led to it were copied into its conversation.` : undefined };
     },
   },
   update_project: {
@@ -142,7 +144,7 @@ export const tools: Record<string, Tool> = {
   create_tasks: {
     description: 'Add tasks to a project. Tasks are the plan the user sees; keep them few and concrete.',
     schema: {
-      project_id: str('Project id'),
+      project_id: str('Project id (in a project’s conversation, leave it out for that project)'),
       tasks: {
         type: 'array',
         items: {
@@ -152,8 +154,11 @@ export const tools: Record<string, Tool> = {
         },
       },
     },
-    required: ['project_id', 'tasks'],
+    required: ['tasks'],
     run: ({ project_id, tasks: list }) => {
+      // In a project's conversation, tasks go to that project unless another is named.
+      project_id ||= currentProjectId();
+      if (!project_id) throw new Error('Say which project: project_id is required here.');
       needProject(project_id);
       const now = Date.now();
       const made = (list as any[]).map((t) => ({
@@ -199,7 +204,7 @@ export const tools: Record<string, Tool> = {
     description:
       'Start a worker agent on a piece of work. It runs in the background in the project’s workspace with a full coding/research toolset; you are told when it finishes. The prompt is all it knows — make it complete and standalone.',
     schema: {
-      project_id: str('Project the work belongs to. Omit only for a one-off errand.'),
+      project_id: str('Project the work belongs to. Omit only for a one-off errand (in a project’s conversation, leaving it out means that project).'),
       task_id: str('Task this agent is doing, if any (marks the task in progress)'),
       name: str('Short role-like name shown to the user, e.g. "Flight researcher"'),
       prompt: str('The full brief: goal, context, constraints, what done looks like, what to report'),
@@ -234,6 +239,8 @@ export const tools: Record<string, Tool> = {
         throw new Error(`Task ${task_id} "${task.title}" belongs to project ${task.projectId}${right ? ` "${right.name}"` : ''}, not ${project_id}. Use the task's own project, or leave project_id out.`);
       }
       if (task && !project_id) project_id = task.projectId;
+      // In a project's conversation, a new agent works in that project unless told otherwise.
+      if (!project_id && !task_id) project_id = currentProjectId();
       const p = availableProvider(provider);
       const want: Access[] = Array.isArray(access) ? [...new Set(access.map((x: unknown) => normalizeAccess(String(x)) || String(x)))] : [];
       if (want.length && inBotTurn()) throw new Error('A bot asked for this, so the agent can’t get connector access. Ask the user if it should.');
@@ -603,9 +610,9 @@ async function runN8n(a: RunArgs & { why?: string }) {
   if (asks && inBotTurn())
     throw new Error(`A bot asked for this, and "${w.name}" ${repeated ? 'just ran with the same input, so running it again' : ''} needs the user's OK. Tell the bot the user has to ask for it${repeated ? '' : ' (or set the workflow to run without asking in Settings › n8n)'}.`);
   const go = async (auto: boolean): Promise<RunResult> => {
-    addEvent('pm', { kind: 'notice', text: `Running ${label}…` });
+    addEvent(evId(pm()), { kind: 'notice', text: `Running ${label}…` });
     const r = await runWorkflow(w, a).catch((e: any): RunResult => ({ workflow: w.name, status: 'error', seconds: 0, error: e.message }));
-    addEvent('pm', { kind: 'notice', text: `Ran ${label}: ${r.status}${r.seconds ? `, ${r.seconds} s` : ''}${r.error ? ` (${short(r.error, 140)})` : ''}` });
+    addEvent(evId(pm()), { kind: 'notice', text: `Ran ${label}: ${r.status}${r.seconds ? `, ${r.seconds} s` : ''}${r.error ? ` (${short(r.error, 140)})` : ''}` });
     // It started, so whatever it does happened: remember it (an approved run is remembered by the approval).
     if (auto && r.execution_id) record({ key, tool, summary: `Run n8n workflow “${name}”`, agentId: 'pm', via: 'auto' });
     return r;

@@ -6,7 +6,7 @@
 import { execFile } from 'node:child_process';
 import os from 'node:os';
 import type { MemoryProposal, MemoryReviewRun } from '../shared/types.ts';
-import { changed, readArchivedEvents, readEvents, state, uid } from './store.ts';
+import { changed, chatId, readArchivedEvents, readEvents, state, uid } from './store.ts';
 import { childEnv } from './providers.ts';
 import { ensureLocal, isLocalLmStudio } from './lmstudio.ts';
 import { localModel } from './agents.ts';
@@ -43,7 +43,7 @@ Reply with only JSON, no other text:
  *  `until` is the newest event read, where the next review starts. */
 export function chatSince(since: number): { text: string; until: number } {
   // The current conversation, plus earlier ones kept in the archive (after "New conversation").
-  const events = [...readArchivedEvents('pm'), ...readEvents('pm')].sort((a, b) => a.ts - b.ts).filter((e) => e.ts > since && ((e.kind === 'user' && !e.from) || (e.kind === 'text' && !e.parentToolId)) && e.text?.trim());
+  const events = ['pm', ...state.projects.map((p) => chatId(p.id))].flatMap((id) => [...readArchivedEvents(id), ...readEvents(id)]).filter((e) => !e.imported).sort((a, b) => a.ts - b.ts).filter((e) => e.ts > since && ((e.kind === 'user' && !e.from) || (e.kind === 'text' && !e.parentToolId)) && e.text?.trim());
   const line = (e: (typeof events)[number]) => {
     const text = e.text!.replace(/\s+/g, ' ').trim();
     return e.kind === 'user' ? `User: ${text}` : `Chief: ${text.length > REPLY_CHARS ? text.slice(0, REPLY_CHARS - 1) + '…' : text}`;

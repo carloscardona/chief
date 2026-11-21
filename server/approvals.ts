@@ -3,7 +3,7 @@
 // permission prompt tool), and Chief holds that call until the user answers or the wait times out.
 import { randomBytes } from 'node:crypto';
 import type { Agent, Approval } from '../shared/types.ts';
-import { addEvent, changed, getAgent, state, uid } from './store.ts';
+import { addEvent, evId, changed, getAgent, state, uid } from './store.ts';
 import { check, describeConnectorCall, ruleKey } from './policy.ts';
 import { notify } from './notify.ts';
 import { setMode } from './n8n.ts';
@@ -151,7 +151,7 @@ export async function askUser(agent: Agent, q: { tool: string; summary: string; 
   if (q.toolUseId) byToolUse.set(q.toolUseId, a.id);
   const before = agent.activity;
   if (agent.role === 'worker') agent.activity = `Waiting for your OK: ${a.summary}`;
-  addEvent(agent.id, { kind: 'notice', text: `Asked you: ${a.summary}` });
+  addEvent(evId(agent), { kind: 'notice', text: `Asked you: ${a.summary}` });
   changed();
   const project = state.projects.find((p) => p.id === agent.projectId);
   const who = agent.role === 'pm' ? 'Chief' : agent.name;
@@ -189,7 +189,7 @@ function finish(id: string, status: 'approved' | 'denied' | 'expired', by: Appro
   if (w) clearTimeout(w.timer);
   const agent = getAgent(a.agentId);
   const label = status === 'approved' ? (a.editNote ? 'You approved with changes' : 'You approved') : status === 'denied' ? 'You declined' : by === 'timeout' ? 'No answer in time for' : 'Cancelled';
-  if (agent) addEvent(agent.id, { kind: 'notice', text: `${label}: ${a.summary}${a.editNote ? ` (${a.editNote})` : ''}` });
+  if (agent) addEvent(evId(agent), { kind: 'notice', text: `${label}: ${a.summary}${a.editNote ? ` (${a.editNote})` : ''}` });
   const skip =
     status === 'denied'
       ? `The user declined this step${note ? ` (“${note}”)` : ''}. Don't try it another way. Skip it, carry on with the rest, and say in your report that it was skipped.`

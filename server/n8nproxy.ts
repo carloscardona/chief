@@ -5,7 +5,7 @@
 import type { Agent } from '../shared/types.ts';
 import { askUser, editedMessage } from './approvals.ts';
 import { buildEnabled, buildSlots, call, connected, callRaw, findWorkflow, isBuilt, listTools, recordBuilt, refOf, type Slot } from './n8n.ts';
-import { addEvent, state } from './store.ts';
+import { addEvent, evId, state } from './store.ts';
 import { actionKey, findRepeat, record } from './ledger.ts';
 
 /** Only read or check: no OK needed. */
@@ -106,7 +106,7 @@ async function callFor(agent: Agent, slot: Slot, name: string, args: any) {
     if (!r?.isError && newId) {
       const wname = String(j?.name ?? j?.workflow?.name ?? args?.name ?? newId);
       recordBuilt(slot, String(newId), wname, agent.id);
-      addEvent(agent.id, { kind: 'notice', text: `Built n8n workflow “${wname}”${where} (not published)` });
+      addEvent(evId(agent), { kind: 'notice', text: `Built n8n workflow “${wname}”${where} (not published)` });
     }
     return r;
   }

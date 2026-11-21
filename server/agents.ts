@@ -6,9 +6,9 @@ import { emit } from './n8n.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import type { Access, Agent, BotMessage, PMQueued, Provider, RealProvider } from '../shared/types.ts';
+import type { Access, Agent, AgentEvent, BotMessage, PMQueued, Provider, RealProvider } from '../shared/types.ts';
 import { describeTool } from '../shared/describe.ts';
-import { HOME, WORKSPACES, addEvent, bus, changed, deleteEvents, getAgent, readEvents, state, uid, archiveEvents } from './store.ts';
+import { HOME, WORKSPACES, addEvent, bus, changed, chatId, deleteEvents, evId, getAgent, readArchivedEvents, readEvents, state, uid, archiveEvents } from './store.ts';
 import { runTurn, type Norm, type TurnHandle } from './providers.ts';
 import { PM_SYSTEM, pmPrompt, workerSystem } from './prompts.ts';
 import { notify } from './notify.ts';
@@ -47,7 +47,7 @@ export function checkLimits(agent: Agent, now = Date.now()) {
   else if (L.minutes > 0 && now - t.at - approvalWaitMs(agent.id, t.at) > L.minutes * 60_000) reason = `the limit of ${L.minutes} minute${L.minutes === 1 ? '' : 's'} per turn`;
   if (!reason) return;
   limitStops.set(agent.id, reason);
-  addEvent(agent.id, { kind: 'notice', text: `Stopped at ${reason} (Settings › Models)` });
+  addEvent(evId(agent), { kind: 'notice', text: `Stopped at ${reason} (Settings › Models)` });
   stopAgent(agent.id);
 }
 setInterval(() => {
@@ -112,6 +112,122 @@ export function pm(): Agent {
   return a;
 }
 
+/** A conversation id that exists: "main", or the id of a project that's still there. */
+export const threadFor = (projectId?: string | null) => (projectId && state.projects.some((p) => p.id === projectId) ? projectId : 'main');
+const projectName = (thread: string) => state.projects.find((p) => p.id === thread)?.name ?? '';
+/** The project Chief is talking about right now, if it's in a project's conversation. */
+export const currentProjectId = () => (state.pmActiveThread !== 'main' && state.projects.some((p) => p.id === state.pmActiveThread) ? state.pmActiveThread : undefined);
+
+function touchThread(thread: string, at = Date.now()) {
+  state.pmThreads[thread] = { ...state.pmThreads[thread], lastAt: at };
+}
+
+/** Chief moves to another conversation: the one it was in keeps its provider session, and the new
+ *  one's comes back onto the agent. A session made on a provider Chief isn't on now is kept for
+ *  later, and the new turn gets the recent chat instead (the same as after a provider switch). */
+function enterThread(p: Agent, thread: string) {
+  const cur = state.pmActiveThread || 'main';
+  if (cur === thread) return;
+  state.pmThreads[cur] = { ...state.pmThreads[cur], sessionId: p.sessionId, sessionLive: p.sessionLive, provider: p.provider, savedSessions: p.savedSessions, toolsVersion: p.toolsVersion };
+  const t = state.pmThreads[thread] ?? {};
+  let saved = t.savedSessions;
+  let sid = t.sessionId;
+  let live = t.sessionLive;
+  if (sid && t.provider && t.provider !== p.provider) {
+    saved = { ...saved, [t.provider]: { id: sid, live: !!live, at: Date.now() } };
+    const back = saved[p.provider];
+    const fresh = !back || Date.now() - back.at > 86_400_000;
+    sid = fresh ? undefined : back.id;
+    live = fresh ? false : back.live;
+    if (t.provider !== 'mock') handoff.set(p.id, t.provider);
+  } else handoff.delete(p.id);
+  p.sessionId = sid;
+  p.sessionLive = live;
+  p.savedSessions = saved;
+  p.toolsVersion = t.toolsVersion;
+  state.pmActiveThread = thread;
+  changed();
+}
+
+/** The last messages of a conversation, for a turn that starts without its session. */
+function recentChat(thread: string, since = 0, skip = new Set<string>()) {
+  return readEvents(chatId(thread))
+    .filter((e) => e.ts >= since && ((e.kind === 'user' && !skip.has(e.text ?? '')) || (e.kind === 'text' && !e.parentToolId)))
+    .slice(-12)
+    .map((e) => `${e.kind === 'user' ? (e.from ? `Bot "${e.from}"` : 'User') : 'Chief'}: ${(e.text ?? '').length > 800 ? e.text!.slice(0, 800) + '…' : e.text}`);
+}
+
+const isProjectCall = (e: AgentEvent) =>
+  e.kind === 'tool' && !e.parentToolId && (/create_project$/.test(e.toolName ?? '') || !!(e.input as any)?.project_id);
+
+/** Chief just created a project in the main chat: copy the talk that led to it into the project's
+ *  conversation (shown there as "From the main chat"), back to where an earlier turn dealt with
+ *  another project, at most 20 messages and a day. The main chat itself isn't changed. */
+export function copyIntoThread(projectId: string, now = Date.now()): number {
+  if ((state.pmActiveThread || 'main') !== 'main') return 0;
+  const events = readEvents('pm');
+  let lastUser = events.length - 1;
+  while (lastUser >= 0 && events[lastUser].kind !== 'user') lastUser--;
+  const picked: AgentEvent[] = [];
+  for (let i = events.length - 1; i >= 0 && picked.length < 20; i--) {
+    const e = events[i];
+    if (now - e.ts > 86_400_000) break;
+    if (i < lastUser && isProjectCall(e)) break;
+    if ((e.kind === 'user' && !e.from) || (e.kind === 'text' && !e.parentToolId && e.text?.trim())) picked.unshift(e);
+  }
+  if (!picked.length) return 0;
+  for (const e of picked) addEvent(chatId(projectId), { kind: e.kind, text: e.text, imported: true, ts: e.ts });
+  const name = projectName(projectId);
+  addEvent('pm', { kind: 'notice', text: `${name} has its own conversation now`, thread: projectId });
+  touchThread(projectId, now);
+  changed();
+  return picked.length;
+}
+
+/** One-time, on start-up: for projects that don't have a conversation yet, find the talk about them
+ *  in the main chat (current and archived) and copy it in. A turn counts if it called a tool for
+ *  the project, got the project's id back, or names the project. Best effort and read-only: the
+ *  main chat is never changed. Returns how many messages were copied. */
+export function backfillThreads(): number {
+  const todo = state.projects.filter((p) => !state.pmThreads[p.id]?.backfilled);
+  if (!todo.length) return 0;
+  const all = [...readArchivedEvents('pm'), ...readEvents('pm')].sort((a, b) => a.ts - b.ts);
+  // A turn ends with its result.
+  const turns: AgentEvent[][] = [];
+  let cur: AgentEvent[] = [];
+  for (const e of all) {
+    cur.push(e);
+    if (e.kind === 'result') {
+      turns.push(cur);
+      cur = [];
+    }
+  }
+  if (cur.length) turns.push(cur);
+  let copied = 0;
+  for (const p of todo) {
+    state.pmThreads[p.id] = { ...state.pmThreads[p.id], backfilled: true };
+    if (readEvents(chatId(p.id)).length) continue;
+    const name = p.name.toLowerCase();
+    const about = (turn: AgentEvent[]) =>
+      turn.some(
+        (e) =>
+          (e.kind === 'tool' && !e.parentToolId && (e.input as any)?.project_id === p.id) ||
+          (e.kind === 'tool_result' && !e.parentToolId && (e.text ?? '').includes(p.id)) ||
+          ((e.kind === 'text' || e.kind === 'user') && name.length > 3 && (e.text ?? '').toLowerCase().includes(name)),
+      );
+    const msgs = turns
+      .filter(about)
+      .flat()
+      .filter((e) => (e.kind === 'user' && !e.from) || (e.kind === 'text' && !e.parentToolId && e.text?.trim()))
+      .slice(-60);
+    for (const e of msgs) addEvent(chatId(p.id), { kind: e.kind, text: e.text, imported: true, ts: e.ts });
+    if (msgs.length) touchThread(p.id, msgs[msgs.length - 1].ts);
+    copied += msgs.length;
+  }
+  changed();
+  return copied;
+}
+
 const runningWorkers = () => state.agents.filter((a) => a.role === 'worker' && a.status === 'running').length;
 /** One local model on one machine: running several agents on it at once mostly makes each slower. */
 const localBusy = () => state.agents.some((a) => a.role === 'worker' && a.provider === 'local' && a.status === 'running');
@@ -170,7 +286,7 @@ function switchProvider(a: Agent, to: RealProvider) {
   }
   a.provider = to;
   handoff.set(a.id, from);
-  addEvent(a.id, { kind: 'notice', text: `${label}, so ${a.role === 'pm' ? 'Chief' : 'this agent'} continues on ${PROVIDER_NAME[to]}.` });
+  addEvent(evId(a), { kind: 'notice', text: `${label}, so ${a.role === 'pm' ? 'Chief' : 'this agent'} continues on ${PROVIDER_NAME[to]}.` });
   changed();
 }
 
@@ -289,7 +405,7 @@ export function createWorker(opts: {
     activity: 'Waiting for a free slot',
   });
   state.agents.push(agent);
-  addEvent(agent.id, { kind: 'manager', text: opts.quick?.shown ?? opts.prompt });
+  addEvent(evId(agent), { kind: 'manager', text: opts.quick?.shown ?? opts.prompt });
   const task = state.tasks.find((t) => t.id === opts.taskId);
   if (task && task.status === 'todo') {
     task.status = 'in_progress';
@@ -369,36 +485,53 @@ export function deleteAgent(id: string) {
 }
 
 /** Start the PM over with a blank conversation. Projects, tasks and memory are kept. */
-export function resetPM() {
+/** Start a conversation over: the main chat, or one project's. The others are left alone. */
+export function resetPM(thread = 'main') {
+  thread = threadFor(thread);
   const p = pm();
-  if (turnTaken('pm')) stopAgent('pm');
-  pmInbox.length = 0;
-  changed();
-  p.sessionId = undefined;
-  p.sessionLive = false;
-  p.turns = 0;
-  p.result = '';
-  p.error = '';
+  const active = (state.pmActiveThread || 'main') === thread;
+  if (active && turnTaken('pm')) stopAgent('pm');
+  for (let i = pmInbox.length - 1; i >= 0; i--) if (threadFor(pmInbox[i].thread) === thread) pmInbox.splice(i, 1);
+  if (active) {
+    p.sessionId = undefined;
+    p.sessionLive = false;
+    p.savedSessions = undefined;
+    p.result = '';
+    p.error = '';
+    if (thread === 'main') p.turns = 0;
+  } else state.pmThreads[thread] = { lastAt: state.pmThreads[thread]?.lastAt };
   // The old conversation is kept in the archive, not deleted: the memory review still reads it.
-  archiveEvents('pm');
+  archiveEvents(chatId(thread));
   changed();
-  bus.emit('reset', 'pm');
+  bus.emit('reset', chatId(thread));
 }
 
 /** A message from the user. With `playbook` (typed as /name), Chief is told to follow it. */
-export function userMessage(text: string, playbook?: string) {
+/** A message from the user, typed in the main chat or in a project's conversation. */
+export function userMessage(text: string, playbook?: string, thread?: string) {
   if (playbook && !state.playbooks.some((p) => p.slug === playbook)) throw new Error(`There's no playbook called /${playbook}. Type / to see them.`);
-  addEvent('pm', { kind: 'user', text, playbook });
+  if (thread && thread !== 'main' && !state.projects.some((p) => p.id === thread)) throw new Error('That project is gone, so its conversation is closed. Talk to Chief in the main chat.');
+  const th = threadFor(thread);
+  addEvent(chatId(th), { kind: 'user', text, playbook });
+  touchThread(th);
   queuePM({
     kind: 'user',
     text: playbook ? `[The user picked the playbook "${playbook}" for this: read it with get_playbook and follow it, adapting where this case differs.]\n\n${text}` : text,
+    thread: th === 'main' ? undefined : th,
   });
   pmPump();
 }
 
-function notifyPM(text: string, label: string, links?: string[]) {
-  addEvent('pm', { kind: 'notice', text: label });
-  queuePM({ kind: 'update', text, links: links?.length ? links : undefined });
+/** An agent's report (or other news) for Chief. News about a project goes to that project's
+ *  conversation, with a line in the main chat that opens it. */
+function notifyPM(text: string, label: string, links?: string[], projectId?: string) {
+  const th = threadFor(projectId);
+  addEvent(chatId(th), { kind: 'notice', text: label });
+  if (th !== 'main') {
+    addEvent('pm', { kind: 'notice', text: `${projectName(th)}: ${label}`, thread: th });
+    touchThread(th);
+  }
+  queuePM({ kind: 'update', text, links: links?.length ? links : undefined, thread: th === 'main' ? undefined : th });
   // Agents often finish in clusters; give them a moment so the PM handles them in one turn.
   if (!pmTimer)
     pmTimer = setTimeout(() => {
@@ -446,9 +579,11 @@ export function resumePM() {
 export const tellPM = (text: string, label: string) => notifyPM(text, label);
 
 /** A schedule came due: hand Chief its instructions. */
-export function wakePM(text: string, label: string) {
-  addEvent('pm', { kind: 'notice', text: label });
-  queuePM({ kind: 'scheduled', text });
+export function wakePM(text: string, label: string, projectId?: string) {
+  const th = threadFor(projectId);
+  addEvent(chatId(th), { kind: 'notice', text: label });
+  if (th !== 'main') addEvent('pm', { kind: 'notice', text: `${projectName(th)}: ${label}`, thread: th });
+  queuePM({ kind: 'scheduled', text, thread: th === 'main' ? undefined : th });
   pmPump();
 }
 
@@ -464,13 +599,14 @@ const turnTaken = (id: string) => handles.has(id) || preparing.has(id);
 function pmPump() {
   if (turnTaken('pm') || !pmInbox.length) return;
   const p = pm();
+  const thread = threadFor(pmInbox[0].thread);
   const chosen = state.settings.pmProvider;
   // Chief's own provider is out of usage: run on another one for now, or wait for the reset.
   const want = isLimited(chosen) ? fallbackFor(p, chosen) ?? chosen : chosen;
   if (isLimited(want)) {
     if (!pmHeldSince) {
       pmHeldSince = Date.now();
-      addEvent('pm', { kind: 'notice', text: `${usedUp(want)}${state.settings.fallback === 'off' ? '' : ' and no other provider can take over'}. Chief will answer ${resumesWhen(want)}.` });
+      addEvent(chatId(thread), { kind: 'notice', text: `${usedUp(want)}${state.settings.fallback === 'off' ? '' : ' and no other provider can take over'}. Chief will answer ${resumesWhen(want)}.` });
       changed();
     }
     return;
@@ -478,9 +614,15 @@ function pmPump() {
   pmHeldSince = 0;
   // Bot messages get turns of their own, so what a bot asked never mixes with what you asked, and
   // those turns can run without your email and calendar.
+  // One conversation per turn: the first waiting item's, with everything else waiting for it.
   const firstBot = pmInbox[0].kind === 'bot';
-  const n = pmInbox.findIndex((i) => (i.kind === 'bot') !== firstBot);
-  const items = pmInbox.splice(0, n < 0 ? pmInbox.length : n);
+  const items: typeof pmInbox = [];
+  for (let i = 0; i < pmInbox.length; ) {
+    const it = pmInbox[i];
+    if ((it.kind === 'bot') === firstBot && threadFor(it.thread) === thread) items.push(...pmInbox.splice(i, 1));
+    else i++;
+  }
+  enterThread(p, thread);
   changed();
   newTurn();
   pmItems = items;
@@ -515,12 +657,16 @@ function pmPump() {
     handoff.delete(p.id);
     const since = p.sessionLive ? p.savedSessions?.[from]?.at ?? 0 : 0;
     const users = new Set(items.filter((i) => i.kind === 'user').map((i) => i.text));
-    const chat = readEvents('pm')
-      .filter((e) => e.ts >= since && ((e.kind === 'user' && !users.has(e.text ?? '')) || (e.kind === 'text' && !e.parentToolId)))
-      .slice(-12)
-      .map((e) => `${e.kind === 'user' ? (e.from ? `Bot "${e.from}"` : 'User') : 'Chief'}: ${(e.text ?? '').length > 800 ? e.text!.slice(0, 800) + '…' : e.text}`);
+    const chat = recentChat(thread, since, users);
     const why = isLimited(from) ? `${usedUp(from)}, so you are now running on ${PROVIDER_NAME[p.provider]}` : `You are back on ${PROVIDER_NAME[p.provider]}`;
     moved = `${why}. ${p.sessionLive ? 'This is your earlier conversation there; what was said since you left it is below.' : 'This is a fresh conversation, so here is the recent chat with the user for context.'}${partly}${chat.length ? `\n\n${chat.join('\n\n')}` : ''}`;
+  }
+  // A project's conversation starting without its session (first time, or the session is gone):
+  // what was said in it so far.
+  if (!moved && thread !== 'main' && !p.sessionLive) {
+    const users = new Set(items.filter((i) => i.kind === 'user').map((i) => i.text));
+    const chat = recentChat(thread, 0, users);
+    if (chat.length) moved = `This is a fresh session for this project's conversation. What was said in it before:\n\n${chat.join('\n\n')}`;
   }
   p.model = (p.provider === chosen ? (p.provider === 'local' ? localModel() : state.settings.pmModel) : p.provider === 'local' ? localModel() : '') || undefined;
   // A long conversation remembers tool descriptions from earlier; after an update, say so.
@@ -539,6 +685,7 @@ function pmPump() {
       [...(moved ? [moved] : []), ...toolNote, ...items.filter((i) => i.kind === 'update').map((i) => i.text)],
       items.filter((i) => i.kind === 'scheduled').map((i) => i.text),
       items.flatMap((i) => (i.bot ? [i.bot] : [])),
+      thread,
     ),
   );
 }
@@ -622,18 +769,18 @@ function startTurn(agent: Agent, message: string, retried = false) {
         agent.sessionLive = true;
         break;
       case 'delta':
-        bus.emit('delta', { agentId: agent.id, text: n.text });
+        bus.emit('delta', { agentId: evId(agent), text: n.text });
         return;
       case 'text':
         if (!n.parent) {
           lastText = n.text;
           agent.activity = 'Writing…';
         }
-        addEvent(agent.id, { kind: 'text', text: n.text, parentToolId: n.parent });
+        addEvent(evId(agent), { kind: 'text', text: n.text, parentToolId: n.parent });
         break;
       case 'thinking':
         if (!n.parent) agent.activity = 'Thinking…';
-        addEvent(agent.id, { kind: 'thinking', text: n.text, parentToolId: n.parent });
+        addEvent(evId(agent), { kind: 'thinking', text: n.text, parentToolId: n.parent });
         break;
       case 'tool': {
         agent.toolCalls++;
@@ -642,13 +789,13 @@ function startTurn(agent: Agent, message: string, retried = false) {
         agent.activity = d.detail ? `${d.label} · ${d.detail}` : d.label;
         if (!n.parent && (n.name === 'Agent' || n.name === 'Task'))
           agent.subagents.push({ id: n.toolId, label: d.detail || 'Subagent', done: false });
-        addEvent(agent.id, { kind: 'tool', toolId: n.toolId, toolName: n.name, input: n.input, parentToolId: n.parent });
+        addEvent(evId(agent), { kind: 'tool', toolId: n.toolId, toolName: n.name, input: n.input, parentToolId: n.parent });
         break;
       }
       case 'tool_result': {
         const sub = agent.subagents.find((s) => s.id === n.toolId);
         if (sub) sub.done = true;
-        addEvent(agent.id, { kind: 'tool_result', toolId: n.toolId, text: n.output, isError: n.isError, parentToolId: n.parent });
+        addEvent(evId(agent), { kind: 'tool_result', toolId: n.toolId, text: n.output, isError: n.isError, parentToolId: n.parent });
         break;
       }
       case 'todos':
@@ -683,7 +830,7 @@ function startTurn(agent: Agent, message: string, retried = false) {
       handoffBlock(agent, movedFrom!, !resume)
         .then((b) => {
           prompt = compose(b);
-          addEvent(agent.id, { kind: 'notice', text: `Handed over with the brief, ${agent.todos?.length ? `${agent.todos.length} steps, ` : ''}the folder's changes and its last tool calls.` });
+          addEvent(evId(agent), { kind: 'notice', text: `Handed over with the brief, ${agent.todos?.length ? `${agent.todos.length} steps, ` : ''}the folder's changes and its last tool calls.` });
         })
         .catch((e) => console.error('[chief] handoff failed for', agent.id, e?.message ?? e)),
     );
@@ -720,7 +867,7 @@ function startTurn(agent: Agent, message: string, retried = false) {
         agent.status = agent.role === 'pm' ? 'done' : 'stopped';
         agent.activity = '';
         agent.endedAt = Date.now();
-        if (agent.role === 'worker') addEvent(agent.id, { kind: 'result', text: 'Stopped', isError: true });
+        if (agent.role === 'worker') addEvent(evId(agent), { kind: 'result', text: 'Stopped', isError: true });
         changed();
         return agent.role === 'pm' ? pmPump() : schedule();
       }
@@ -817,7 +964,7 @@ function startTurn(agent: Agent, message: string, retried = false) {
       inbox.set(agent.id, ['Your usage limit stopped you partway through. It has reset now: check what you already did and carry on.', ...(message ? [message] : []), ...(inbox.get(agent.id) ?? [])]);
       agent.status = 'queued';
       agent.activity = waitingFor(agent.provider);
-      addEvent(agent.id, { kind: 'notice', text: `${usedUp(agent.provider)}. This agent carries on when it resets.` });
+      addEvent(evId(agent), { kind: 'notice', text: `${usedUp(agent.provider)}. This agent carries on when it resets.` });
       notePM(`Agent ${agent.id} "${agent.name}" stopped partway: ${usedUp(agent.provider)} and no other provider can take over${agent.access?.length ? ' (it has access to a connector that only works on Claude)' : ''}. It carries on by itself when the limit resets; nothing for you to do unless the user wants it sooner.`);
       changed();
       return schedule();
@@ -845,21 +992,22 @@ function startTurn(agent: Agent, message: string, retried = false) {
       if (!agent.quick) agent.sessionLive = true;
       agent.turns++;
       agent.result = res!.text || lastText;
-      addEvent(agent.id, { kind: 'result', text: 'Finished' });
+      addEvent(evId(agent), { kind: 'result', text: 'Finished' });
     } else if (wasStopped) {
       agent.status = agent.role === 'pm' ? 'done' : 'stopped';
-      if (agent.role === 'worker') addEvent(agent.id, { kind: 'result', text: 'Stopped', isError: true });
+      if (agent.role === 'worker') addEvent(evId(agent), { kind: 'result', text: 'Stopped', isError: true });
     } else {
       agent.status = 'failed';
       agent.error = failure;
-      if (failure.trim() !== lastText.trim()) addEvent(agent.id, { kind: 'error', text: failure });
-      addEvent(agent.id, { kind: 'result', text: 'Failed', isError: true });
+      if (failure.trim() !== lastText.trim()) addEvent(evId(agent), { kind: 'error', text: failure });
+      addEvent(evId(agent), { kind: 'result', text: 'Failed', isError: true });
     }
     changed();
 
     if (agent.role === 'pm') {
       finishBotTurn(ok, ok ? agent.result : wasStopped ? 'Stopped before answering.' : `Chief couldn't answer: ${agent.error}`);
       pmLinks = [];
+      touchThread(state.pmActiveThread || 'main');
       // Chief speaking up on its own (not answering you) is what you'd want to hear about.
       if (ok && pmTrigger !== 'user' && agent.result.trim())
         notify({
@@ -868,7 +1016,9 @@ function startTurn(agent: Agent, message: string, retried = false) {
               ? `Chief answered ${[...new Set(pmItems.flatMap((i) => (i.bot ? [i.bot.from] : [])))].join(', ')}`
               : pmItems.some((i) => i.text.startsWith('Check-in ('))
                 ? 'Chief check-in'
-                : 'Chief',
+                : currentProjectId()
+                  ? `Chief · ${projectName(state.pmActiveThread)}`
+                  : 'Chief',
           body: agent.result,
           reason: pmTrigger === 'scheduled' ? 'scheduled' : 'update',
         });
@@ -893,11 +1043,12 @@ function startTurn(agent: Agent, message: string, retried = false) {
       const body = ok ? agent.result : agent.error;
       // FACT:, SHIPPED: and FLAG: lines in the report go into the project's notebook.
       const filed = ok && project && !agent.quick ? fileReport(agent, agent.result) : '';
-      if (filed) addEvent(agent.id, { kind: 'notice', text: filed });
+      if (filed) addEvent(evId(agent), { kind: 'notice', text: filed });
       notifyPM(
         `Agent ${agent.id} "${agent.name}"${project ? ` (project ${project.id} "${project.name}")` : ''}${agent.taskId ? ` on task ${agent.taskId}` : ''} ${ok ? 'finished' : 'FAILED'}.\n${ok ? 'Its report' : 'Error'}:\n${body.length > 8000 ? body.slice(0, 8000) + '\n… (truncated; use get_agent for more)' : body}${filed ? `\n\n(${filed})` : ''}`,
         `${agent.name} ${ok ? 'finished' : 'failed'}`,
         agent.botMessageIds,
+        agent.projectId,
       );
     }
     schedule();
@@ -926,8 +1077,8 @@ function failBeforeStart(agent: Agent, error: string) {
   agent.error = error;
   agent.activity = '';
   agent.endedAt = Date.now();
-  addEvent(agent.id, { kind: 'error', text: error });
-  addEvent(agent.id, { kind: 'result', text: 'Failed', isError: true });
+  addEvent(evId(agent), { kind: 'error', text: error });
+  addEvent(evId(agent), { kind: 'result', text: 'Failed', isError: true });
   changed();
   if (agent.role === 'pm') {
     finishBotTurn(false, `Chief couldn't start: ${error}`);
@@ -986,7 +1137,7 @@ export async function undoAgent(id: string) {
   const since = new Set((await changes(agent.cwd, ed.after, now)).map((f) => f.path));
   const restored = await restore(agent.cwd, ed.before, paths);
   ed.undone = { at: Date.now(), snapshot: now };
-  addEvent(agent.id, { kind: 'notice', text: `You undid this agent’s changes (${restored} file${restored === 1 ? '' : 's'})` });
+  addEvent(evId(agent), { kind: 'notice', text: `You undid this agent’s changes (${restored} file${restored === 1 ? '' : 's'})` });
   notePM(`The user undid the file changes of agent ${agent.id} "${agent.name}": ${paths.slice(0, 20).join(', ')}${paths.length > 20 ? ', …' : ''} are back to how they were before it started. Treat its work as not done unless the user says otherwise.`);
   changed();
   return { restored, changedSince: paths.filter((p) => since.has(p)) };
@@ -999,7 +1150,7 @@ export async function redoAgent(id: string) {
   if (!agent || !ed?.undone) throw new Error('Nothing to redo');
   const restored = await restore(agent.cwd, ed.undone.snapshot, ed.files.map((f) => f.path));
   ed.undone = undefined;
-  addEvent(agent.id, { kind: 'notice', text: `You put this agent’s changes back (${restored} file${restored === 1 ? '' : 's'})` });
+  addEvent(evId(agent), { kind: 'notice', text: `You put this agent’s changes back (${restored} file${restored === 1 ? '' : 's'})` });
   notePM(`The user put back the file changes of agent ${agent.id} "${agent.name}" that they had undone.`);
   changed();
   return { restored };

@@ -218,6 +218,10 @@ export interface AgentEvent {
   from?: string;
   /** The user invoked this playbook with /name. */
   playbook?: string;
+  /** A notice that points to a project's conversation (opens it when clicked). */
+  thread?: string;
+  /** Copied from the main chat into a project's conversation (shown under "From the main chat"). */
+  imported?: boolean;
 }
 
 /** A saved playbook: how a kind of job was done well. The steps live in its file. */
@@ -317,6 +321,23 @@ export interface PMQueued {
   text: string;
   bot?: BotMessage;
   links?: string[];
+  /** The conversation it belongs to: a project id, or missing for the main chat. */
+  thread?: string;
+}
+
+/** One of Chief's conversations other than the one it's in right now: its provider session, kept
+ *  while Chief talks in another. The main chat is "main"; a project's conversation is its id. */
+export interface PMThread {
+  sessionId?: string;
+  sessionLive?: boolean;
+  /** The provider the session is on. */
+  provider?: Provider;
+  savedSessions?: Partial<Record<Provider, { id: string; live: boolean; at: number }>>;
+  toolsVersion?: string;
+  /** The last time anything was said in it (for the unread dot). */
+  lastAt?: number;
+  /** Older talk about the project was already looked for in the main chat. */
+  backfilled?: boolean;
 }
 
 /** A message a bot sent Chief through the bot inbox, and Chief's reply to it. */
@@ -546,6 +567,11 @@ export interface AppState {
   /** What waits for Chief's next turn (your messages, agent reports, scheduled runs). Saved, so a
    *  restart doesn't lose it; bot messages aren't kept (they're answered as failed on restart). */
   pmInbox: PMQueued[];
+  /** Chief's conversations, by thread ("main" or a project id). The one it's in now keeps its
+   *  session on the pm agent itself; the others keep it here. */
+  pmThreads: Record<string, PMThread>;
+  /** The conversation Chief's agent record holds the session for right now. */
+  pmActiveThread: string;
   /** Actions with outside effects that were done (see LedgerEntry). */
   ledger: LedgerEntry[];
   memoryProposals: MemoryProposal[];

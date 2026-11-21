@@ -3,7 +3,7 @@
 import { emit } from './n8n.ts';
 import type { Repeat, Schedule } from '../shared/types.ts';
 import { describeRepeat, fmtWhen } from '../shared/describe.ts';
-import { addEvent, changed, state, uid } from './store.ts';
+import { addEvent, changed, chatId, state, uid } from './store.ts';
 import { wakePM } from './agents.ts';
 import { notify } from './notify.ts';
 
@@ -173,7 +173,7 @@ export function fire(s: Schedule, due = Date.now(), byHand = false) {
       : '';
 
   if (s.kind === 'reminder') {
-    addEvent('pm', { kind: 'reminder', text: `**${s.title}**${s.text && s.text !== s.title ? `\n\n${s.text}` : ''}${late && !byHand ? `\n\n_${lateNote.trim()}_` : ''}` });
+    addEvent(chatId(s.projectId && state.projects.some((p) => p.id === s.projectId) ? s.projectId : 'main'), { kind: 'reminder', text: `**${s.title}**${s.text && s.text !== s.title ? `\n\n${s.text}` : ''}${late && !byHand ? `\n\n_${lateNote.trim()}_` : ''}` });
     notify({ title: `Reminder: ${s.title}`, body: s.text || s.title, reason: 'reminder' });
     emit('reminder', { title: `Reminder: ${s.title}`, text: s.text || s.title, path: '/' });
   } else {
@@ -182,6 +182,7 @@ export function fire(s: Schedule, due = Date.now(), byHand = false) {
         s.origin === 'followup' ? ' You set this follow-up for yourself.' : ''
       }\nInstructions: ${s.text}`,
       `Scheduled: ${s.title}`,
+      s.projectId,
     );
   }
   s.runs++;

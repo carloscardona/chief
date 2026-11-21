@@ -139,6 +139,8 @@ function load(): AppState {
     quietHeld: Array.isArray(saved.quietHeld) ? saved.quietHeld : [],
     memoryReviews: Array.isArray(saved.memoryReviews) ? saved.memoryReviews : [],
     pmInbox: (Array.isArray(saved.pmInbox) ? saved.pmInbox : []).filter((i: any) => i && i.kind !== 'bot' && ['user', 'update', 'scheduled'].includes(i.kind) && typeof i.text === 'string'),
+    pmThreads: saved.pmThreads && typeof saved.pmThreads === 'object' ? saved.pmThreads : {},
+    pmActiveThread: typeof saved.pmActiveThread === 'string' ? saved.pmActiveThread : 'main',
     checkins: saved.checkins ?? [],
     memory: saved.memory ?? [],
     health: { claude: { ...blankHealth }, codex: { ...blankHealth }, local: { ...blankHealth } },
@@ -171,6 +173,13 @@ function load(): AppState {
 }
 
 export const state: AppState = load();
+
+/** Where a conversation's events are kept: the main chat is "pm", a project's is "pm.<projectId>". */
+export const chatId = (thread?: string | null) => (!thread || thread === 'main' ? 'pm' : `pm.${thread}`);
+/** The thread a chat id belongs to ("main" or a project id). */
+export const threadOf = (id: string) => (id === 'pm' ? 'main' : id.startsWith('pm.') ? id.slice(3) : null);
+/** Where an agent's events go: Chief's go to the conversation it's in right now. */
+export const evId = (a: { id: string; role: string }) => (a.role === 'pm' ? chatId(state.pmActiveThread) : a.id);
 export const bus = new EventEmitter();
 bus.setMaxListeners(200);
 
@@ -224,7 +233,7 @@ export function readEvents(agentId: string): AgentEvent[] {
   return list;
 }
 
-export function addEvent(agentId: string, ev: Omit<AgentEvent, 'id' | 'agentId' | 'ts'>): AgentEvent {
+export function addEvent(agentId: string, ev: Omit<AgentEvent, 'id' | 'agentId' | 'ts'> & { ts?: number }): AgentEvent {
   const full: AgentEvent = { id: uid('ev'), agentId, ts: Date.now(), ...ev };
   readEvents(agentId).push(full);
   fs.appendFile(path.join(EVENTS_DIR, `${agentId}.jsonl`), JSON.stringify(full) + '\n', () => {});

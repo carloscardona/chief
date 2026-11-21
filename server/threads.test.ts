@@ -1,0 +1,146 @@
+// Run with: npx tsx server/threads.test.ts
+// A conversation with Chief for each project: each keeps its own session and history, reports go
+// to their project's conversation, starting one over leaves the others alone, and creating a
+// project copies the talk that led to it.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+process.env.CHIEF_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'chief-threads-test-'));
+process.env.CHIEF_MOCK = '1';
+
+let fails = 0;
+const t = (label: string, good: boolean, got?: unknown) => {
+  if (!good) fails++;
+  console.log(good ? 'ok  ' : 'FAIL', label, got === undefined ? '' : `→ ${typeof got === 'string' ? got : JSON.stringify(got)}`);
+};
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const until = async (f: () => boolean, ms = 30_000) => {
+  for (const end = Date.now() + ms; Date.now() < end; ) {
+    if (f()) return true;
+    await sleep(50);
+  }
+  return false;
+};
+
+const { state, readEvents, chatId, addEvent, archiveEvents } = await import('./store.ts');
+const agents = await import('./agents.ts');
+const tools = await import('./tools.ts');
+const { pmPrompt } = await import('./prompts.ts');
+agents.connectTools('', tools.callTool);
+state.settings.pmProvider = 'mock';
+state.settings.defaultWorkerProvider = 'mock';
+const pm = agents.pm();
+pm.provider = 'mock';
+const idle = () => pm.status !== 'running' && !state.pmInbox.length;
+
+// ---- creating a project in the main chat copies the talk into its conversation
+agents.userMessage('Plan a weekend trip to Denver for two in May.');
+t('the message is in the main chat', readEvents('pm').some((e) => e.kind === 'user' && /Denver/.test(e.text ?? '')));
+await until(() => state.projects.length === 1 && idle());
+const denver = state.projects[0];
+const dv = readEvents(chatId(denver.id));
+t('the project has its own conversation with the message that led to it', dv.some((e) => e.kind === 'user' && e.imported && /Denver/.test(e.text ?? '')), dv.map((e) => e.kind));
+t('the main chat points to it', readEvents('pm').some((e) => e.kind === 'notice' && e.thread === denver.id && /own conversation/.test(e.text ?? '')));
+
+// ---- worker reports go to their project's conversation
+await until(() => state.agents.filter((a) => a.role === 'worker' && a.projectId === denver.id).every((a) => a.status !== 'running' && a.status !== 'queued') && idle(), 60_000);
+const reports = readEvents(chatId(denver.id)).filter((e) => e.kind === 'notice' && /finished|failed/.test(e.text ?? ''));
+t('agent reports land in the project’s conversation', reports.length >= 1, reports.map((e) => e.text));
+t('the main chat gets a one-line notice that opens it', readEvents('pm').some((e) => e.kind === 'notice' && e.thread === denver.id && e.text?.startsWith(denver.name)));
+t('Chief answered the reports in the project’s conversation', readEvents(chatId(denver.id)).some((e) => e.kind === 'text' && !e.imported));
+
+// ---- each conversation keeps its own session
+await until(idle);
+state.pmActiveThread = 'main';
+pm.sessionId = 'main-session';
+pm.sessionLive = true;
+state.pmThreads[denver.id] = { ...state.pmThreads[denver.id], sessionId: 'denver-session', sessionLive: true, provider: 'mock' };
+agents.userMessage('What is the latest on Denver?', undefined, denver.id);
+await until(() => state.pmActiveThread === denver.id);
+t('a message in the project’s conversation runs on its session', pm.sessionId === 'denver-session', pm.sessionId);
+t('the main chat’s session is kept aside', state.pmThreads.main?.sessionId === 'main-session', state.pmThreads.main);
+t('the message shows only in the project’s conversation', readEvents(chatId(denver.id)).some((e) => e.kind === 'user' && /latest on Denver/.test(e.text ?? '')) && !readEvents('pm').some((e) => /latest on Denver/.test(e.text ?? '')));
+await until(idle);
+agents.userMessage('Anything else today?');
+await until(() => state.pmActiveThread === 'main');
+t('back in the main chat, its own session returns', pm.sessionId === 'main-session' && state.pmThreads[denver.id]?.sessionId === 'denver-session', [pm.sessionId, state.pmThreads[denver.id]?.sessionId]);
+await until(idle);
+
+// ---- the turn is told which project it's about
+const prompt = pmPrompt(state, ['hi'], [], [], [], denver.id);
+t('a project turn gets a <this_conversation> block about that project', prompt.includes('<this_conversation>') && prompt.includes(denver.name));
+t('a main-chat turn doesn’t', !pmPrompt(state, ['hi'], []).includes('<this_conversation>'));
+
+// ---- tools default to the project of the conversation
+state.pmActiveThread = denver.id;
+const made = JSON.parse(await tools.callTool('create_tasks', { tasks: [{ title: 'Book dinner' }] }));
+t('create_tasks without project_id adds to the conversation’s project', state.tasks.find((x) => x.id === made.tasks?.[0]?.id)?.projectId === denver.id, made);
+const sp = JSON.parse(await tools.callTool('spawn_agent', { name: 'Dinner finder', prompt: 'Find a dinner spot', why_model: 'test', provider: 'mock' }));
+t('spawn_agent without project_id works in the conversation’s project', state.agents.find((a) => a.id === sp.agent_id)?.projectId === denver.id, sp);
+state.pmActiveThread = 'main';
+let threw = '';
+try {
+  await tools.callTool('create_tasks', { tasks: [{ title: 'x' }] });
+} catch (e: any) {
+  threw = e.message;
+}
+t('in the main chat create_tasks still needs a project', /project/.test(threw) || /error/i.test(threw), threw);
+await until(() => state.agents.every((a) => a.role !== 'worker' || (a.status !== 'running' && a.status !== 'queued')) && idle(), 60_000);
+
+// ---- one turn at a time; queued messages keep their conversations
+agents.userMessage('First, in main.');
+agents.userMessage('Second, about Denver.', undefined, denver.id);
+agents.userMessage('Third, in main again.');
+await until(idle, 60_000);
+const mainUsers = readEvents('pm').filter((e) => e.kind === 'user').map((e) => e.text);
+const dvUsers = readEvents(chatId(denver.id)).filter((e) => e.kind === 'user' && !e.imported).map((e) => e.text);
+t('messages stay in the conversation they were typed in', mainUsers.includes('First, in main.') && mainUsers.includes('Third, in main again.') && dvUsers.includes('Second, about Denver.') && !mainUsers.includes('Second, about Denver.'));
+
+// ---- starting one conversation over leaves the others alone
+const dvBefore = readEvents(chatId(denver.id)).length;
+agents.resetPM('main');
+t('starting the main chat over empties it', readEvents('pm').length === 0);
+t('… and leaves the project’s conversation intact', readEvents(chatId(denver.id)).length === dvBefore && dvBefore > 0);
+addEvent('pm', { kind: 'user', text: 'kept' });
+agents.resetPM(denver.id);
+t('starting a project’s conversation over empties only it', readEvents(chatId(denver.id)).length === 0 && readEvents('pm').length === 1);
+t('… and forgets its session', !state.pmThreads[denver.id]?.sessionId && (state.pmActiveThread !== denver.id || !pm.sessionId));
+
+// ---- a message to a project that's gone
+threw = '';
+try {
+  agents.userMessage('hello', undefined, 'pr_gone');
+} catch (e: any) {
+  threw = e.message;
+}
+t('a message to a removed project’s conversation is refused', /gone/.test(threw), threw);
+
+// ---- backfill: older talk about a project comes back into its conversation
+const { backfillThreads } = agents;
+const pid = 'pr_vegas';
+state.projects.push({ id: pid, name: 'Las Vegas trip', description: 'Concert trip', status: 'active', path: process.env.CHIEF_HOME!, notes: '', createdAt: Date.now(), updatedAt: Date.now() });
+const base = Date.now() - 3_600_000;
+addEvent('pm', { kind: 'user', text: 'Plan our Vegas concert trip', ts: base });
+addEvent('pm', { kind: 'tool', toolName: 'mcp__chief__create_project', toolId: 'x1', input: { name: 'Las Vegas trip' }, ts: base + 1 });
+addEvent('pm', { kind: 'tool_result', toolId: 'x1', text: JSON.stringify({ id: pid }), ts: base + 2 });
+addEvent('pm', { kind: 'text', text: 'Set up the Vegas trip with flights and hotel research.', ts: base + 3 });
+addEvent('pm', { kind: 'result', text: 'Finished', ts: base + 4 });
+addEvent('pm', { kind: 'user', text: 'Unrelated: remind me to call mom', ts: base + 10 });
+addEvent('pm', { kind: 'text', text: 'Reminder set.', ts: base + 11 });
+addEvent('pm', { kind: 'result', text: 'Finished', ts: base + 12 });
+addEvent('pm', { kind: 'user', text: 'Any news on flights?', ts: base + 20 });
+addEvent('pm', { kind: 'tool', toolName: 'mcp__chief__get_agent', toolId: 'x2', input: { project_id: pid }, ts: base + 21 });
+addEvent('pm', { kind: 'text', text: 'Flights: Delta nonstop is best.', ts: base + 22 });
+addEvent('pm', { kind: 'result', text: 'Finished', ts: base + 23 });
+await sleep(300); // event lines are appended asynchronously
+archiveEvents('pm');
+const n = backfillThreads();
+const vg = readEvents(chatId(pid));
+t('backfill copies the turns that touched the project, from the archive', vg.some((e) => /Vegas concert/.test(e.text ?? '')) && vg.some((e) => /Delta nonstop/.test(e.text ?? '')), vg.map((e) => e.text));
+t('… but not unrelated turns', !vg.some((e) => /call mom|Reminder set/.test(e.text ?? '')));
+t('… marked as imported, in their original order and times', vg.every((e) => e.imported) && vg[0].ts === base);
+t('… and running it again adds nothing', backfillThreads() === 0 && readEvents(chatId(pid)).length === vg.length, n);
+
+console.log(fails ? `\n${fails} FAILED` : '\nall passed');
+process.exit(fails ? 1 : 0);
