@@ -9,6 +9,12 @@ import type { RemoteInfo } from '../shared/types.ts';
 const CANDIDATES = ['/Applications/Tailscale.app/Contents/MacOS/Tailscale', 'tailscale', '/opt/homebrew/bin/tailscale', '/usr/local/bin/tailscale'];
 let bin = '';
 
+/** Demo mode never asks the real Tailscale: it shows a made-up address, so screens recorded from
+ *  it are safe to share, and "Turn on phone access" only flips a pretend switch. */
+const DEMO = !!process.env.CHIEF_MOCK;
+export const DEMO_HOST = 'my-mac.tail1234.ts.net';
+let demoServing = false;
+
 function run(args: string[], timeout = 8000): Promise<{ ok: boolean; out: string; err: string }> {
   return new Promise((resolve) => {
     if (!bin) return resolve({ ok: false, out: '', err: 'Tailscale is not installed' });
@@ -31,6 +37,19 @@ export let selfId = '';
 export const tailnet: RemoteInfo = { installed: false, running: false, host: '', https: false, serving: false, url: '', detail: 'checking…' };
 
 export async function refreshTailnet(port: number): Promise<RemoteInfo> {
+  if (DEMO) {
+    selfId = 'demo';
+    const url = `https://${DEMO_HOST}`;
+    return Object.assign(tailnet, {
+      installed: true,
+      running: true,
+      host: DEMO_HOST,
+      https: true,
+      serving: demoServing,
+      url,
+      detail: demoServing ? `Open ${url} on your phone.` : 'Ready to turn on.',
+    });
+  }
   if (!bin) await findBin();
   const next: RemoteInfo = { installed: !!bin, running: false, host: '', https: false, serving: false, url: '', detail: '' };
   if (!bin) {
@@ -86,6 +105,7 @@ const whoCache = new Map<string, { who: Who | null; at: number }>();
 
 /** Which device is behind a tailnet address, asked of Tailscale itself (cached for a minute). */
 export async function whois(ip: string): Promise<Who | null> {
+  if (DEMO) return null;
   if (!/^[\d.]+$|^[0-9a-f:]+$/i.test(ip)) return null;
   const hit = whoCache.get(ip);
   if (hit && Date.now() - hit.at < 60_000) return hit.who;
@@ -119,6 +139,10 @@ export function fromOwner(headers: Record<string, string | string[] | undefined>
 
 /** Start or stop serving Chief on this Mac's tailnet address. The setting survives restarts. */
 export async function setServing(on: boolean, port: number) {
+  if (DEMO) {
+    demoServing = on;
+    return refreshTailnet(port);
+  }
   if (!tailnet.running) throw new Error(tailnet.detail || 'Tailscale is not connected.');
   if (on && !tailnet.https) throw new Error('Turn on HTTPS for your tailnet first: Tailscale admin console › DNS › HTTPS Certificates.');
   if (on && !owner) throw new Error(tailnet.detail);

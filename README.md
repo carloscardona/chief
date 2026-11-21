@@ -58,7 +58,8 @@ npm run dev                       # http://localhost:4477
 ```
 
 `npm run demo` starts it with simulated agents (no subscription usage) on port 4487, which is handy
-for trying the interface. `npm run mac` builds a Mac app that runs from this folder, and
+for trying the interface. Demo mode never asks your real Tailscale: it shows a made-up address
+(`my-mac.tail1234.ts.net`), so screens recorded from it are safe to share. `npm run mac` builds a Mac app that runs from this folder, and
 `npm run release` builds the downloadable `mac/build/Chief-<version>.dmg`.
 
 ## Local models (LM Studio)

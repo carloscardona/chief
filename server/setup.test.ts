@@ -62,5 +62,21 @@ const fakeHome = fs.mkdtempSync(path.join(os.tmpdir(), 'chief-setup-test-'));
 t('a stand-in HOME with its own .chief keeps secrets in files', !keychainWith({ HOME: fakeHome, CHIEF_HOME: path.join(fakeHome, '.chief') }));
 t('the real ~/.chief still uses the Keychain', process.platform !== 'darwin' || keychainWith({ HOME: os.userInfo().homedir, CHIEF_HOME: path.join(os.userInfo().homedir, '.chief') }));
 
+// ---- demo mode shows a made-up Tailscale address and never asks the real Tailscale
+const demo = execFileSync(
+  process.execPath,
+  [
+    '--import',
+    'tsx',
+    '-e',
+    "import('./server/tailnet.ts').then(async (m) => { const a = await m.refreshTailnet(4487); const host1 = a.host, serving1 = a.serving; const b = await m.setServing(true, 4487); console.log('DEMO=' + JSON.stringify({ host1, serving1, serving2: b.serving, url: b.url, who: await m.whois('100.64.0.1') })); process.exit(0); })",
+  ],
+  { env: { ...process.env, CHIEF_MOCK: '1', PATH: '/usr/bin:/bin' }, encoding: 'utf8' },
+);
+const d = JSON.parse(/DEMO=(.*)/.exec(demo)?.[1] ?? '{}');
+t('demo mode shows a made-up address', d.host1 === 'my-mac.tail1234.ts.net' && d.url === 'https://my-mac.tail1234.ts.net', d);
+t('… its phone-access switch is pretend (off, then on)', d.serving1 === false && d.serving2 === true);
+t('… and it never looks up real devices', d.who === null);
+
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');
 process.exit(fails ? 1 : 0);
