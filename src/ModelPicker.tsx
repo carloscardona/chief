@@ -5,7 +5,7 @@ import { PROVIDER_LABEL, catalog, isOn } from '../shared/models';
 import { api } from './store';
 
 type Prefs = Settings['models'];
-const TABS: RealProvider[] = ['claude', 'codex', 'local'];
+const TABS: RealProvider[] = ['claude', 'codex', 'local', 'plan'];
 
 /** Settings › Models: every model each provider offers, with a switch. Only models switched on are
  *  offered as defaults and to Chief. Changes go into the section's draft, like the rest of it. */
@@ -68,7 +68,9 @@ export function ModelPicker({ app, prefs, onChange }: { app: AppState; prefs: Pr
         : 'Codex isn’t installed.'
       : tab === 'local'
         ? 'LM Studio has no chat models, or isn’t reachable. Download one in LM Studio, then Refresh models.'
-        : 'No models.';
+        : tab === 'plan'
+          ? 'No coding plan is set up. Add one under Coding plan above.'
+          : 'No models.';
 
   return (
     <div className="model-picker">
@@ -119,7 +121,12 @@ export function ModelPicker({ app, prefs, onChange }: { app: AppState; prefs: Pr
                 {t && <small className={`mp-test ${t === 'running' ? '' : t.ok ? 'ok' : 'bad'}`}>{t === 'running' ? 'Testing…' : t.ok ? `Works: “${t.message}”` : `Didn’t work: ${t.message}`}</small>}
               </div>
               {tab !== 'local' && (
-                <button className="btn ghost small" disabled={t === 'running'} onClick={() => test(m.id)} title="Send it one tiny request (uses a little of your subscription)">
+                <button
+                  className="btn ghost small"
+                  disabled={t === 'running' || (tab === 'plan' && !app.plan)}
+                  onClick={() => test(m.id)}
+                  title="Send it one tiny request (uses a little of your subscription)"
+                >
                   Test
                 </button>
               )}
@@ -136,7 +143,7 @@ export function ModelPicker({ app, prefs, onChange }: { app: AppState; prefs: Pr
         })}
       </div>
 
-      {tab !== 'local' && (
+      {tab !== 'local' && (tab !== 'plan' || !!app.plan) && (
         <div className="mp-add">
           <input
             placeholder={tab === 'claude' ? 'Add a model id, e.g. claude-opus-5-5' : 'Add a model id'}
@@ -152,6 +159,7 @@ export function ModelPicker({ app, prefs, onChange }: { app: AppState; prefs: Pr
       )}
       {note && <p className="hint">{note}</p>}
       {tab === 'claude' && <p className="hint">Claude Code can’t list its models, so Chief keeps this list. Short names like opus and sonnet always mean the newest version.</p>}
+      {tab === 'plan' && app.plan && <p className="hint">These are the models Chief knows for your plan. If the plan offers another, add its exact id from the plan’s docs, then Test it.</p>}
     </div>
   );
 }

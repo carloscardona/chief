@@ -208,8 +208,9 @@ export const tools: Record<string, Tool> = {
       prompt: str('The full brief: goal, context, constraints, what done looks like, what to report'),
       provider: {
         type: 'string',
-        enum: ['claude', 'codex', 'local'],
-        description: 'What runs it: the Claude or OpenAI subscription, or a local model on this computer. Omit for the default.',
+        enum: ['claude', 'codex', 'local', 'plan'],
+        description:
+          'What runs it: the Claude or OpenAI subscription, a local model on this computer, or the user’s coding plan (a cheaper monthly plan, see "plan" under providers; only if it is set up). Omit for the default.',
       },
       model: str('Optional model for this agent. Only the models listed under "models on" in your snapshot for that provider; omit for the provider’s default.'),
       why_model: str(

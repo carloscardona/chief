@@ -27,13 +27,14 @@ export const CLAUDE_MODELS: ModelInfo[] = [
   { id: 'claude-haiku-4-5-20251001', label: 'Haiku 4.5', defaultOn: false },
 ];
 
-export const PROVIDER_LABEL: Record<RealProvider, string> = { claude: 'Claude', codex: 'Codex', local: 'Local' };
+export const PROVIDER_LABEL: Record<RealProvider, string> = { claude: 'Claude', codex: 'Codex', local: 'Local', plan: 'Coding plan' };
+export const ALL_PROVIDERS: RealProvider[] = ['claude', 'codex', 'local', 'plan'];
 
 /** A model id that's safe to hand a command line: no spaces, and not starting with "-", which a CLI
  *  would read as an option of its own. */
 export const validModelId = (id: unknown): id is string => typeof id === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:/@\[\]+-]{0,119}$/.test(id);
 
-export const emptyModelPrefs = (): ModelPrefs => ({ claude: { on: {}, added: [] }, codex: { on: {}, added: [] }, local: { on: {}, added: [] } });
+export const emptyModelPrefs = (): ModelPrefs => ({ claude: { on: {}, added: [] }, codex: { on: {}, added: [] }, local: { on: {}, added: [] }, plan: { on: {}, added: [] } });
 
 const OLD = /legacy|previous generation/i;
 
@@ -43,7 +44,7 @@ export function catalog(p: RealProvider, prefs: ModelPrefs | undefined, health: 
   const base: ModelInfo[] =
     p === 'claude'
       ? CLAUDE_MODELS
-      : p === 'codex'
+      : p === 'codex' || p === 'plan'
         ? (h?.catalog ?? []).map((m) => ({ ...m, defaultOn: !OLD.test(m.note ?? '') }))
         : (h?.models ?? []).map((id) => ({ id, label: id, note: h?.loaded?.includes(id) ? 'Loaded now' : undefined, defaultOn: true }));
   const seen = new Set(base.map((m) => m.id));
@@ -66,7 +67,7 @@ export function modelState(p: RealProvider, id: string, prefs: ModelPrefs | unde
 /** What a Settings save may set: known providers, string ids, true/false, a capped added list. */
 export function cleanModelPrefs(input: any, was: ModelPrefs): ModelPrefs {
   const out = emptyModelPrefs();
-  for (const p of ['claude', 'codex', 'local'] as const) {
+  for (const p of ALL_PROVIDERS) {
     const x = input?.[p];
     if (!x || typeof x !== 'object') {
       out[p] = was[p];
@@ -86,4 +87,5 @@ export function resetOffDefaults(s: Settings, health: Partial<Record<RealProvide
   if (off('claude', s.claudeWorkerModel)) s.claudeWorkerModel = '';
   if (off('codex', s.codexWorkerModel)) s.codexWorkerModel = '';
   if (off('local', s.localModel)) s.localModel = '';
+  if (off('plan', s.planModel)) s.planModel = '';
 }

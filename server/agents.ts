@@ -1,4 +1,5 @@
-import { modelState } from '../shared/models.ts';
+import { enabledModels, modelState } from '../shared/models.ts';
+import { currentPlan, planRun } from './plans.ts';
 import { newTurn, recordProblem, turnPlaybooks } from './playbooks.ts';
 import { fileReport } from './notebook.ts';
 import { doneFor } from './ledger.ts';
@@ -241,8 +242,15 @@ const runningWorkers = () => state.agents.filter((a) => a.role === 'worker' && a
 /** One local model on one machine: running several agents on it at once mostly makes each slower. */
 const localBusy = () => state.agents.some((a) => a.role === 'worker' && a.provider === 'local' && a.status === 'running');
 const canStart = (a: Agent) => runningWorkers() < state.settings.maxConcurrentAgents && !(a.provider === 'local' && localBusy());
-/** Local agents run through the Claude Code CLI, so they share its session handling. */
-const viaClaude = (a: Agent) => a.provider === 'claude' || a.provider === 'local';
+/** Local and coding-plan agents run through the Claude Code CLI, so they share its session handling. */
+const viaClaude = (a: Agent) => a.provider === 'claude' || a.provider === 'local' || a.provider === 'plan';
+
+/** The coding plan's model: the one chosen in Settings, else the first switched on. */
+export function planModel() {
+  const s = state.settings;
+  const on = enabledModels('plan', s.models, state.health).map((m) => m.id);
+  return s.planModel && on.includes(s.planModel) ? s.planModel : (on[0] ?? '');
+}
 
 export function localModel() {
   const s = state.settings;
@@ -258,7 +266,7 @@ export function localModel() {
  *  the setting also fixes agents that already exist. */
 function workerDefaultModel(provider: Provider) {
   const s = state.settings;
-  return provider === 'claude' ? s.claudeWorkerModel : provider === 'codex' ? s.codexWorkerModel : provider === 'local' ? localModel() : '';
+  return provider === 'claude' ? s.claudeWorkerModel : provider === 'codex' ? s.codexWorkerModel : provider === 'local' ? localModel() : provider === 'plan' ? planModel() : '';
 }
 
 /** Before a worker starts: if its provider is out of usage, move it to another one, or hold it
@@ -702,7 +710,8 @@ function pmPump() {
     const chat = recentChat(thread, 0, users);
     if (chat.length) moved = `This is a fresh session for this project's conversation. What was said in it before:\n\n${chat.join('\n\n')}`;
   }
-  p.model = (p.provider === chosen ? (p.provider === 'local' ? localModel() : state.settings.pmModel) : p.provider === 'local' ? localModel() : '') || undefined;
+  const ownModel = p.provider === 'local' ? localModel() : p.provider === 'plan' ? planModel() : '';
+  p.model = (p.provider === 'local' || p.provider === 'plan' ? ownModel : p.provider === chosen ? state.settings.pmModel : '') || undefined;
   // A long conversation remembers tool descriptions from earlier; after an update, say so.
   const toolNote =
     p.sessionLive && toolsVersion && p.toolsVersion !== toolsVersion
@@ -837,7 +846,8 @@ function startTurn(agent: Agent, message: string, retried = false) {
       case 'result':
         result = n;
         // Claude Code prices every model as if it were Anthropic's; a local model costs nothing.
-        if (agent.provider !== 'local') agent.costUsd += n.costUsd ?? 0;
+        // Claude Code prices every turn at Anthropic's rates: meaningless for a local model or a plan.
+        if (agent.provider !== 'local' && agent.provider !== 'plan') agent.costUsd += n.costUsd ?? 0;
         agent.tokensIn += n.tokensIn ?? 0;
         agent.tokensOut += n.tokensOut ?? 0;
         break;
@@ -882,6 +892,7 @@ function startTurn(agent: Agent, message: string, retried = false) {
         .catch((e) => (prepError = `Couldn't get LM Studio ready: ${e?.message ?? e}`)),
     );
   }
+  if (agent.provider === 'plan' && !currentPlan()) return failBeforeStart(agent, 'No coding plan is set up (Settings › Models), so this can’t run on one. Set one up, or run it on another provider.');
   if (!prep.length) launch();
   else {
     // The turn is taken from now on, though its process starts only once the prep is done:
@@ -921,6 +932,7 @@ function startTurn(agent: Agent, message: string, retried = false) {
       resume,
       model: (agent.role === 'worker' ? agent.model || workerDefaultModel(agent.provider) : agent.model) || undefined,
       localBaseUrl: state.settings.localBaseUrl,
+      plan: agent.provider === 'plan' ? planRun() : undefined,
       // Chief reads email and calendar itself; a worker only gets what it was granted, and only on Claude.
       gate: agent.provider === 'codex' || agent.quick ? null : gateFor(agent),
       n8nUrl: agent.provider === 'claude' ? n8nProxyFor(agent) : null,

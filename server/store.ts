@@ -4,14 +4,14 @@ import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import type { Agent, AgentEvent, AppState, Settings } from '../shared/types.ts';
-import { CLAUDE_MODELS, emptyModelPrefs } from '../shared/models.ts';
+import { ALL_PROVIDERS, CLAUDE_MODELS, emptyModelPrefs } from '../shared/models.ts';
 
 /** Model choices, filled in for older state files. The first time, every model already chosen in
  *  Settings is marked on, so the picker never switches off something in use. */
 export function withModels(saved: Partial<Settings> | undefined): Settings['models'] {
   const m = emptyModelPrefs();
   if (saved?.models) {
-    for (const p of ['claude', 'codex', 'local'] as const) {
+    for (const p of ALL_PROVIDERS) {
       const x = (saved.models as any)[p] ?? {};
       m[p] = { on: { ...(x.on ?? {}) }, added: Array.isArray(x.added) ? x.added.filter((v: unknown) => typeof v === 'string') : [] };
     }
@@ -49,6 +49,7 @@ const defaultSettings: Settings = {
   maxConcurrentAgents: 4,
   localBaseUrl: 'http://localhost:1234',
   localModel: '',
+  planModel: '',
   autonomy: 'auto',
   notifications: 'scheduled',
   phoneNotifications: 'scheduled',
@@ -149,8 +150,9 @@ function load(): AppState {
     pmActiveThread: typeof saved.pmActiveThread === 'string' ? saved.pmActiveThread : 'main',
     checkins: saved.checkins ?? [],
     memory: saved.memory ?? [],
-    health: { claude: { ...blankHealth }, codex: { ...blankHealth }, local: { ...blankHealth } },
+    health: { claude: { ...blankHealth }, codex: { ...blankHealth }, local: { ...blankHealth }, plan: { ...blankHealth } },
     search: { braveKey: null },
+    plan: null,
     remote: { installed: false, running: false, host: '', https: false, serving: false, url: '', detail: 'checking…' },
     pushDevices: [],
     connectorsReady: [],
@@ -206,6 +208,7 @@ function writeState() {
     playbooks: _pb,
     nextCheckin: _nc,
     search: _se,
+    plan: _pl,
     notebooks: _nb,
     ...persisted
   } = state;

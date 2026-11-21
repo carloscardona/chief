@@ -8,7 +8,8 @@ import { N8nSettings } from './N8nSettings';
 import { ApprovalHistory } from './Approvals';
 import { ConnectorSettings } from './Connectors';
 import { ModelPicker } from './ModelPicker';
-import { enabledModels, modelState, catalog, isOn } from '../shared/models';
+import { ALL_PROVIDERS, enabledModels, modelState, catalog, isOn } from '../shared/models';
+import { CODING_PLANS, planById } from '../shared/plans';
 
 const PROVIDERS: [string, string][] = [
   ['claude', 'Claude'],
@@ -24,7 +25,7 @@ const NOTIFY: { id: Settings['notifications']; title: string; body: string }[] =
 
 const FALLBACK: { id: Settings['fallback']; title: string; body: string }[] = [
   { id: 'cloud', title: 'Switch to the other one', body: 'Work moves between Claude and Codex until the limit resets. Agents with email or calendar access wait for Claude.' },
-  { id: 'any', title: 'Also use the local model', body: 'Same, and if both are out, work moves to the local model (slower, and weaker on hard tasks).' },
+  { id: 'any', title: 'Also use the coding plan and local model', body: 'Same, and if both are out, work moves to your coding plan, then the local model (weaker on hard tasks).' },
   { id: 'off', title: 'Wait for the reset', body: 'Agents pause and carry on by themselves when the limit resets.' },
 ];
 
@@ -144,8 +145,8 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
   for (const [k, v] of Object.entries(draft) as [keyof Settings, any][]) {
     const was = app.settings[k] as any;
     if (k === 'paused') {
-      const name: Record<string, string> = { claude: 'Claude', codex: 'Codex', local: 'Local models' };
-      for (const p of ['claude', 'codex', 'local'] as const) if (!!v?.[p] !== !!was?.[p]) changes.push({ key: `paused.${p}`, section: 'models', text: `${name[p]}: ${v?.[p] ? 'pause' : 'resume'}` });
+      const name: Record<string, string> = { claude: 'Claude', codex: 'Codex', local: 'Local models', plan: 'Coding plan' };
+      for (const p of ALL_PROVIDERS) if (!!v?.[p] !== !!was?.[p]) changes.push({ key: `paused.${p}`, section: 'models', text: `${name[p]}: ${v?.[p] ? 'pause' : 'resume'}` });
       continue;
     }
     if (k === 'checkins') {
@@ -156,8 +157,8 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
       continue;
     }
     if (k === 'models') {
-      const name: Record<string, string> = { claude: 'Claude', codex: 'Codex', local: 'Local' };
-      for (const p of ['claude', 'codex', 'local'] as const) {
+      const name: Record<string, string> = { claude: 'Claude', codex: 'Codex', local: 'Local', plan: 'Coding plan' };
+      for (const p of ALL_PROVIDERS) {
         const before = catalog(p, was, app.health);
         const after = catalog(p, v, app.health);
         const turned = after.filter((m) => before.some((b) => b.id === m.id) && isOn(p, m, v) !== isOn(p, m, was));
@@ -233,7 +234,11 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
     offNow('claude', s.claudeWorkerModel) && 'the Claude agent model',
     offNow('codex', s.codexWorkerModel) && 'the Codex agent model',
     offNow('local', s.localModel) && 'the local model',
+    offNow('plan', s.planModel) && 'the coding plan model',
   ].filter(Boolean) as string[];
+  // The coding plan is offered once it's set up (or while something still points at it).
+  const planOn = enabledModels('plan', s.models, app.health);
+  const providers: [string, string][] = app.plan || s.pmProvider === 'plan' || s.defaultWorkerProvider === 'plan' ? [...PROVIDERS, ['plan', planById(app.plan?.id)?.short ?? 'Plan']] : PROVIDERS;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close();
@@ -292,13 +297,14 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
                   </span>
                 </h3>
                 <p className="hint">
-                  Chief runs agents through the Claude Code and Codex command-line tools, so usage counts against the subscription each one is signed in with. No API keys. Local models run on this
-                  computer through LM Studio and cost nothing. <b>Pause</b> stops Chief from giving one new work, without signing out: agents already running on it finish their step, new work goes to
-                  another (or waits, for the local model), and Resume picks it all up again.
+                  Chief runs agents through the Claude Code and Codex command-line tools, so usage counts against the subscription each one is signed in with. A coding plan works the same way, with
+                  the key its plan gives you: usage counts against the plan, never per token. Local models run on this computer through LM Studio and cost nothing. <b>Pause</b> stops Chief from giving
+                  one new work, without signing out: agents already running on it finish their step, new work goes to another (or waits, for the local model), and Resume picks it all up again.
                 </p>
                 <div className="providers">
-                  {(['claude', 'codex', 'local'] as const).map((k) => {
-                    const h = app.health[k];
+                  {(['claude', 'codex', 'local', 'plan'] as const).map((k) => {
+                    // A server older than this screen doesn't report every provider yet.
+                    const h = app.health[k] ?? { installed: false, loggedIn: false, version: '', detail: 'Restart Chief to use this' };
                     const lim = app.limits?.[k];
                     const limited = !!lim && lim.until > Date.now();
                     const ok = h.installed && h.loggedIn;
@@ -307,7 +313,7 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
                         <i className={`dot ${limited ? 'dot-warn' : ok ? 'dot-ok' : 'dot-off'}`} />
                         <div className="grow">
                           <b>
-                            {k === 'claude' ? 'Claude (Claude Code)' : k === 'codex' ? 'OpenAI (Codex)' : 'Local models (LM Studio)'}
+                            {k === 'claude' ? 'Claude (Claude Code)' : k === 'codex' ? 'OpenAI (Codex)' : k === 'local' ? 'Local models (LM Studio)' : 'Coding plan (through Claude Code)'}
                             {s.paused?.[k] && <span className="paused-tag">{k === 'local' && !(h.loaded?.length ?? 0) ? 'Stopped' : 'Paused'}</span>}
                           </b>
                           <span>{h.version || '—'}</span>
@@ -358,6 +364,13 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
 
                 {!app.mock && (
                   <>
+                    <h3>Coding plan</h3>
+                    <CodingPlanSetup app={app} />
+                  </>
+                )}
+
+                {!app.mock && (
+                  <>
                     <h3>Models</h3>
                     <p className="hint">Switch on the models Chief may use. Only these are offered below and when Chief picks a model for an agent.</p>
                     <ModelPicker app={app} prefs={s.models} onChange={(models) => save({ models })} />
@@ -368,15 +381,15 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
                 {!app.mock && (
                   <div className="grid2">
                     <Field label="Chief runs on">
-                      <Seg value={s.pmProvider} onChange={(v) => save({ pmProvider: v as any })} options={PROVIDERS} />
+                      <Seg value={s.pmProvider} onChange={(v) => save({ pmProvider: v as any })} options={providers} />
                     </Field>
                     <Field label="Agents run on, by default">
-                      <Seg value={s.defaultWorkerProvider} onChange={(v) => save({ defaultWorkerProvider: v as any })} options={PROVIDERS} />
+                      <Seg value={s.defaultWorkerProvider} onChange={(v) => save({ defaultWorkerProvider: v as any })} options={providers} />
                     </Field>
                     <Field label="Chief’s model">
-                      {s.pmProvider === 'local' ? (
+                      {s.pmProvider === 'local' || s.pmProvider === 'plan' ? (
                         <select disabled value="">
-                          <option value="">Uses the local model below</option>
+                          <option value="">Uses the {s.pmProvider === 'plan' ? 'coding plan' : 'local'} model below</option>
                         </select>
                       ) : (
                         <ModelSelect app={app} prefs={s.models} provider={s.pmProvider as RealProvider} value={s.pmModel} empty="CLI default" onChange={(v) => save({ pmModel: v })} />
@@ -398,6 +411,18 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
                         onChange={(v) => save({ localModel: v })}
                       />
                     </Field>
+                    {(app.plan || s.planModel) && (
+                      <Field label="Coding plan model">
+                        <ModelSelect
+                          app={app}
+                          prefs={s.models}
+                          provider="plan"
+                          value={s.planModel}
+                          empty={planOn[0] ? `Auto (${planOn[0].label})` : 'No models switched on'}
+                          onChange={(v) => save({ planModel: v })}
+                        />
+                      </Field>
+                    )}
                     <Field label="LM Studio server">
                       <Text value={s.localBaseUrl} placeholder="http://localhost:1234" onSave={(v) => save({ localBaseUrl: v })} />
                     </Field>
@@ -473,7 +498,8 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
                     </div>
                     <p className="hint">
                       An agent that moves starts a fresh conversation on the other provider, in the same folder, and is told to check what’s already done. Chief itself moves too, with the recent chat,
-                      and goes back to {s.pmProvider === 'codex' ? 'Codex' : s.pmProvider === 'local' ? 'the local model' : 'Claude'} once the limit resets.
+                      and goes back to {s.pmProvider === 'codex' ? 'Codex' : s.pmProvider === 'local' ? 'the local model' : s.pmProvider === 'plan' ? 'the coding plan' : 'Claude'} once the limit
+                      resets.
                     </p>
                   </>
                 )}
@@ -791,6 +817,103 @@ function ContextSize() {
   );
 }
 
+/** The coding plan: pick one, paste its key. Saved right away (not with the section's Save), after
+ *  one tiny test request. The key goes to the Keychain; the app only ever sees its last characters. */
+function CodingPlanSetup({ app }: { app: AppState }) {
+  const [id, setId] = useState(app.plan?.id ?? CODING_PLANS[0].id);
+  const [key, setKey] = useState('');
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const plan = planById(id) ?? CODING_PLANS[0];
+  const current = app.plan?.id === plan.id;
+  const send = async (force = false) => {
+    setBusy(true);
+    setNote(null);
+    try {
+      const r = await api('POST', '/plan', { id: plan.id, key, force });
+      setNote({ ok: r.ok, text: r.message });
+      setFailed(!r.ok);
+      if (r.ok) setKey('');
+    } catch (e: any) {
+      setNote({ ok: false, text: e.message });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const remove = async () => {
+    if (!confirm(`Remove ${planById(app.plan?.id)?.name ?? 'the coding plan'} from Chief? Its key is deleted from this Mac’s Keychain. Your subscription itself isn’t touched.`)) return;
+    setBusy(true);
+    try {
+      setNote({ ok: true, text: (await api('POST', '/plan', { off: true })).message });
+    } catch (e: any) {
+      setNote({ ok: false, text: e.message });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="coding-plan">
+      <p className="hint">
+        A monthly plan from another AI company, made for coding tools. Chief runs it through Claude Code with the key the plan gives you, and usage counts against the plan’s allowance, never per
+        token. Its models cost less than Claude’s best and are weaker on hard tasks, so they suit routine work, or carrying on when Claude and Codex are out.
+      </p>
+      <Field label="Plan">
+        <select
+          value={plan.id}
+          onChange={(e) => {
+            setId(e.target.value);
+            setNote(null);
+            setFailed(false);
+          }}
+        >
+          {CODING_PLANS.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+              {app.plan?.id === p.id ? ' (set up)' : ''}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <p className="hint">
+        Subscribe at{' '}
+        <a href={plan.site} target="_blank" rel="noreferrer">
+          {plan.site.replace(/^https:\/\/(www\.)?/, '')}
+        </a>
+        , then copy the key from {plan.keyWhere}. Use the plan’s own key: a regular API key from the same company is billed per token.
+        {app.plan && !current ? ` Saving a key here replaces ${planById(app.plan.id)?.name ?? 'the plan you have now'}.` : ''}
+      </p>
+      <div className="local-search-key">
+        <input
+          type="password"
+          autoComplete="off"
+          placeholder={current ? `Key saved (${app.plan!.key}); paste a new one to replace it` : `${plan.short} plan key`}
+          value={key}
+          onChange={(e) => {
+            setKey(e.target.value);
+            setFailed(false);
+          }}
+          onKeyDown={(e) => e.key === 'Enter' && key.trim() && !busy && send()}
+        />
+        <button className="btn small primary" disabled={busy || !key.trim()} onClick={() => send()} title="Sends one tiny request with the key, then saves it">
+          {busy ? 'Testing…' : 'Test and save'}
+        </button>
+        {failed && key.trim() && (
+          <button className="btn ghost small" disabled={busy} onClick={() => send(true)} title="Save the key without a working test">
+            Save anyway
+          </button>
+        )}
+        {app.plan && (
+          <button className="btn ghost small" disabled={busy} onClick={remove}>
+            Remove plan
+          </button>
+        )}
+      </div>
+      {note && <p className={`hint ${note.ok ? '' : 'warn'}`}>{note.text}</p>}
+    </div>
+  );
+}
+
 /** Web search for local agents: DuckDuckGo, Brave (with a key saved right away) or off. */
 function LocalSearch({ app, value, onChange }: { app: AppState; value: Settings['localSearch']; onChange: (v: Settings['localSearch']) => void }) {
   const [key, setKey] = useState('');
@@ -812,7 +935,7 @@ function LocalSearch({ app, value, onChange }: { app: AppState; value: Settings[
   useEffect(() => setNote(''), [value]);
   return (
     <div className="local-search">
-      <Field label="Web search for local agents">
+      <Field label="Web search for local and coding plan agents">
         <Seg
           value={value ?? 'duckduckgo'}
           onChange={(v) => onChange(v as Settings['localSearch'])}
@@ -824,7 +947,8 @@ function LocalSearch({ app, value, onChange }: { app: AppState; value: Settings[
         />
       </Field>
       <p className="hint">
-        Local models can’t search on their own, so Chief searches for them and they read the pages with fetch_url. Searches go to {value === 'brave' ? 'Brave' : 'DuckDuckGo'}, not just this Mac.
+        Local models and coding plans can’t use Claude’s web search, so Chief searches for them and they read the pages with fetch_url. Searches go to {value === 'brave' ? 'Brave' : 'DuckDuckGo'}, not
+        just this Mac.
         {value === 'brave'
           ? ' Brave is the reliable choice; it needs a free API key from brave.com/search/api.'
           : value === 'duckduckgo'

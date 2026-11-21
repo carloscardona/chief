@@ -1,5 +1,6 @@
-export type Provider = 'claude' | 'codex' | 'local' | 'mock';
-export type RealProvider = 'claude' | 'codex' | 'local';
+export type Provider = 'claude' | 'codex' | 'local' | 'plan' | 'mock';
+/** plan: a coding plan (GLM, Kimi, MiniMax…), a subscription run through Claude Code with its own key. */
+export type RealProvider = 'claude' | 'codex' | 'local' | 'plan';
 
 export type AgentStatus = 'queued' | 'running' | 'done' | 'failed' | 'stopped';
 export type TaskStatus = 'todo' | 'in_progress' | 'blocked' | 'done';
@@ -372,6 +373,8 @@ export interface Settings {
   localModel: string;
   /** The local model Chief used most recently, for automatic choice while none is loaded. */
   lastLocalModel?: string;
+  /** Coding plan model id; empty means the plan's first model switched on. */
+  planModel: string;
   /** How much workers may do without anyone approving it.
    *  edits: edit files in their workspace; anything else that needs approval is denied.
    *  auto:  Claude Code's auto mode decides per action (Codex: sandboxed to the workspace).
@@ -394,7 +397,7 @@ export interface Settings {
   /** How long an approval waits before the step is skipped. */
   approvalTimeoutMin: number;
   /** When Claude or Codex hits its usage limit. cloud: move the work to the other one.
-   *  any: also to the local model. off: wait for the limit to reset. */
+   *  any: also to the coding plan, then the local model. off: wait for the limit to reset. */
   fallback: 'cloud' | 'any' | 'off';
   /** Providers the user paused: no new work goes to them until they unpause. */
   paused: Partial<Record<RealProvider, boolean>>;
@@ -598,6 +601,8 @@ export interface AppState {
   memory: string[];
   /** Web search for local agents: whether a Brave key is saved (never the key itself). */
   search: { braveKey: string | null };
+  /** The coding plan set up in Settings › Models: which one, and the end of its key (never the key itself). */
+  plan: { id: string; key: string } | null;
   health: Record<RealProvider, ProviderHealth>;
   remote: RemoteInfo;
   /** Devices on the user's tailnet that tried to open Chief but aren't allowed (yet). */

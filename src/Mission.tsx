@@ -11,7 +11,7 @@ import { NotebookSection, OpenFlags } from './Notebook';
 
 const order: Record<Agent['status'], number> = { running: 0, queued: 1, failed: 2, stopped: 3, done: 4 };
 
-const NAME: Record<string, string> = { claude: 'Claude', codex: 'Codex', local: 'Local', mock: 'Mock' };
+const NAME: Record<string, string> = { claude: 'Claude', codex: 'Codex', local: 'Local', plan: 'Coding plan', mock: 'Mock' };
 
 const fmtTime = (t: number) => {
   const d = new Date(t);
@@ -22,7 +22,7 @@ const fmtTime = (t: number) => {
 /** A subscription that's out of usage, and where its work is going meanwhile. */
 function Limits({ app }: { app: AppState }) {
   useNow(true, 30_000);
-  const out = (['claude', 'codex', 'local'] as const).filter((p) => (app.limits?.[p]?.until ?? 0) > Date.now());
+  const out = (['claude', 'codex', 'local', 'plan'] as const).filter((p) => (app.limits?.[p]?.until ?? 0) > Date.now());
   if (!out.length) return null;
   const f = app.settings.fallback;
   return (
@@ -32,13 +32,15 @@ function Limits({ app }: { app: AppState }) {
         const other = p === 'claude' ? 'codex' : 'claude';
         const otherOk = f !== 'off' && app.health[other].installed && app.health[other].loggedIn && !((app.limits[other]?.until ?? 0) > Date.now());
         const where =
-          f === 'off'
-            ? 'Its work waits until then (fallback is off in Settings).'
-            : otherOk
-              ? `New and interrupted work goes to ${NAME[other]} meanwhile.`
-              : f === 'any'
-                ? 'Work goes to the local model meanwhile.'
-                : 'Its work waits until then.';
+          p === 'plan' || p === 'local'
+            ? 'Agents on it wait until then.'
+            : f === 'off'
+              ? 'Its work waits until then (fallback is off in Settings).'
+              : otherOk
+                ? `New and interrupted work goes to ${NAME[other]} meanwhile.`
+                : f === 'any'
+                  ? 'Work goes to the local model meanwhile.'
+                  : 'Its work waits until then.';
         return (
           <div key={p} className="limit-row">
             <Gauge size={14} />

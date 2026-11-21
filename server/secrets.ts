@@ -75,6 +75,17 @@ export function reveal(name: string, v: string | undefined): string | undefined 
   return got;
 }
 
+const shq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
+/** A shell command that prints a secret, for a program that fetches its key itself (Claude Code's
+ *  apiKeyHelper), so the key is never in an agent's environment. From the Keychain, or, when the
+ *  Keychain isn't used, from the "key" field of the JSON file that holds it. */
+export function printCommand(name: string, file: string): string {
+  if (!/^[\w.-]+$/.test(name)) throw new Error(`Bad secret name: ${name}`);
+  // Both print a newline after the value; keys never contain one.
+  const print = usingKeychain() ? `${SECURITY} find-generic-password -s ${shq(SERVICE)} -a ${shq(name)} -w` : `/usr/bin/plutil -extract key raw -o - ${shq(file)}`;
+  return `${print} | /usr/bin/tr -d '\\n'`;
+}
+
 /** A value in a file that should be in the Keychain but isn't yet. */
 export const isPlain = (v: string | undefined) => !!v && usingKeychain() && !v.startsWith(MARK);
 

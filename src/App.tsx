@@ -10,6 +10,7 @@ import { AgentDrawer } from './AgentDrawer';
 import { SettingsModal } from './Settings';
 import { PlaybooksModal } from './Playbooks';
 import { Resizer, usePanels, useWindowDrag } from './layout';
+import { planById } from '../shared/plans';
 
 /** When each project's conversation was last looked at, on this device. */
 const SEEN = 'chief.threadSeen';
@@ -227,38 +228,40 @@ function Sidebar({
       </nav>
 
       <div className="sidebar-foot">
-        {(['claude', 'codex', 'local'] as const).map((k) => {
-          const h = app.health[k];
-          const ok = h.installed && h.loggedIn;
-          const lim = app.limits?.[k];
-          const limited = ok && !!lim && lim.until > Date.now();
-          const paused = !!app.settings.paused?.[k];
-          return (
-            <button key={k} className="health" onClick={onSettings} title={limited ? lim.message : h.detail.replace(/`/g, '')}>
-              <i className={`dot ${paused ? 'dot-off' : limited ? 'dot-warn' : ok ? 'dot-ok' : 'dot-off'}`} />
-              <span className="grow">{k === 'local' ? 'Local models' : providerName[k]}</span>
-              <span className={limited && !paused ? 'limit-tag' : 'muted'}>
-                {paused
-                  ? 'Paused'
-                  : limited
-                    ? 'Limit reached'
-                    : ok
-                      ? 'Ready'
-                      : h.outdated
-                        ? 'Update'
-                        : h.detail === 'checking…'
-                          ? '…'
-                          : k === 'local'
-                            ? h.installed
-                              ? 'No models'
-                              : 'Off'
-                            : h.installed
-                              ? 'Sign in'
-                              : 'Not installed'}
-              </span>
-            </button>
-          );
-        })}
+        {(['claude', 'codex', 'local', 'plan'] as const)
+          .filter((k) => !!app.health[k] && (k !== 'plan' || !!app.plan))
+          .map((k) => {
+            const h = app.health[k];
+            const ok = h.installed && h.loggedIn;
+            const lim = app.limits?.[k];
+            const limited = ok && !!lim && lim.until > Date.now();
+            const paused = !!app.settings.paused?.[k];
+            return (
+              <button key={k} className="health" onClick={onSettings} title={limited ? lim.message : h.detail.replace(/`/g, '')}>
+                <i className={`dot ${paused ? 'dot-off' : limited ? 'dot-warn' : ok ? 'dot-ok' : 'dot-off'}`} />
+                <span className="grow">{k === 'local' ? 'Local models' : k === 'plan' ? (planById(app.plan?.id)?.short ?? 'Coding plan') : providerName[k]}</span>
+                <span className={limited && !paused ? 'limit-tag' : 'muted'}>
+                  {paused
+                    ? 'Paused'
+                    : limited
+                      ? 'Limit reached'
+                      : ok
+                        ? 'Ready'
+                        : h.outdated
+                          ? 'Update'
+                          : h.detail === 'checking…'
+                            ? '…'
+                            : k === 'local'
+                              ? h.installed
+                                ? 'No models'
+                                : 'Off'
+                              : h.installed
+                                ? 'Sign in'
+                                : 'Not installed'}
+                </span>
+              </button>
+            );
+          })}
         <button className="nav-item" onClick={onPlaybooks}>
           <BookOpen size={15} />
           <span className="grow">Playbooks</span>

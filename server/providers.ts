@@ -11,6 +11,7 @@ import { validModelId } from '../shared/models.ts';
 import { runMockTurn } from './mock.ts';
 import { MIN_CONTEXT, downloadedModels, isLocalLmStudio, serverModels } from './lmstudio.ts';
 import { runQuickTurn } from './quick.ts';
+import type { CodingPlan } from '../shared/plans.ts';
 
 /** Provider-neutral stream of what an agent is doing. */
 export type Norm =
@@ -43,6 +44,8 @@ export interface TurnOpts {
   webMcpUrl?: string;
   /** Local provider: base URL of the Anthropic-compatible server. */
   localBaseUrl?: string;
+  /** Coding plan: its address, and the shell command that prints its key (Claude Code runs it). */
+  plan?: { baseUrl: string; keyCommand: string };
   /** Connectors this run may read. Anything not listed is switched off. */
   access?: Access[];
   /** Workers: route permission requests to Chief's approval inbox. */
@@ -73,18 +76,22 @@ const PM_BUILTINS = 'Read,Glob,Grep,WebSearch,WebFetch';
 const LOCAL_PM_BUILTINS = 'Read,Glob,Grep';
 const LOCAL_WORKER_TOOLS = 'Bash,Read,Write,Edit,Glob,Grep';
 
-/** Local models run through the same Claude Code CLI, pointed at LM Studio instead of Anthropic. */
+/** Local models and coding plans run through the same Claude Code CLI, pointed at LM Studio or the
+ *  plan's server instead of Anthropic. */
 export function claudeArgs(o: TurnOpts): string[] {
   const local = o.provider === 'local';
+  const plan = o.provider === 'plan';
+  // Not Anthropic: no Claude login, hooks, web tools or Claude-account connectors.
+  const other = local || plan;
   const gate = o.role === 'worker' ? o.gate : null;
   // With approvals on, anything that needs permission goes to Chief's approval tool instead of
   // being refused; Chief answers itself or waits for the user.
   const args = ['-p', '--output-format', 'stream-json', '--verbose', '--permission-prompts', gate ? 'host' : 'none'];
   if (gate) {
     args.push('--permission-prompt-tool', 'mcp__gate__approve');
-    // Local models run with --bare, which skips hooks; their every permission request reaches the
-    // approval tool anyway (they run in edit mode), and Chief's rules decide.
-    if (!local)
+    // Local models and plans run with --bare, which skips hooks; their every permission request
+    // reaches the approval tool anyway (they run in edit mode), and Chief's rules decide.
+    if (!other)
       args.push(
         '--settings',
         JSON.stringify({
@@ -105,19 +112,27 @@ export function claudeArgs(o: TurnOpts): string[] {
     if (!validModelId(o.model)) throw new Error(`"${o.model}" isn't a valid model name.`);
     args.push(`--model=${o.model}`);
   }
-  if (!local && o.role === 'worker' && o.maxBudgetUsd && o.maxBudgetUsd > 0) args.push(`--max-budget-usd=${o.maxBudgetUsd}`);
+  // Claude Code prices turns at Anthropic's rates, which mean nothing for another server.
+  if (!other && o.role === 'worker' && o.maxBudgetUsd && o.maxBudgetUsd > 0) args.push(`--max-budget-usd=${o.maxBudgetUsd}`);
   if (local) {
     // --bare skips the user's plugins, hooks and CLAUDE.md and never reads the subscription login.
     // Replacing Claude Code's long default prompt keeps the context small enough for local models.
     args.push('--bare', '--system-prompt', o.systemPrompt);
+  } else if (plan) {
+    // --bare also means the Claude login is never read, so it can't be sent to the plan's server.
+    // The key comes from apiKeyHelper: Claude Code runs the command itself, so the key never sits
+    // in the environment that the agent's own commands inherit. Plan models are big enough for
+    // Claude Code's own instructions, so Chief's are added to them.
+    if (!o.plan) throw new Error('No coding plan is set up.');
+    args.push('--bare', '--settings', JSON.stringify({ apiKeyHelper: o.plan.keyCommand }), '--append-system-prompt', o.systemPrompt);
   } else {
     args.push('--append-system-prompt', o.systemPrompt);
   }
-  const pmTools = local ? LOCAL_PM_BUILTINS : PM_BUILTINS;
+  const pmTools = other ? LOCAL_PM_BUILTINS : PM_BUILTINS;
   // Connectors (Gmail, Slack, Notion… from the user's Claude account, plus their own MCP servers
   // and plugins) are off unless granted, and then limited to reading tools. Local models never
   // get them: they don't use the Claude login.
-  if (local && o.role === 'worker') {
+  if (other && o.role === 'worker') {
     args.push('--tools', LOCAL_WORKER_TOOLS);
     const own = { ...(o.webMcpUrl ? { web: { type: 'http', url: o.webMcpUrl } } : {}), ...gateServer, ...conn };
     args.push('--strict-mcp-config', '--mcp-config', JSON.stringify({ mcpServers: own }));
@@ -128,7 +143,7 @@ export function claudeArgs(o: TurnOpts): string[] {
     // The PM only delegates: it gets Chief's tools, read-only built-ins and whatever connectors
     // it was granted (read-only), and none of the user's plugins or hooks.
     const own = { chief: { type: 'http', url: o.mcpUrl }, ...conn };
-    const c = local ? { args: ['--strict-mcp-config', '--mcp-config', JSON.stringify({ mcpServers: own })], allowed: [], granted: [] } : claudeConnectorArgs(own, o.access ?? []);
+    const c = other ? { args: ['--strict-mcp-config', '--mcp-config', JSON.stringify({ mcpServers: own })], allowed: [], granted: [] } : claudeConnectorArgs(own, o.access ?? []);
     // Claude-account connectors only load with the user's own settings. When the PM has some, load
     // those settings but turn off hooks and skills; their plugins' tools are already disallowed.
     const settings = c.granted.length ? ['--setting-sources', 'user', '--settings', JSON.stringify({ disableAllHooks: true }), '--disable-slash-commands'] : ['--setting-sources', ''];
@@ -141,7 +156,7 @@ export function claudeArgs(o: TurnOpts): string[] {
       '--allowedTools',
       ['mcp__chief', ...(o.connectorsUrl ? ['mcp__connectors'] : []), pmTools, ...c.allowed].join(','),
     );
-  } else if (!local) {
+  } else if (!other) {
     const own = { ...gateServer, ...(o.n8nUrl ? { n8n: { type: 'http', url: o.n8nUrl } } : {}), ...conn };
     const c = claudeConnectorArgs(own, o.access ?? []);
     args.push(...c.args);
@@ -153,12 +168,12 @@ export function claudeArgs(o: TurnOpts): string[] {
   } else if (o.autonomy === 'full') {
     args.push('--dangerously-skip-permissions');
   } else {
-    // A local model can't run auto mode's safety judge well; with approvals on, Chief's rules judge instead.
-    args.push('--permission-mode', o.autonomy === 'auto' && !(local && gate) ? 'auto' : 'acceptEdits');
+    // Auto mode's safety judge is built for Claude; on other models, with approvals on, Chief's rules judge instead.
+    args.push('--permission-mode', o.autonomy === 'auto' && !(other && gate) ? 'auto' : 'acceptEdits');
   }
   // Key, password and token files: workers with the approval hook ask first (policy.ts); anyone
-  // without it (local models skip hooks, Chief itself, approvals off) can't read them at all.
-  if (local || !gate) {
+  // without it (local models and plans skip hooks, Chief itself, approvals off) can't read them at all.
+  if (other || !gate) {
     const i = args.indexOf('--disallowedTools');
     const rules = secretDenyRules();
     if (i >= 0) args[i + 1] = [args[i + 1], ...rules].filter(Boolean).join(',');
@@ -342,6 +357,31 @@ function localEnv(o: TurnOpts): NodeJS.ProcessEnv {
   };
 }
 
+/** A coding plan: Claude Code talks to the plan's server, with the key from apiKeyHelper. Any
+ *  Anthropic key or token in Chief's own environment is removed, or Claude Code would send that
+ *  instead (and to the wrong company). */
+export function planEnv(o: { model?: string; plan?: TurnOpts['plan'] }): NodeJS.ProcessEnv {
+  if (!o.plan) throw new Error('No coding plan is set up.');
+  const env: NodeJS.ProcessEnv = { ...childEnv, ANTHROPIC_BASE_URL: o.plan.baseUrl, DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1' };
+  delete env.ANTHROPIC_API_KEY;
+  delete env.ANTHROPIC_AUTH_TOKEN;
+  // Claude Code's background calls use its "small" model: keep those on the plan too.
+  if (o.model) for (const k of ['ANTHROPIC_DEFAULT_HAIKU_MODEL', 'ANTHROPIC_DEFAULT_SONNET_MODEL', 'ANTHROPIC_DEFAULT_OPUS_MODEL', 'ANTHROPIC_SMALL_FAST_MODEL']) env[k] = o.model;
+  return env;
+}
+
+/** A coding plan is ready when it's set up with a key and Claude Code, which runs it, works. */
+export function planHealth(plan: CodingPlan | undefined, claudeInstalled: boolean, claudeOld: string): ProviderHealth {
+  return {
+    installed: claudeInstalled,
+    loggedIn: !!plan && claudeInstalled && !claudeOld,
+    version: plan?.name ?? '',
+    detail: !claudeInstalled ? 'Needs the Claude Code CLI, which runs coding plans too' : claudeOld ? `Coding plans run through Claude Code: ${claudeOld}` : plan ? 'Key saved' : 'Not set up',
+    models: plan?.models.map((m) => m.id) ?? [],
+    catalog: plan?.models ?? [],
+  };
+}
+
 const live = new Set<ChildProcess>();
 
 function killTree(child: ChildProcess) {
@@ -373,10 +413,10 @@ export function runTurn(o: TurnOpts): TurnHandle {
   if (o.provider === 'mock') return runMockTurn(o);
   if (o.quick) return runQuickTurn({ ...o, json: o.quick.json });
 
-  const viaClaude = o.provider === 'claude' || o.provider === 'local';
+  const viaClaude = o.provider === 'claude' || o.provider === 'local' || o.provider === 'plan';
   const bin = viaClaude ? 'claude' : 'codex';
   const args = viaClaude ? claudeArgs(o) : codexArgs(o);
-  const baseEnv = o.provider === 'local' ? localEnv(o) : childEnv;
+  const baseEnv = o.provider === 'local' ? localEnv(o) : o.provider === 'plan' ? planEnv(o) : childEnv;
   // Claude Code gives up on a tool call after about a minute. Approvals wait longer, and so does
   // the PM's run_quick, which returns the quick job's answer when it's done.
   const toolWait = o.gate && o.approvalWaitMs ? o.approvalWaitMs : o.role === 'pm' ? 240_000 : 0;
@@ -518,16 +558,51 @@ async function codexModels(force: boolean) {
   return codexList.list;
 }
 
+/** The test request for a coding plan. With `key`, a key that isn't saved yet: Claude Code reads it
+ *  from this process's environment (no tools run in a test, so nothing else can). */
+export function planTestCommand(id: string, plan: { baseUrl: string; keyCommand?: string }, key?: string): { args: string[]; env: NodeJS.ProcessEnv } {
+  const keyCommand = key ? 'printf %s "$CHIEF_PLAN_TEST_KEY"' : plan.keyCommand;
+  if (!keyCommand) throw new Error('No key to test with.');
+  const env = planEnv({ model: id, plan: { baseUrl: plan.baseUrl, keyCommand } });
+  if (key) env.CHIEF_PLAN_TEST_KEY = key;
+  const args = [
+    '-p',
+    'Reply with just: OK',
+    `--model=${id}`,
+    '--max-turns',
+    '1',
+    '--bare',
+    '--settings',
+    JSON.stringify({ apiKeyHelper: keyCommand }),
+    '--strict-mcp-config',
+    '--setting-sources',
+    '',
+    '--tools',
+    '',
+  ];
+  return { args, env };
+}
+
 /** One tiny request to check that a model id works. Uses a little of the subscription. */
-export function testModel(p: 'claude' | 'codex', id: string): Promise<{ ok: boolean; message: string }> {
+export function testModel(p: 'claude' | 'codex' | 'plan', id: string, plan?: { baseUrl: string; keyCommand?: string; key?: string }): Promise<{ ok: boolean; message: string }> {
   const prompt = 'Reply with just: OK';
-  const [cmd, args] =
-    p === 'claude'
-      ? ['claude', ['-p', prompt, `--model=${id}`, '--max-turns', '1', '--strict-mcp-config', '--setting-sources', '', '--tools', '']]
-      : ['codex', ['exec', '--skip-git-repo-check', '--sandbox', 'read-only', '-C', os.tmpdir(), `--model=${id}`, ...codexLockdownArgs(), prompt]];
+  let env = childEnv;
+  let cmd: string;
+  let args: string[];
+  if (p === 'plan') {
+    if (!plan) return Promise.resolve({ ok: false, message: 'No coding plan is set up.' });
+    cmd = 'claude';
+    ({ args, env } = planTestCommand(id, plan, plan.key));
+  } else if (p === 'claude') {
+    cmd = 'claude';
+    args = ['-p', prompt, `--model=${id}`, '--max-turns', '1', '--strict-mcp-config', '--setting-sources', '', '--tools', ''];
+  } else {
+    cmd = 'codex';
+    args = ['exec', '--skip-git-repo-check', '--sandbox', 'read-only', '-C', os.tmpdir(), `--model=${id}`, ...codexLockdownArgs(), prompt];
+  }
   return new Promise((resolve) => {
     // stdin closed, or the CLI waits for it.
-    const child = spawn(cmd, args as string[], { env: childEnv, cwd: os.tmpdir(), stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(cmd, args, { env, cwd: os.tmpdir(), stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     let errText = '';
     child.stdout.on('data', (d) => (out += d));
@@ -575,7 +650,7 @@ async function helpFor(cmd: string, args: string[], version: string) {
 const tooOld = (name: string, version: string, missing: string[], fix: string) =>
   `${name} ${version.replace(/\s*\(.*\)$/, '')} is too old for Chief (it doesn’t know ${missing.slice(0, 2).join(' and ')}). Update it: ${fix}`;
 
-export async function checkHealth(localBaseUrl: string, refreshModels = false): Promise<Record<RealProvider, ProviderHealth>> {
+export async function checkHealth(localBaseUrl: string, refreshModels = false, plan?: CodingPlan): Promise<Record<RealProvider, ProviderHealth>> {
   const [cv, ca, xv, xa, local, codexCatalog] = await Promise.all([
     sh('claude', ['--version']),
     sh('claude', ['auth', 'status']),
@@ -628,5 +703,6 @@ export async function checkHealth(localBaseUrl: string, refreshModels = false): 
       outdated: claudeOld || undefined,
       detail: cv.missing ? 'Needs the Claude Code CLI, which runs local models too' : claudeOld ? `Local models run through Claude Code: ${claudeOld}` : local.detail,
     },
+    plan: planHealth(plan, !cv.missing, claudeOld),
   };
 }
