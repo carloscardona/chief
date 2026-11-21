@@ -102,6 +102,8 @@ export function parseJson(raw: string): any {
 // ---------------------------------------------------------------- proposals
 
 const one = (s: unknown) => String(s ?? '').replace(/\s+/g, ' ').trim();
+/** For spotting the same fact said twice: no "the user", case or punctuation. */
+const gist = (s: string) => s.toLowerCase().replace(/\b(the user'?s?|user'?s?)\b/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 
 /** The model's answer as proposals Carlos can keep or skip: checked, deduplicated and capped. */
 export function toProposals(j: any, memory: string[], by: string, now = Date.now()): MemoryProposal[] {
@@ -129,7 +131,9 @@ export function toProposals(j: any, memory: string[], by: string, now = Date.now
     if (!old || waiting.has(`remove|${old.toLowerCase()}`)) continue;
     out.push({ id: uid('mp'), kind: 'remove', old, why: one(r?.why).slice(0, 200), at: now, by });
   }
-  return out;
+  // A new memory that says the same as a proposed update is the update said twice: keep the update.
+  const updated = new Set(out.filter((p) => p.kind === 'update').map((p) => gist(p.text!)));
+  return out.filter((p) => !(p.kind === 'add' && updated.has(gist(p.text!))));
 }
 
 /** Keep or skip one proposal. */

@@ -47,6 +47,9 @@ const props = mr.toProposals(
 t('good suggestions are kept', props.map((p) => p.kind).join() === 'add,update,remove', props.map((p) => `${p.kind}:${p.text ?? p.old}`));
 t('duplicates, secrets, too-short and unknown numbers are dropped', !props.some((p) => /aisle seats on flights|4111|^x$|no such/.test(p.text ?? '')));
 
+const twice = mr.toProposals({ add: [{ text: 'User prefers window seats on flights.', why: 'said so' }], update: [{ n: 1, text: 'Prefers window seats on flights.', why: 'changed' }] }, state.memory, 'local');
+t('a new memory that repeats a proposed update is dropped', twice.length === 1 && twice[0].kind === 'update', twice.map((p) => p.kind));
+
 // ---- keeping and skipping
 state.memoryProposals = props;
 mr.decideProposal(props[0].id, true);
