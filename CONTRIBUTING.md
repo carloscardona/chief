@@ -16,6 +16,12 @@ You need macOS for the full feature set (the Mac app, the Keychain, desktop dial
 the Claude Code CLI. Codex, LM Studio, Tailscale and n8n are optional. `npm run demo` needs none
 of them.
 
+**Building the app.** `npm run mac` builds a developer copy of the Mac app that runs from this
+folder. `npm run release` builds the downloadable one, `mac/build/Chief-<version>.dmg` (Apple
+silicon). It carries its own Node (the version and checksum are pinned in `scripts/build-mac.sh`)
+and the server packed into one file. Test a release build with its own data:
+`CHIEF_PORT=4516 CHIEF_HOME=/tmp/chief-rel /path/to/Chief.app/Contents/MacOS/Chief`.
+
 **Never test against your real data.** Each test suite makes its own temporary `CHIEF_HOME`. For
 a manual check, run a copy with `CHIEF_HOME=/tmp/chief-test PORT=4516 npm run dev`. A copy like
 that keeps its secrets in its own files, never in your Keychain.

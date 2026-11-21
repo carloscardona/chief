@@ -19,12 +19,35 @@ against the subscriptions those are signed in with. There are no API keys.
 **Status:** early. It's one person's daily tool, made open for others to use and improve. Expect
 rough edges, and see [CONTRIBUTING.md](CONTRIBUTING.md) to help.
 
-**You'll need:** a Mac (macOS) for the full feature set, Node.js, and the
-[Claude Code](https://docs.claude.com/en/docs/claude-code) CLI signed in to a Claude subscription.
-Optional: OpenAI Codex, [LM Studio](https://lmstudio.ai) for local models, Tailscale for your
-phone, n8n for automations.
+**You'll need:** a Mac with Apple silicon and a Claude subscription (Pro or Max) or a ChatGPT
+plan. Optional: [LM Studio](https://lmstudio.ai) for local models, Tailscale for your phone, n8n
+for automations.
 
-## Run it
+## Install
+
+1. Download **Chief.dmg**, open it and drag Chief to Applications.
+2. Open Chief. A short setup walks you through the rest (below).
+3. Tell Chief what you're working on.
+
+Until the app is signed by Apple, macOS blocks it the first time: open **System Settings › Privacy &
+Security** and choose **Open Anyway** for Chief.
+
+### What setup asks
+
+- **Your AI accounts.** Chief checks for Claude Code and Codex. If one is missing or signed out, its
+  button opens Terminal with the official command (shown on screen first) to install it or sign in.
+  The card turns green when it's ready. You need one of the two; Claude is recommended.
+- **How careful agents should be,** and whether they ask before risky steps.
+- **Which connectors Chief may read** (everything starts off).
+- **Extras:** a daily check-in, local models, your phone.
+
+Every choice is also in Settings. **Settings › Models › Run setup again** walks you through it again.
+Chief keeps its data in `~/.chief` and doesn't change anything else on your Mac. It installs Codex
+into `~/.chief/tools`.
+
+## Run from source (developers)
+
+You'll need Node.js and the [Claude Code](https://docs.claude.com/en/docs/claude-code) CLI signed in.
 
 ```bash
 npm install
@@ -34,7 +57,8 @@ npm run dev                       # http://localhost:4477
 ```
 
 `npm run demo` starts it with simulated agents (no subscription usage) on port 4487, which is handy
-for trying the interface.
+for trying the interface. `npm run mac` builds a Mac app that runs from this folder, and
+`npm run release` builds the downloadable `mac/build/Chief-<version>.dmg`.
 
 ## Local models (LM Studio)
 
