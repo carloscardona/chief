@@ -1,9 +1,14 @@
 import Foundation
 
-/// Where Chief lives on this Mac. The build script writes the project folder into Info.plist.
+/// Where Chief lives on this Mac. A developer build (`npm run mac`) has the project folder in
+/// Info.plist and runs the server from source; the downloadable app (`npm run release`) carries
+/// Node and the server inside itself (Contents/Resources/node and /app).
 enum Config {
-    static let projectDir: String = Bundle.main.object(forInfoDictionaryKey: "ChiefProjectDir") as? String
-        ?? (NSHomeDirectory() + "/agenthernes")
+    static let devProjectDir: String? = Bundle.main.object(forInfoDictionaryKey: "ChiefProjectDir") as? String
+    static var isRelease: Bool { devProjectDir == nil }
+    /// The folder the server runs in: the source checkout, or the app's own copy of Chief.
+    static let projectDir: String = devProjectDir ?? ((Bundle.main.resourcePath ?? "") + "/app")
+    static var bundledNode: String { (Bundle.main.resourcePath ?? "") + "/node/bin/node" }
     static let port: Int = Int(ProcessInfo.processInfo.environment["CHIEF_PORT"] ?? "")
         ?? (Bundle.main.object(forInfoDictionaryKey: "ChiefPort") as? Int) ?? 4477
     static var base: URL { URL(string: "http://127.0.0.1:\(port)")! }

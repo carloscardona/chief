@@ -1,7 +1,14 @@
 #!/bin/zsh
-# Build Chief's Mac app and install it to ~/Applications/Chief.app. Needs only the Command Line
-# Tools (swift), not Xcode. The app is signed for this Mac only (ad-hoc).
+# Build Chief's Mac app. Needs only the Command Line Tools (swift), not Xcode.
+#   scripts/build-mac.sh            developer build: runs Chief from this folder, installed to ~/Applications
+#   scripts/build-mac.sh --release  the downloadable app: carries its own Node and Chief, packed as
+#                                   mac/build/Chief-<version>.dmg (Apple silicon)
+# Both are signed for this Mac only (ad-hoc) for now.
 set -e
+RELEASE=0; [[ "$1" == "--release" ]] && RELEASE=1
+# The Node inside the downloadable app: official build, checked against nodejs.org's SHASUMS256.txt.
+NODE_VERSION="26.7.0"
+NODE_SHA256="7ee659a7768e641bbfd5360940660b8e8fd0052f77488f365562bac522fc15d4"
 DIR="${0:A:h:h}"
 OUT="$DIR/mac/build"
 APP="$OUT/Chief.app"
@@ -27,6 +34,29 @@ done
 cp "$DIR/public/icon-512.png" "$ICONSET/icon_512x512@2x.png"
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
 
+if (( RELEASE )); then
+  echo "Building the interface and packing the server…"
+  RES="$APP/Contents/Resources"
+  (cd "$DIR" && npx vite build --outDir "$RES/app/dist" --emptyOutDir >/dev/null && node scripts/bundle-server.mjs "$RES/app" >/dev/null)
+  echo "Adding Node $NODE_VERSION…"
+  CACHE="$OUT/cache"; TGZ="$CACHE/node-v$NODE_VERSION-darwin-arm64.tar.gz"
+  mkdir -p "$CACHE"
+  [[ -f "$TGZ" ]] || curl -fsSL "https://nodejs.org/dist/v$NODE_VERSION/node-v$NODE_VERSION-darwin-arm64.tar.gz" -o "$TGZ"
+  if [[ "$(shasum -a 256 "$TGZ" | cut -d' ' -f1)" != "$NODE_SHA256" ]]; then rm -f "$TGZ"; echo "Node download didn't match its checksum; not building."; exit 1; fi
+  rm -rf "$CACHE/node"; mkdir -p "$CACHE/node"
+  tar -xzf "$TGZ" -C "$CACHE/node" --strip-components 1
+  # node itself, plus npm (the setup screen installs Codex with it). No headers or docs.
+  mkdir -p "$RES/node/bin" "$RES/node/lib"
+  cp "$CACHE/node/bin/node" "$RES/node/bin/node"
+  cp -R "$CACHE/node/lib/node_modules" "$RES/node/lib/node_modules"
+  ln -s ../lib/node_modules/npm/bin/npm-cli.js "$RES/node/bin/npm"
+  ln -s ../lib/node_modules/npm/bin/npx-cli.js "$RES/node/bin/npx"
+  cp "$CACHE/node/LICENSE" "$RES/node/LICENSE"
+  DEVKEY=""
+else
+  DEVKEY="<key>ChiefProjectDir</key><string>$DIR</string>"
+fi
+
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -44,13 +74,25 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSUIElement</key><true/>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
-  <key>ChiefProjectDir</key><string>$DIR</string>
+  $DEVKEY
   <key>ChiefPort</key><integer>4477</integer>
 </dict>
 </plist>
 PLIST
 
 codesign --force --deep --sign - "$APP"
+
+if (( RELEASE )); then
+  DMG="$OUT/Chief-$VERSION.dmg"
+  STAGE="$OUT/dmg"
+  rm -rf "$STAGE" "$DMG"; mkdir -p "$STAGE"
+  cp -R "$APP" "$STAGE/Chief.app"
+  ln -s /Applications "$STAGE/Applications"
+  hdiutil create -volname "Chief" -srcfolder "$STAGE" -fs HFS+ -format UDZO -ov "$DMG" >/dev/null
+  rm -rf "$STAGE"
+  echo "Built $DMG ($(du -h "$DMG" | cut -f1))"
+  exit 0
+fi
 
 mkdir -p "$DEST"
 # Replace a running copy cleanly.

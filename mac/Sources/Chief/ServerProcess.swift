@@ -1,7 +1,8 @@
 import Foundation
 
-/// Runs Chief's server (`node … tsx server/index.ts` in the project folder), restarts it if it
-/// stops on its own, and stops it cleanly when the app quits.
+/// Runs Chief's server (the app's own Node and `app/server/index.mjs`, or for a developer build
+/// `node … tsx server/index.ts` in the project folder), restarts it if it stops on its own, and
+/// stops it cleanly when the app quits.
 final class ServerProcess {
     enum Mode { case starting, running, adopted, stopped, failed(String) }
 
@@ -23,7 +24,9 @@ final class ServerProcess {
         // old start-at-login service had saved from Terminal, plus the usual places.
         let home = NSHomeDirectory()
         var parts: [String] = []
-        for source in [shellPath("-lc") ?? "", savedServicePath() ?? "", "\(home)/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"] {
+        // The app's own Node comes last, so `npm i -g @openai/codex` works without a Node of your own.
+        let bundled = Config.isRelease ? (Config.bundledNode as NSString).deletingLastPathComponent : ""
+        for source in [shellPath("-lc") ?? "", savedServicePath() ?? "", "\(home)/.local/bin:\(Config.home)/tools/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin", bundled] {
             for dir in source.split(separator: ":").map(String.init) where !dir.isEmpty && !parts.contains(dir) { parts.append(dir) }
         }
         return parts.joined(separator: ":")
@@ -96,11 +99,25 @@ final class ServerProcess {
         }
     }
 
-    private func launch() {
-        // tsx loaded into node itself, so the server is one process the app can watch and stop.
+    /// What to run: the app's own Node and server, or (developer build) tsx loaded into node itself,
+    /// so the server is one process the app can watch and stop.
+    private func command() -> (node: String, args: [String])? {
+        if Config.isRelease {
+            let server = Config.projectDir + "/server/index.mjs"
+            guard FileManager.default.isExecutableFile(atPath: Config.bundledNode), FileManager.default.fileExists(atPath: server) else {
+                mode = .failed("This copy of Chief is incomplete. Download it again.")
+                return nil
+            }
+            return (Config.bundledNode, ["server/index.mjs"])
+        }
         let cli = Config.projectDir + "/node_modules/tsx/dist/esm/index.mjs"
-        guard let node = which("node") else { mode = .failed("Couldn’t find node on your PATH."); return }
-        guard FileManager.default.fileExists(atPath: cli) else { mode = .failed("Couldn’t find Chief in \(Config.projectDir). Run npm install there."); return }
+        guard let node = which("node") else { mode = .failed("Couldn’t find node on your PATH."); return nil }
+        guard FileManager.default.fileExists(atPath: cli) else { mode = .failed("Couldn’t find Chief in \(Config.projectDir). Run npm install there."); return nil }
+        return (node, ["--import", URL(fileURLWithPath: cli).absoluteString, "server/index.ts"])
+    }
+
+    private func launch() {
+        guard let (node, args) = command() else { return }
 
         try? FileManager.default.createDirectory(atPath: Config.home + "/logs", withIntermediateDirectories: true)
         if !FileManager.default.fileExists(atPath: Config.logFile) { FileManager.default.createFile(atPath: Config.logFile, contents: nil) }
@@ -109,7 +126,7 @@ final class ServerProcess {
 
         let p = Process()
         p.executableURL = URL(fileURLWithPath: node)
-        p.arguments = ["--import", URL(fileURLWithPath: cli).absoluteString, "server/index.ts"]
+        p.arguments = args
         p.currentDirectoryURL = URL(fileURLWithPath: Config.projectDir)
         var env = ProcessInfo.processInfo.environment
         env["PATH"] = loginPath
@@ -117,6 +134,8 @@ final class ServerProcess {
         env["PORT"] = String(Config.port)
         // Tells the server the app shows its notifications (no osascript banners, even before it connects).
         env["CHIEF_MAC_APP"] = "1"
+        // The downloaded app serves its built interface; a developer build serves from source.
+        if Config.isRelease { env["NODE_ENV"] = "production" }
         p.environment = env
         p.standardOutput = log
         p.standardError = log
@@ -207,7 +226,8 @@ final class ServerProcess {
         try? cwd.run()
         cwd.waitUntilExit()
         let dir = String(data: o3.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-        return cmd.contains("server/index.ts") && dir.contains("n\(Config.projectDir)") ? pid : nil
+        let ours = Config.isRelease ? cmd.contains("server/index.mjs") : cmd.contains("server/index.ts")
+        return ours && dir.contains("n\(Config.projectDir)") ? pid : nil
     }
 
     /// Stop the server and wait for it (agents it started are stopped by the server itself).
