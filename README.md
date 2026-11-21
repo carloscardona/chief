@@ -162,6 +162,18 @@ Every morning at 8:00 by default (Settings › Phone & alerts › Check-ins: off
 
 That look-over is plain code and costs nothing. If nothing needs you, it stays quiet (or sends a one-line "all clear", if you turn that on). If something does, Chief gets the list, handles the routine follow-ups (retrying an agent that timed out, nudging stalled work, closing tasks that are done), and sends you a short note: what needs you first, then what it did. A check-in missed while the Mac was asleep still runs if it's at most 6 hours late. **Check in now** in Settings, or `/checkin` in the chat, runs one right away.
 
+## Project conversations
+
+Each project has its own conversation with Chief, next to the main chat.
+
+- **Pick a project** in the sidebar and the Chief column switches to that project's conversation. **← Main chat** goes back. On a phone, a project page has **Talk to Chief about this**.
+- **It keeps its own history and session.** Chief continues the same Claude or Codex session for each project, so it remembers what you said there. Starting the main chat over (**New conversation**) never touches a project's conversation, and **Start over** in a project starts only that one over. The project, its tasks, agents and notebook are always kept.
+- **Chief knows which project you mean.** A turn in a project's conversation gets the project's brief, open tasks, notebook and latest agent reports, and new tasks and agents go to that project unless you say otherwise. Chief can still answer about any other project.
+- **Reports land where they belong.** When an agent on a project finishes, its report goes to that project's conversation, and the main chat gets a one-line notice that opens it. A dot in the sidebar marks projects with replies you haven't seen. Approvals stay in one inbox for everything.
+- **Creating a project in the main chat** copies the talk that led to it (and Chief's answer) into the project's conversation, under "From the main chat".
+- **Projects from before this existed** get their earlier talk back: on start-up Chief looks through the main chat and its archive for turns about each project and copies them in. The main chat itself isn't changed.
+- **Chief answers one conversation at a time.** A message in one waits a moment if Chief is answering in another; the chat says where it's busy.
+
 ## Project notebook
 
 Each project has a notebook, `NOTEBOOK.md` in its folder, so what a project knows doesn't live only in chat. It has five sections: **Decisions**, **Facts**, **Shipped**, **Flags** (blockers) and free-text **Notes**. It's a plain Markdown file: you can edit it anywhere, keeping each entry's `[id]`. Chief reads it again when it changes and keeps any lines it can't parse. If it can't read the file at all, it won't change it.

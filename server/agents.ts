@@ -187,45 +187,54 @@ export function copyIntoThread(projectId: string, now = Date.now()): number {
   return picked.length;
 }
 
+/** Words in a project's name too common to say which project a message is about. */
+const COMMON = new Set(
+  'the and for with from into about this that your our trip plan project projects review research build app apps site new old first next week month year day days january february march april may june july august september october november december jan feb mar apr jun jul aug sep sept oct nov dec chief work task tasks'.split(' '),
+);
+const words = (t: string) => t.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+
 /** One-time, on start-up: for projects that don't have a conversation yet, find the talk about them
- *  in the main chat (current and archived) and copy it in. A turn counts if it called a tool for
- *  the project, got the project's id back, or names the project. Best effort and read-only: the
- *  main chat is never changed. Returns how many messages were copied. */
+ *  in the main chat (current and archived) and copy it in, from shortly before the project was
+ *  created. A message counts if its turn called a tool for the project (or got its id back), or it
+ *  names the project by a distinctive word of its name. Best effort and read-only: the main chat is
+ *  never changed. Returns how many messages were copied. */
 export function backfillThreads(): number {
   const todo = state.projects.filter((p) => !state.pmThreads[p.id]?.backfilled);
   if (!todo.length) return 0;
   const all = [...readArchivedEvents('pm'), ...readEvents('pm')].sort((a, b) => a.ts - b.ts);
-  // A turn ends with its result.
-  const turns: AgentEvent[][] = [];
-  let cur: AgentEvent[] = [];
+  const isMsg = (e: AgentEvent) => (e.kind === 'user' && !e.from) || (e.kind === 'text' && !e.parentToolId && !!e.text?.trim());
+  // A turn ends with its result (older logs may have none: then tool matches simply don't apply).
+  const turnOf = new Map<AgentEvent, number>();
+  const turnHits = new Map<number, Set<string>>();
+  let turn = 0;
   for (const e of all) {
-    cur.push(e);
-    if (e.kind === 'result') {
-      turns.push(cur);
-      cur = [];
-    }
+    turnOf.set(e, turn);
+    for (const p of todo)
+      if ((e.kind === 'tool' && !e.parentToolId && (e.input as any)?.project_id === p.id) || (e.kind === 'tool_result' && !e.parentToolId && (e.text ?? '').includes(p.id)))
+        turnHits.set(turn, (turnHits.get(turn) ?? new Set()).add(p.id));
+    if (e.kind === 'result') turn++;
   }
-  if (cur.length) turns.push(cur);
+  const msgs = all.filter(isMsg);
+  const msgWords = msgs.map((e) => new Set(words(e.text ?? '')));
+  // How many messages use each word: a word in most of them can't pick out a project.
+  const df = new Map<string, number>();
+  for (const ws of msgWords) for (const w of ws) df.set(w, (df.get(w) ?? 0) + 1);
+  const keysOf = (name: string) => [...new Set(words(name))].filter((w) => w.length >= 4 && !COMMON.has(w) && !/^\d+$/.test(w) && (df.get(w) ?? 0) <= Math.max(3, msgs.length * 0.5));
+  const allKeys = new Map(state.projects.map((p) => [p.id, keysOf(p.name)]));
+  const names = (i: number, id: string) => (allKeys.get(id) ?? []).some((k) => msgWords[i].has(k));
   let copied = 0;
   for (const p of todo) {
     state.pmThreads[p.id] = { ...state.pmThreads[p.id], backfilled: true };
     if (readEvents(chatId(p.id)).length) continue;
-    const name = p.name.toLowerCase();
-    const about = (turn: AgentEvent[]) =>
-      turn.some(
-        (e) =>
-          (e.kind === 'tool' && !e.parentToolId && (e.input as any)?.project_id === p.id) ||
-          (e.kind === 'tool_result' && !e.parentToolId && (e.text ?? '').includes(p.id)) ||
-          ((e.kind === 'text' || e.kind === 'user') && name.length > 3 && (e.text ?? '').toLowerCase().includes(name)),
-      );
-    const msgs = turns
-      .filter(about)
-      .flat()
-      .filter((e) => (e.kind === 'user' && !e.from) || (e.kind === 'text' && !e.parentToolId && e.text?.trim()))
+    const since = p.createdAt - 2 * 3_600_000;
+    // In a turn that worked on this project, a message that names only another project is about that one.
+    const others = state.projects.filter((x) => x.id !== p.id).map((x) => x.id);
+    const picked = msgs
+      .filter((e, i) => e.ts >= since && (names(i, p.id) || (turnHits.get(turnOf.get(e)!)?.has(p.id) && !others.some((o) => names(i, o)))))
       .slice(-60);
-    for (const e of msgs) addEvent(chatId(p.id), { kind: e.kind, text: e.text, imported: true, ts: e.ts });
-    if (msgs.length) touchThread(p.id, msgs[msgs.length - 1].ts);
-    copied += msgs.length;
+    for (const e of picked) addEvent(chatId(p.id), { kind: e.kind, text: e.text, imported: true, ts: e.ts });
+    if (picked.length) touchThread(p.id, picked[picked.length - 1].ts);
+    copied += picked.length;
   }
   changed();
   return copied;

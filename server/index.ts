@@ -14,7 +14,7 @@ import { proxyRpc } from './n8nproxy.ts';
 import { emit as emitN8n, setBuild, refreshN8n, removeEvents, removeN8n, saveEvents, saveN8n, setChiefUrl, setMode, startN8n, testEvents } from './n8n.ts';
 import { setMacAppCheck } from './notify.ts';
 import { stopLocal } from './lmstudio.ts';
-import { connectTools, deleteAgent, inBotTurn, resumeInterrupted, resumePM, messageAgent, pm, redoAgent, resetPM, retryLimited, stopAgent, undoAgent, userMessage } from './agents.ts';
+import { backfillThreads, connectTools, deleteAgent, inBotTurn, resumeInterrupted, resumePM, messageAgent, pm, redoAgent, resetPM, retryLimited, stopAgent, undoAgent, userMessage } from './agents.ts';
 import { fileDiff } from './checkpoints.ts';
 import { callTool, contextSize, mcpHandler, toolsVersion, warnIfLarge, workerMcpHandler } from './tools.ts';
 import { checkHealth, childEnv, killAll, testModel } from './providers.ts';
@@ -674,6 +674,13 @@ server.listen(PORT, HOST, () => {
   if (loadProblem) {
     addEvent('pm', { kind: 'notice', text: loadProblem });
     changed();
+  }
+  // Projects from before they had conversations: bring their earlier talk in from the main chat.
+  try {
+    const n = backfillThreads();
+    if (n) console.log(`[chief] copied ${n} earlier messages into project conversations`);
+  } catch (e: any) {
+    console.error('[chief] project conversation backfill failed:', e?.message ?? e);
   }
   // Whatever was waiting for Chief when it stopped (saved with its state).
   setTimeout(resumePM, 3000).unref();
