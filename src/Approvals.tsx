@@ -97,7 +97,7 @@ function Card({ a, app, now, showAgent, onOpenAgent }: { a: Approval; app: AppSt
         <button className="btn small" disabled={busy} onClick={() => answer('deny')}>
           <X size={12} /> Decline
         </button>
-        {project && !a.tool.startsWith('mcp__claude_ai_') && !a.tool.startsWith('n8n') && (
+        {project && !a.tool.startsWith('mcp__claude_ai_') && !a.tool.startsWith('connector:') && !a.tool.startsWith('n8n') && (
           <button
             className="btn ghost small"
             disabled={busy}
@@ -279,7 +279,7 @@ function BeforeAfter({ before, after }: { before: unknown; after: unknown }) {
 }
 
 /** Airtable records being added or changed: show the values, not just JSON. */
-const airtable = (a: Approval) => /^mcp__claude_ai_Airtable__(create|update)_records_for_table$/.test(a.tool) && Array.isArray((a.input as any)?.records);
+const airtable = (a: Approval) => /^(mcp__claude_ai_Airtable__|connector:airtable:)(create|update)_records_for_table$/.test(a.tool) && Array.isArray((a.input as any)?.records);
 /** Outgoing email: show what will be sent, not just JSON. */
 const email = (a: Approval) => /^mcp__claude_ai_Gmail__(send_message|reply|forward)$/.test(a.tool) && !!a.input && !(a.input as any).draftId;
 const stripHtml = (h: string) => h.replace(/<br\s*\/?>/gi, '\n').replace(/<\/p>/gi, '\n\n').replace(/<[^>]+>/g, '').trim();

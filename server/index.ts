@@ -14,7 +14,7 @@ import { proxyRpc } from './n8nproxy.ts';
 import { emit as emitN8n, setBuild, refreshN8n, removeEvents, removeN8n, saveEvents, saveN8n, setChiefUrl, setMode, startN8n, testEvents } from './n8n.ts';
 import { setMacAppCheck } from './notify.ts';
 import { stopLocal } from './lmstudio.ts';
-import { connectTools, deleteAgent, resumeInterrupted, resumePM, messageAgent, pm, redoAgent, resetPM, retryLimited, stopAgent, undoAgent, userMessage } from './agents.ts';
+import { connectTools, deleteAgent, inBotTurn, resumeInterrupted, resumePM, messageAgent, pm, redoAgent, resetPM, retryLimited, stopAgent, undoAgent, userMessage } from './agents.ts';
 import { fileDiff } from './checkpoints.ts';
 import { callTool, contextSize, mcpHandler, toolsVersion, warnIfLarge, workerMcpHandler } from './tools.ts';
 import { checkHealth, childEnv, killAll, testModel } from './providers.ts';
@@ -23,7 +23,9 @@ import { startBackups } from './backup.ts';
 import { decideProposal, runMemoryReview, startMemoryReview } from './memoryReview.ts';
 import { confirmOnMac } from './confirm.ts';
 import { addNote, raiseFlag, refreshNotebooks, resolveFlag, reviseNote, setNotes, startNotebooks } from './notebook.ts';
-import { available, probeClaude, probeCodex } from './connectors.ts';
+import { probeClaude, probeCodex } from './connectors.ts';
+import { addCustomServer, connectorRpc, hubStatus, pmAccess, refreshCatalog, removeCustomServer, republish, setPref, toolsOf } from './connectorHub.ts';
+import { setAppServerEnv } from './appServer.ts';
 import { fire, startScheduler, updateSchedule } from './schedules.ts';
 import { fromOwner, isOwner, refreshTailnet, selfId, setServing, tailnet, whois, type Who } from './tailnet.ts';
 import { notify } from './notify.ts';
@@ -87,10 +89,12 @@ publishSearch();
 // What the user's Claude account and Codex would load into an agent, so Chief can switch it off.
 async function refreshConnectors() {
   if (state.mock) return;
-  await Promise.all([probeClaude(childEnv, HOME), probeCodex()]);
-  state.connectorsReady = available(state.settings.connectors);
+  // Claude Code's claude.ai connectors (probeClaude feeds the catalog), Codex's own servers to
+  // switch off, and the ChatGPT apps and custom servers Chief can call itself.
+  await Promise.all([probeClaude(childEnv, HOME), probeCodex(), refreshCatalog()]);
   changed();
 }
+setAppServerEnv(childEnv);
 refreshConnectors();
 setInterval(refreshConnectors, 30 * 60_000).unref();
 
@@ -185,6 +189,16 @@ app.all('/mcp/gate/:token', async (req, res) => {
   if (!agent) return void res.status(404).end();
   if (req.method !== 'POST') return void res.status(405).set('Allow', 'POST').end();
   const out = await gateRpc(agent, req.body ?? {});
+  return void (out ? res.json(out) : res.status(202).end());
+});
+
+// Connectors Chief calls itself, for any agent: only what it was granted (Chief itself: reading).
+app.all('/mcp/connectors/:token', async (req, res) => {
+  const agent = agentForToken(req.params.token);
+  if (!agent) return void res.status(404).end();
+  if (req.method !== 'POST') return void res.status(405).set('Allow', 'POST').end();
+  const access = agent.role === 'pm' ? (inBotTurn() ? [] : pmAccess()) : agent.access;
+  const out = await connectorRpc(agent, access, req.body ?? {});
   return void (out ? res.json(out) : res.status(202).end());
 });
 
@@ -438,7 +452,7 @@ app.post('/api/settings', wrap(async (req) => {
   if (Number.isFinite(b.approvalTimeoutMin)) s.approvalTimeoutMin = Math.max(5, Math.min(240, Math.round(b.approvalTimeoutMin)));
   if (b.connectors && typeof b.connectors === 'object') {
     for (const k of ['email', 'calendar', 'airtable'] as const) if (typeof b.connectors[k] === 'boolean') s.connectors[k] = b.connectors[k];
-    state.connectorsReady = available(s.connectors);
+    republish();
   }
   if (Number.isFinite(b.maxConcurrentAgents)) s.maxConcurrentAgents = Math.max(1, Math.min(12, Math.round(b.maxConcurrentAgents)));
   if (b.checkins && typeof b.checkins === 'object') {
@@ -555,6 +569,19 @@ app.post('/api/remote', wrap(async (req) => {
   await setServing(!!req.body?.on, PORT);
   changed();
 }));
+// Connectors (Settings › Connectors): the catalog is in state; tools load when a row is opened.
+app.get('/api/connectors/:id/tools', wrap((req) => ({ tools: toolsOf(req.params.id) })));
+app.post('/api/connectors/refresh', wrap(async () => {
+  await refreshConnectors();
+  return hubStatus();
+}));
+app.post('/api/connectors/servers', wrap((req) => addCustomServer(req.body ?? {})));
+app.delete('/api/connectors/servers/:id', wrap((req) => removeCustomServer(req.params.id)));
+app.post('/api/connectors/:id', wrap((req) => {
+  const b = req.body ?? {};
+  setPref(req.params.id, { mode: b.mode, tool: b.tool ? String(b.tool) : undefined, cls: b.cls ?? null });
+}));
+
 app.post('/api/approvals/:id', wrap((req) => {
   const d = req.body?.decision;
   if (d !== 'approve' && d !== 'deny') throw new Error('decision must be approve or deny');

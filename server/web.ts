@@ -192,3 +192,14 @@ export async function fetchUrl(raw: string, start = 0, maxChars = 10_000, includ
   }
   return `${head}\n\n${slice}${more}${linkList}`;
 }
+
+/** Local models have a small context (about 32k tokens): one big result can crowd out the task.
+ *  Results of the tools Chief serves them are cut to this, keeping the start and the end. */
+export const LOCAL_RESULT_CHARS = 6000;
+export function shrink(text: string, limit = LOCAL_RESULT_CHARS): string {
+  if (text.length <= limit) return text;
+  const head = Math.floor(limit * 0.7);
+  const tail = Math.floor(limit * 0.25);
+  const cut = text.length - head - tail;
+  return `${text.slice(0, head)}\n\n[… ${cut} characters cut here to fit your context. For a page, call fetch_url again with start=${head} (or a smaller max_chars) to read that part.]\n\n${text.slice(-tail)}`;
+}

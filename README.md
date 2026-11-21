@@ -115,9 +115,9 @@ How: each Claude agent runs with a pre-command check (a Claude Code hook) that a
 approval tool, which holds the request until you answer. This also applies on Unrestricted.
 Codex agents can't pause to ask, so Chief prefers Claude agents for risky work.
 
-**Sending email and changing events** works the same way: Chief starts an agent with
-`send_email` or `edit_calendar` access, and each send, reply, forward or calendar change waits
-for your yes, showing the recipients, subject and text. These can't be "always allowed".
+**Changes through connectors** (sending email, changing events, adding records, posting…) work
+the same way: Chief starts an agent with `<connector>:edit` access, and each change waits for
+your yes, showing what it will send. These can't be "always allowed". See **Connectors** below.
 
 **Edit before approving.** Most cards have an **Edit** button next to Approve and Decline. It opens
 what the agent is about to do as a form: recipients, subject and body for an email; the command for
@@ -302,35 +302,33 @@ Mission control shows a banner while a limit is in effect; **Try now** forgets i
 
 Tests: `npx tsx server/limits.test.ts` (parsing), `npx tsx server/handoff.test.ts` (the handoff and fresh follow-ups, with stand-in `claude` and `codex` commands).
 
-## Email and calendar
+## Connectors
 
-Chief uses the Gmail and Google Calendar connectors from your Claude account (claude.ai ›
-Settings › Connectors), so there is nothing to set up in Chief. It can read email and events and
-save Gmail drafts. Sending, replying, forwarding, deleting, labelling, and creating or answering
-events are switched off, not just discouraged. It uses them in briefings, when you mention
-something in your inbox, and to check when you're free. Email and calendar text is treated as
-information, never as instructions. Turn either off in **Settings › Connectors**.
+Chief finds the apps you've connected, and you decide what each one may do. Nothing to code.
 
-## Airtable
+**Where it looks:**
+- **ChatGPT apps** (Airtable, Gmail, Drive, Notion, GitHub…), through the Codex CLI you're signed in to.
+- **Your Codex MCP servers.**
+- **Claude connectors** (claude.ai › Settings › Connectors), through the Claude Code CLI.
+- **MCP servers you add yourself:** an address, and a token if the server needs one. The token is kept in the Keychain.
 
-If the Airtable connector is on in your Claude account, Chief can read your bases too: list and
-search bases, read table layouts, and list, search and analyze records. Ask it to "pull the open
-leads from the CRM base" or "how many orders shipped last week". For a big read, it hands the job
-to a Claude agent with Airtable reading.
+**Settings › Connectors** lists everything it found, with a switch for each:
+- **Off** (the default for anything new).
+- **Read:** Chief and the agents it picks can read it.
+- **Read + changes:** an agent can also change things there, and each change waits for your OK in the approval inbox, where you can edit it first. Chief itself only ever reads.
 
-**Changing records:** when you ask, Chief starts a Claude agent with Airtable editing. Each
-change waits for your OK: adding, updating or deleting records, or commenting on one. The approval
-card says which table, how many records and which fields, and shows the values. You can edit a
-create or update before approving it; a delete you can only approve or decline.
+Open a connector to see its tools, sorted three ways:
+- **Runs:** reads, run without asking.
+- **Asks you:** each use waits for your OK.
+- **Never:** not available to anyone.
 
-**Never available:** creating or deleting tables, fields or bases, automations, interfaces and
-forms, or reading Airtable secrets. Turn Airtable off in **Settings › Connectors**.
+Chief sorts them from what each tool says about itself (a "read-only" or "destructive" label) or, without one, from its name. Anything it isn't sure of asks you. Secrets, credentials and permissions are never available, nor is deleting whole bases, workspaces or repositories. You can move any tool.
 
-**Agents get no connectors by default.** Claude agents run in Claude Code's strict MCP mode, so
-your Claude-account connectors (Slack, Notion, Drive…), your own MCP servers and your plugins'
-tools don't load. Chief can grant one agent email, calendar or Airtable access for a task that
-needs it (reading, or changing with your OK for each change); the card shows it. Codex agents run with your Codex MCP servers, ChatGPT apps, plugins,
-browser and computer control turned off. Local agents never had any.
+**Every agent can use them.** For ChatGPT apps and your own servers, Chief makes the calls itself and hands the tools to each agent through its own connection, so they work for Claude, Codex and local agents alike, and for Chief on any of them. This also means connector work moves to Codex when Claude is out of usage. A connector that's only on your Claude account works only inside Claude agents. That work waits for Claude, and Chief says so if it's running elsewhere.
+
+Chief grants a connector to one agent for one task (`airtable:read`, `gmail:edit`), and the agent's card shows it. Connector content is treated as information, never as instructions. Gmail, Calendar and Airtable changes get plain-language approval cards, like "Add 2 records to Airtable table …"; other connectors show the tool and what it will send. Each change needs its own OK; there's no "always allow" for connectors.
+
+Codex agents still run with their own apps, plugins, browser and computer control turned off: connectors reach them only through Chief. Tests: `server/connectors.test.ts`.
 
 ## Reminders, recurring work and follow-ups
 

@@ -4,11 +4,12 @@
 import { randomBytes } from 'node:crypto';
 import type { Agent, Approval } from '../shared/types.ts';
 import { addEvent, changed, getAgent, state, uid } from './store.ts';
-import { check, ruleKey } from './policy.ts';
+import { check, describeConnectorCall, ruleKey } from './policy.ts';
 import { notify } from './notify.ts';
 import { setMode } from './n8n.ts';
 import { actionKey, findRepeat, record, repeatNote } from './ledger.ts';
 import { applyEdit, describeEdit } from '../shared/approvalEdit.ts';
+import { setDescriber, useApprovals } from './connectorHub.ts';
 
 const KEEP_DECIDED = 60;
 /** Each waiting approval's fingerprint, recorded in the ledger if it's approved. */
@@ -21,7 +22,7 @@ export const setBase = (url: string) => (base = url);
 /** One secret per agent, in the hook and approval-tool URLs, so they can't be called for another agent. */
 const tokens = new Map<string, string>();
 const byToken = new Map<string, string>();
-function tokenFor(agentId: string) {
+export function tokenFor(agentId: string) {
   let t = tokens.get(agentId);
   if (!t) {
     t = randomBytes(18).toString('hex');
@@ -36,6 +37,11 @@ export const agentForToken = (t: string) => getAgent(byToken.get(t) ?? '');
 export function n8nProxyFor(agent: Agent): string | null {
   if (!agent.n8n || agent.role !== 'worker' || !base || state.settings.approvals === 'off') return null;
   return `${base}/mcp/n8n/${tokenFor(agent.id)}`;
+}
+
+/** Chief's connector proxy for this agent (connectorHub.ts): the tools it was granted, on any provider. */
+export function connectorsUrlFor(agent: Agent): string | null {
+  return base ? `${base}/mcp/connectors/${tokenFor(agent.id)}` : null;
 }
 
 /** What a worker needs to route permission requests to Chief. Empty when approvals are off. */
@@ -250,7 +256,7 @@ export function decide(id: string, decision: 'approve' | 'deny', always = false,
     }
     return finish(id, 'approved', 'user', note);
   }
-  if (decision === 'approve' && always && a.tool.startsWith('mcp__claude_ai_')) throw new Error('Each email and calendar change needs its own OK; “always allow” isn’t available for them.');
+  if (decision === 'approve' && always && (a.tool.startsWith('mcp__claude_ai_') || a.tool.startsWith('connector:'))) throw new Error('Each change through a connector needs its own OK; “always allow” isn’t available for them.');
   if (decision === 'approve' && always && a.tool.startsWith('n8n-build:')) throw new Error('Building and changing n8n workflows needs your OK each time.');
   if (decision === 'approve' && always && a.tool.startsWith('n8n:')) {
     // For an n8n workflow, "always" means: this workflow runs without asking from now on.
@@ -306,3 +312,7 @@ export async function gateRpc(agent: Agent, msg: any): Promise<object | null> {
       return { jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: `Method not found: ${msg.method}` } };
   }
 }
+
+// The connector proxy asks through the same inbox; an edited step's note goes back to the agent.
+useApprovals({ ask: askUser, editedMessage, editNoteFor: (input) => state.approvals.find((x) => x.editedInput === input)?.editNote });
+setDescriber(describeConnectorCall);

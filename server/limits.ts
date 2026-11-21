@@ -1,6 +1,7 @@
 // Subscription usage limits. When Claude or Codex says its limit is used up, Chief remembers until
 // when, moves work to another provider if that's allowed (Settings › Fallback), and otherwise holds
 // it and starts it again once the limit resets.
+import { claudeOnlyGrants } from './connectorHub.ts';
 import type { Agent, Provider, ProviderLimit, RealProvider } from '../shared/types.ts';
 import { changed, state } from './store.ts';
 
@@ -110,8 +111,9 @@ export function fallbackFor(agent: Agent, from: Provider = agent.provider): Real
   const s = state.settings;
   // A pause is on purpose and doesn't end by itself, so work moves even when fallback is set to wait.
   if ((s.fallback === 'off' && !isPaused(from)) || !real(from)) return null;
-  // Email, calendar and n8n access only exist on Claude; that work waits for Claude.
-  if (agent.role === 'worker' && (agent.access?.length || agent.n8n)) return null;
+  // Connectors only on claude.ai, and n8n building, exist only in Claude agents: that work waits for
+  // Claude. Connectors Chief calls itself go with the agent to any provider.
+  if (agent.role === 'worker' && (claudeOnlyGrants(agent.access).length || agent.n8n)) return null;
   // Chief itself must always have somewhere to run; local agents wait rather than move to a paid model.
   const order: RealProvider[] = from === 'claude' ? ['codex', 'local'] : from === 'codex' ? ['claude', 'local'] : agent.role === 'pm' ? ['claude', 'codex'] : [];
   for (const p of order) {

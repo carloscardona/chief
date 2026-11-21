@@ -14,7 +14,7 @@ export interface EditField {
 }
 
 /** Steps whose input only says which thing to act on: editing would point it at something else. */
-const TARGET_ONLY = /^(mcp__claude_ai_Google_Calendar__(delete_event|respond_to_event)|mcp__claude_ai_Airtable__delete_records_for_table|n8n-build:(publish_workflow|unpublish_workflow|archive_workflow|restore_workflow_version))$/;
+const TARGET_ONLY = /^(mcp__claude_ai_Google_Calendar__(delete_event|respond_to_event)|mcp__claude_ai_Airtable__delete_records_for_table|connector:[a-z0-9_]+:(delete|remove|archive|trash|destroy)_\w*|n8n-build:(publish_workflow|unpublish_workflow|archive_workflow|restore_workflow_version))$/;
 
 /** How this step can be edited, or null if it can't. */
 export function editKind(tool: string, input: unknown): EditKind | null {

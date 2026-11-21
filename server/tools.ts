@@ -19,7 +19,7 @@ const AUTO_REPEAT_MS = 30 * 60_000;
 import { addNote, notebookFor, raiseFlag, refreshNotebooks, resolveFlag, reviseNote, setNotes } from './notebook.ts';
 import { askUser, editedMessage } from './approvals.ts';
 import { buildEnabled, buildSlots, connected, findWorkflow, labelOf, runWorkflow, workflowDetails, workflowsForPM, type RunArgs, type RunResult } from './n8n.ts';
-import { grantable } from './connectors.ts';
+import { claudeOnlyGrants, connectorName, grantProblem, normalizeAccess } from './connectorHub.ts';
 import { createSchedule, describeSchedule, parseRepeat, parseWhen, updateSchedule } from './schedules.ts';
 
 interface Tool {
@@ -212,9 +212,9 @@ export const tools: Record<string, Tool> = {
       why_model: str('Why this provider and model suit the task, in a few words the user will read on the agent’s card, e.g. "Everyday research; Codex to spread usage" or "Hard trade-offs, so the strongest model".'),
       access: {
         type: 'array',
-        items: { type: 'string', enum: ['email', 'calendar', 'send_email', 'edit_calendar', 'airtable', 'edit_airtable'] },
+        items: { type: 'string' },
         description:
-          'Connector access, only when the task needs it; Claude agents only; agents get none otherwise. "email": read Gmail and save drafts. "calendar": read Google Calendar. "send_email": also send, reply and forward. "edit_calendar": also create, change, delete and answer events. "airtable": read the user’s Airtable bases, tables and records. "edit_airtable": also create, update and delete records and add comments. Every send or change waits for the user’s yes.',
+          'Connector access, only when the task needs it; agents get none otherwise. Each is "<connector>:read" or "<connector>:edit", with connector ids from "connectors" in your status (e.g. "airtable:read", "gmail:edit"). read: its reading tools. edit: also the tools that change things, each waiting for the user’s yes. Connectors marked "Claude only" need provider "claude"; the rest work on any provider.',
       },
       n8n: {
         type: 'string',
@@ -235,17 +235,13 @@ export const tools: Record<string, Tool> = {
       }
       if (task && !project_id) project_id = task.projectId;
       const p = availableProvider(provider);
-      const want: Access[] = Array.isArray(access)
-        ? ([...new Set(access.filter((x: unknown) => ['email', 'calendar', 'send_email', 'edit_calendar', 'airtable', 'edit_airtable'].includes(String(x))))] as Access[])
-        : [];
-      if (want.length && inBotTurn()) throw new Error('A bot asked for this, so the agent can’t get email, calendar or Airtable access. Ask the user if it should.');
-      if (want.length && p !== 'claude' && p !== 'mock')
-        throw new Error('Only Claude agents can be given email, calendar or Airtable access. Use provider "claude", or read what is needed yourself and put it in the brief.');
-      const missing = want.filter((x) => !grantable(x, state.connectorsReady, state.settings.approvals !== 'off'));
-      if (missing.length)
-        throw new Error(
-          `${missing.join(' and ')} access isn’t available: it is switched off in Chief’s Settings, not connected in the user’s Claude account${missing.some((m) => m.startsWith('send') || m.startsWith('edit')) ? ', or approvals are off (sending, and changing events or records, need them)' : ''}.`,
-        );
+      const want: Access[] = Array.isArray(access) ? [...new Set(access.map((x: unknown) => normalizeAccess(String(x)) || String(x)))] : [];
+      if (want.length && inBotTurn()) throw new Error('A bot asked for this, so the agent can’t get connector access. Ask the user if it should.');
+      const problems = want.map((x) => grantProblem(x, state.settings.approvals !== 'off')).filter(Boolean);
+      if (problems.length) throw new Error(problems.join(' '));
+      const onlyClaude = claudeOnlyGrants(want);
+      if (onlyClaude.length && p !== 'claude' && p !== 'mock')
+        throw new Error(`${onlyClaude.map((g) => connectorName(g.id)).join(' and ')} only work${onlyClaude.length === 1 ? 's' : ''} in a Claude agent. Use provider "claude", or read what is needed yourself and put it in the brief.`);
       // Which n8n the agent works on: the one named, or the only one with building on.
       let slot: 'local' | 'cloud' | undefined;
       if (n8n === 'local' || n8n === 'cloud') slot = n8n;
@@ -644,16 +640,8 @@ async function runN8n(a: RunArgs & { why?: string }) {
   return { status: 'still_running', message: 'It is taking a while. You will get the result in a later message; carry on meanwhile.' };
 }
 
-/** Local models have a small context (about 32k tokens): one big result can crowd out the task.
- *  Results of the tools Chief serves them are cut to this, keeping the start and the end. */
-export const LOCAL_RESULT_CHARS = 6000;
-export function shrink(text: string, limit = LOCAL_RESULT_CHARS): string {
-  if (text.length <= limit) return text;
-  const head = Math.floor(limit * 0.7);
-  const tail = Math.floor(limit * 0.25);
-  const cut = text.length - head - tail;
-  return `${text.slice(0, head)}\n\n[… ${cut} characters cut here to fit your context. For a page, call fetch_url again with start=${head} (or a smaller max_chars) to read that part.]\n\n${text.slice(-tail)}`;
-}
+export { LOCAL_RESULT_CHARS, shrink } from './web.ts';
+import { LOCAL_RESULT_CHARS, shrink } from './web.ts';
 
 /** Tools served to local-model workers, which have no web access of their own. */
 export const workerTools: Record<string, Tool> = {

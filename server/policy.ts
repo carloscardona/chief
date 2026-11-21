@@ -198,6 +198,15 @@ function airtableAction(t: string, i: any): { summary: string; reason: string } 
   }
 }
 
+/** Plain wording for a change through Chief's connector proxy, where Chief knows the tool:
+ *  Airtable records, and Gmail or Calendar tools named like Claude's. Else null (generic wording). */
+export function describeConnectorCall(id: string, tool: string, input: any): { summary: string; reason: string } | null {
+  if (id === 'airtable') return airtableAction(tool, input);
+  if (id === 'gmail') return connectorAction(`mcp__claude_ai_Gmail__${tool}`, input);
+  if (id === 'google_calendar') return connectorAction(`mcp__claude_ai_Google_Calendar__${tool}`, input);
+  return null;
+}
+
 export function describeAction(tool: string, input: any): string {
   const c = connectorAction(tool, input);
   if (c) return c.summary;

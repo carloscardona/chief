@@ -15,8 +15,8 @@ import { notify } from './notify.ts';
 import { changes, restore, snapshot, summary } from './checkpoints.ts';
 import { ensureLocal, isLocalLmStudio } from './lmstudio.ts';
 import { localHealth } from './providers.ts';
-import { cancelFor, gateFor, n8nProxyFor, onPMNote } from './approvals.ts';
-import { grantable } from './connectors.ts';
+import { cancelFor, connectorsUrlFor, gateFor, n8nProxyFor, onPMNote } from './approvals.ts';
+import { grantProblem, hubGrants, pmAccess } from './connectorHub.ts';
 import { answerBot, onBotBusy, onBotMessage } from './bot.ts';
 import { PROVIDER_NAME, clearLimit, fallbackFor, fmtTime, isLimitText, isLimited, limitFor, markLimited, resumesWhen, usedUp, waitingFor, whenReset } from './limits.ts';
 
@@ -747,14 +747,15 @@ function startTurn(agent: Agent, message: string, retried = false) {
     quick: agent.quick ? { json: agent.quick.json } : undefined,
     // Claude Code gives up on a tool call after a minute unless told otherwise; approvals wait longer.
     approvalWaitMs: (Math.max(1, state.settings.approvalTimeoutMin) + 5) * 60_000,
+    // Connectors: claude.ai-only ones load inside Claude Code (access); the rest come through
+    // Chief's proxy (connectorsUrl), for any provider. Chief itself reads; workers get their grants.
     access:
       agent.role === 'pm'
         ? inBotTurn()
           ? []
-          : state.connectorsReady
-        : agent.provider === 'claude'
-          ? (agent.access ?? []).filter((a) => grantable(a, state.connectorsReady, state.settings.approvals !== 'off'))
-          : [],
+          : pmAccess()
+        : (agent.access ?? []).filter((a) => !grantProblem(a, state.settings.approvals !== 'off')),
+    connectorsUrl: agent.quick ? null : agent.role === 'pm' ? (inBotTurn() || !pmAccess().length ? null : connectorsUrlFor(agent)) : hubGrants(agent.access).length ? connectorsUrlFor(agent) : null,
     autonomy: state.settings.autonomy,
     mcpUrl,
     webMcpUrl,
@@ -817,7 +818,7 @@ function startTurn(agent: Agent, message: string, retried = false) {
       agent.status = 'queued';
       agent.activity = waitingFor(agent.provider);
       addEvent(agent.id, { kind: 'notice', text: `${usedUp(agent.provider)}. This agent carries on when it resets.` });
-      notePM(`Agent ${agent.id} "${agent.name}" stopped partway: ${usedUp(agent.provider)} and no other provider can take over${agent.access?.length ? ' (it has email, calendar or Airtable access, which only works on Claude)' : ''}. It carries on by itself when the limit resets; nothing for you to do unless the user wants it sooner.`);
+      notePM(`Agent ${agent.id} "${agent.name}" stopped partway: ${usedUp(agent.provider)} and no other provider can take over${agent.access?.length ? ' (it has access to a connector that only works on Claude)' : ''}. It carries on by itself when the limit resets; nothing for you to do unless the user wants it sooner.`);
       changed();
       return schedule();
     }

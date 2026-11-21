@@ -1,85 +1,13 @@
-// Which of the user's connectors (Gmail, Calendar, … from their Claude account, and Codex's own
-// tools) an agent can use. The rule: nothing, unless Chief grants it for the task, and then only
-// the reading tools listed here. Everything else is switched off for the run, not just discouraged.
+// Claude Code's side of connectors: which claude.ai connectors it would load (probeClaude feeds the
+// catalog in connectorHub.ts), and the flags that switch off everything an agent wasn't granted.
+// The rule: nothing, unless Chief grants it for the task. Connectors Chief can call itself reach
+// agents through Chief's proxy instead; only claude.ai-only ones load inside Claude Code.
 import { spawn, execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { Access, Connector } from '../shared/types.ts';
-
-interface AccessDef {
-  /** Tool-name prefix Claude Code gives this connector: mcp__<server>__<tool>. */
-  server: string;
-  label: string;
-  /** Tools that run without asking. */
-  tools: string[];
-  /** Tools that are available but each call waits for the user's yes (approval inbox). */
-  ask?: string[];
-  /** Which read access has to be ready for this one to be offered. */
-  needs?: Connector;
-}
-
-const AIRTABLE_READ = [
-  'ping',
-  'list_workspaces',
-  'list_bases',
-  'search_bases',
-  'list_tables_for_base',
-  'get_table_schema',
-  'list_views_for_table',
-  'list_records_for_table',
-  'search_records',
-  'analyze_table',
-  'list_record_comments',
-  'search_candidate_linked_records',
-];
-
-export const ACCESS: Record<Access, AccessDef> = {
-  email: {
-    server: 'claude_ai_Gmail',
-    label: 'Gmail',
-    // Reading, plus drafts: a draft sits in Gmail until the user sends it themselves.
-    tools: ['search_threads', 'get_thread', 'get_message', 'list_labels', 'list_drafts', 'get_draft', 'create_draft', 'update_draft'],
-  },
-  calendar: {
-    server: 'claude_ai_Google_Calendar',
-    label: 'Google Calendar',
-    tools: ['list_calendars', 'list_events', 'get_event', 'search_events', 'suggest_time'],
-  },
-  send_email: {
-    server: 'claude_ai_Gmail',
-    label: 'Gmail (send, with your OK)',
-    tools: ['search_threads', 'get_thread', 'get_message', 'list_labels', 'list_drafts', 'get_draft', 'create_draft', 'update_draft'],
-    ask: ['send_message', 'reply', 'forward'],
-    needs: 'email',
-  },
-  edit_calendar: {
-    server: 'claude_ai_Google_Calendar',
-    label: 'Google Calendar (change, with your OK)',
-    tools: ['list_calendars', 'list_events', 'get_event', 'search_events', 'suggest_time'],
-    ask: ['create_event', 'update_event', 'delete_event', 'respond_to_event'],
-    needs: 'calendar',
-  },
-  airtable: {
-    server: 'claude_ai_Airtable',
-    label: 'Airtable',
-    // Reading bases, tables and records. Not list_secrets, and nothing about interfaces, pages,
-    // automations or forms.
-    tools: AIRTABLE_READ,
-  },
-  edit_airtable: {
-    server: 'claude_ai_Airtable',
-    label: 'Airtable (change records, with your OK)',
-    tools: AIRTABLE_READ,
-    // Records and comments only. Creating or deleting tables, fields, bases, automations or
-    // interfaces, and publishing forms, are never available.
-    ask: ['create_records_for_table', 'update_records_for_table', 'delete_records_for_table', 'create_record_comment'],
-    needs: 'airtable',
-  },
-};
-
-/** Connector tools that wait for the user's yes. */
-export const ASK_TOOLS = new Set(Object.values(ACCESS).flatMap((d) => (d.ask ?? []).map((t) => `mcp__${d.server}__${t}`)));
+import type { Access } from '../shared/types.ts';
+import { claudeRoutePlan, setClaudeInventory } from './connectorHub.ts';
 
 const norm = (name: string) => name.replace(/[^A-Za-z0-9_-]/g, '_');
 
@@ -115,6 +43,7 @@ export function probeClaude(env: NodeJS.ProcessEnv, cwd: string): Promise<void> 
             tools: (j.tools ?? []).filter((t: string) => t.startsWith('mcp__')),
             at: Date.now(),
           };
+          setClaudeInventory({ servers: claude.servers, tools: claude.tools });
         } catch {
           continue;
         }
@@ -131,32 +60,20 @@ export function probeClaude(env: NodeJS.ProcessEnv, cwd: string): Promise<void> 
   });
 }
 
-/** Which grants can actually work: the connector is on in Settings and was found connected. */
-export function available(enabled: Partial<Record<Connector, boolean>>): Access[] {
-  return (['email', 'calendar', 'airtable'] as const).filter((a) => enabled[a] && !!claude?.tools.some((t) => t.startsWith(`mcp__${ACCESS[a].server}__`)));
-}
-
-/** Whether a grant can be given now: its read access is ready, and sending needs approvals on. */
-export function grantable(a: Access, ready: Access[], approvalsOn: boolean) {
-  const d = ACCESS[a];
-  if (d.needs) return ready.includes(d.needs) && approvalsOn;
-  return ready.includes(a);
-}
-
-/** Claude Code flags for a run that may use `grants`, on top of Chief's own servers in `own`.
- *  No grants: strict mode, so the user's connectors, plugins and MCP servers don't load at all.
- *  Grants: everything loads, and every server and tool that isn't granted is disallowed. */
-export function claudeConnectorArgs(own: Record<string, unknown>, grants: Access[]): { args: string[]; allowed: string[]; granted: Access[] } {
+/** Claude Code flags for a run, on top of Chief's own servers in `own`.
+ *  No claude.ai grants: strict mode, so the user's connectors, plugins and MCP servers don't load.
+ *  Grants on claude.ai-only connectors: everything loads, and every server and tool that isn't
+ *  granted is disallowed; tools that change things stay available but un-approved, so each call
+ *  goes to the approval inbox. */
+export function claudeConnectorArgs(own: Record<string, unknown>, access: Access[] | undefined): { args: string[]; allowed: string[]; granted: string[] } {
   const config = JSON.stringify({ mcpServers: own });
-  const ok = grants.filter((g) => claude?.tools.some((t) => t.startsWith(`mcp__${ACCESS[g].server}__`)));
+  const plan = claudeRoutePlan(access).filter((p) => claude?.servers.includes(p.server));
   // Fail closed: if we don't know what would load, nothing does.
-  if (!ok.length || !claude) return { args: ['--strict-mcp-config', '--mcp-config', config], allowed: [], granted: [] };
+  if (!plan.length || !claude) return { args: ['--strict-mcp-config', '--mcp-config', config], allowed: [], granted: [] };
 
-  const keepServers = new Set([...Object.keys(own), ...ok.map((g) => ACCESS[g].server)]);
-  const allowed = [...new Set(ok.flatMap((g) => ACCESS[g].tools.map((t) => `mcp__${ACCESS[g].server}__${t}`)))];
-  // Send/change tools stay available but aren't pre-approved, so each call becomes a permission
-  // request that goes to the approval inbox.
-  const askable = new Set(ok.flatMap((g) => (ACCESS[g].ask ?? []).map((t) => `mcp__${ACCESS[g].server}__${t}`)));
+  const keepServers = new Set([...Object.keys(own), ...plan.map((p) => p.server)]);
+  const allowed = [...new Set(plan.flatMap((p) => p.allowed))];
+  const askable = new Set(plan.flatMap((p) => p.askable));
   const deny = new Set<string>();
   for (const s of claude.servers) if (!keepServers.has(s)) deny.add(`mcp__${s}`);
   for (const t of claude.tools) {
@@ -164,7 +81,7 @@ export function claudeConnectorArgs(own: Record<string, unknown>, grants: Access
     if (!keepServers.has(server)) deny.add(`mcp__${server}`);
     else if (!Object.keys(own).includes(server) && !allowed.includes(t) && !askable.has(t)) deny.add(t);
   }
-  return { args: ['--mcp-config', config, '--disallowedTools', [...deny].join(',')], allowed, granted: ok };
+  return { args: ['--mcp-config', config, '--disallowedTools', [...deny].join(',')], allowed, granted: plan.map((p) => p.server) };
 }
 
 /** Codex's own MCP servers that are switched on; each is turned off for Chief's Codex runs. */

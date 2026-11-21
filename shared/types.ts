@@ -67,7 +67,48 @@ export interface Todo {
 /** Connectors Chief can grant to an agent. email/calendar read (and draft); send_email and
  *  edit_calendar also allow sending and changing events, each one only after the user's yes. airtable reads
  *  the user's Airtable bases; edit_airtable also creates, updates and deletes records and adds comments, each after a yes. */
-export type Access = 'email' | 'calendar' | 'send_email' | 'edit_calendar' | 'airtable' | 'edit_airtable';
+export type Access = string;
+/** Old grant names, still accepted: they mean "<connector>:read" or "<connector>:edit". */
+export const LEGACY_ACCESS: Record<string, string> = {
+  email: 'gmail:read',
+  send_email: 'gmail:edit',
+  calendar: 'google_calendar:read',
+  edit_calendar: 'google_calendar:edit',
+  airtable: 'airtable:read',
+  edit_airtable: 'airtable:edit',
+};
+
+/** How much agents may do with one connector (Settings › Connectors). */
+export type ConnectorMode = 'off' | 'read' | 'edit';
+/** Where a tool falls: runs freely, waits for the user's OK, or is never available. */
+export type ToolClass = 'read' | 'ask' | 'never';
+export interface ConnectorPref {
+  mode: ConnectorMode;
+  /** The user's own sorting of particular tools, over Chief's. */
+  overrides?: Record<string, ToolClass>;
+}
+/** One connector as Settings shows it (its tools are fetched when the row is opened). */
+export interface ConnectorSummary {
+  id: string;
+  name: string;
+  /** chatgpt: a ChatGPT app (through Codex); codex: an MCP server in Codex's config; claude: a claude.ai connector; custom: one the user added. */
+  sources: ('chatgpt' | 'codex' | 'claude' | 'custom')[];
+  /** hub: Chief calls it itself, so any agent can use it. claude: only inside a Claude agent. */
+  route: 'hub' | 'claude';
+  mode: ConnectorMode;
+  counts: Record<ToolClass, number>;
+  customId?: string;
+  error?: string;
+}
+export interface ConnectorToolInfo {
+  name: string;
+  description: string;
+  /** Chief's own sorting, and the one in effect (the user's, if they moved it). */
+  auto: ToolClass;
+  cls: ToolClass;
+  readOnly?: boolean;
+  destructive?: boolean;
+}
 /** The read connectors a user can switch on in Settings (each with a send/edit variant above). */
 export type Connector = 'email' | 'calendar' | 'airtable';
 
@@ -321,7 +362,9 @@ export interface Settings {
   /** Same choices, for phones that signed up for notifications. */
   phoneNotifications: 'all' | 'scheduled' | 'off';
   /** Which of the user's connectors Chief may read and grant to agents. */
+  /** Before per-connector settings: Gmail, Calendar and Airtable on or off. Read once, to fill connectorPrefs. */
   connectors: Record<Connector, boolean>;
+  connectorPrefs: Record<string, ConnectorPref>;
   /** Devices allowed to open Chief through Tailscale, besides this Mac. */
   trustedDevices: Device[];
   /** risky: agents wait for the user's yes before risky steps. off: they never ask (risky steps are
@@ -534,7 +577,10 @@ export interface AppState {
   /** This Mac's own Tailscale device id; it is always allowed. */
   thisDevice: string;
   /** Connectors that are switched on and were found connected in the user's Claude account. */
-  connectorsReady: Access[];
+  /** Connectors switched on (read or edit) and reachable right now: their ids. */
+  connectorsReady: string[];
+  /** Every connector Chief found, for Settings. */
+  connectorCatalog: ConnectorSummary[];
   /** Devices signed up for phone notifications. */
   pushDevices: { id: string; name: string; createdAt: number }[];
   mock: boolean;

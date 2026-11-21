@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Bell, Bot, Brain, Cpu, Mail, RefreshCw, ShieldCheck, Trash2, Workflow, X } from 'lucide-react';
+import { Bell, Bot, Brain, Cpu, Mail, Plug, RefreshCw, ShieldCheck, Trash2, Workflow, X } from 'lucide-react';
 import type { AppState, RealProvider, Settings } from '../shared/types';
 import { api } from './store';
 import { PhoneSettings } from './PhoneSettings';
 import { BotSettings } from './BotSettings';
 import { N8nSettings } from './N8nSettings';
 import { ApprovalHistory } from './Approvals';
+import { ConnectorSettings } from './Connectors';
 import { ModelPicker } from './ModelPicker';
 import { enabledModels, modelState, catalog, isOn } from '../shared/models';
 
@@ -43,7 +44,7 @@ type Section = 'models' | 'safety' | 'email' | 'phone' | 'bots' | 'n8n' | 'memor
 const SECTIONS: { id: Section; title: string; icon: typeof Cpu }[] = [
   { id: 'models', title: 'Models', icon: Cpu },
   { id: 'safety', title: 'Safety', icon: ShieldCheck },
-  { id: 'email', title: 'Connectors', icon: Mail },
+  { id: 'email', title: 'Connectors', icon: Plug },
   { id: 'phone', title: 'Phone & alerts', icon: Bell },
   { id: 'bots', title: 'Bots', icon: Bot },
   { id: 'n8n', title: 'n8n', icon: Workflow },
@@ -456,37 +457,7 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
           {section === 'bots' && !app.mock && <BotSettings app={app} />}
           {section === 'n8n' && !app.mock && <N8nSettings app={app} />}
 
-          {section === 'email' && (<>
-          <h3>Email, calendar and Airtable</h3>
-          <p className="hint">
-            From the connectors in your Claude account. Chief can read them and save Gmail drafts. Sending email and changing events or
-            Airtable records is done by an agent Chief grants it to for one task, and each one waits for your OK. Disconnect them on
-            claude.ai under Settings › Connectors.
-          </p>
-          <div className="connectors">
-            {(
-              [
-                ['email', 'Gmail', 'Read email, save drafts'],
-                ['calendar', 'Google Calendar', 'Read events'],
-                ['airtable', 'Airtable', 'Read bases and records; changes need your OK'],
-              ] as const
-            ).map(([k, name, what]) => {
-              const on = s.connectors[k];
-              const ready = app.connectorsReady.includes(k);
-              return (
-                <label key={k} className="connector">
-                  <input type="checkbox" checked={on} onChange={(e) => save({ connectors: { ...s.connectors, [k]: e.target.checked } })} />
-                  <span className="grow">
-                    <b>{name}</b>
-                    <small>{what}</small>
-                  </span>
-                  <span className={`connector-state ${on && ready ? 'ok' : ''}`}>{!on ? 'Off' : ready ? 'Connected' : 'Not connected'}</span>
-                </label>
-              );
-            })}
-          </div>
-
-          </>)}
+          {section === 'email' && <ConnectorSettings app={app} />}
 
           {section === 'phone' && (<>
           <PhoneSettings app={app} phoneNotifications={s.phoneNotifications} onPhoneNotifications={(v) => save({ phoneNotifications: v })} />

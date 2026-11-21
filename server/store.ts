@@ -53,6 +53,7 @@ const defaultSettings: Settings = {
   notifications: 'scheduled',
   phoneNotifications: 'scheduled',
   connectors: { email: true, calendar: true, airtable: true },
+  connectorPrefs: {},
   trustedDevices: [],
   approvals: 'risky',
   approvalTimeoutMin: 30,
@@ -117,6 +118,7 @@ function load(): AppState {
       ...defaultSettings,
       ...(saved.settings ?? {}),
       connectors: { ...defaultSettings.connectors, ...(saved.settings?.connectors ?? {}) },
+      connectorPrefs: { ...(saved.settings?.connectorPrefs ?? {}) },
       checkins: { ...defaultSettings.checkins, ...(saved.settings?.checkins ?? {}) },
       paused: { ...(saved.settings?.paused ?? {}) },
       models: withModels(saved.settings),
@@ -144,6 +146,7 @@ function load(): AppState {
     remote: { installed: false, running: false, host: '', https: false, serving: false, url: '', detail: 'checking…' },
     pushDevices: [],
     connectorsReady: [],
+    connectorCatalog: [],
     deviceRequests: [],
     thisDevice: '',
     mock: MOCK,
@@ -174,7 +177,7 @@ bus.setMaxListeners(200);
 let saveTimer: NodeJS.Timeout | null = null;
 function writeState() {
   saveTimer = null;
-  const { health: _h, mock: _m, remote: _r, pushDevices: _p, connectorsReady: _c, deviceRequests: _d, thisDevice: _t, bot: _b, botWebhook: _w, n8n: _n8, playbooks: _pb, nextCheckin: _nc, search: _se, notebooks: _nb, ...persisted } = state;
+  const { health: _h, mock: _m, remote: _r, pushDevices: _p, connectorsReady: _c, connectorCatalog: _cc, deviceRequests: _d, thisDevice: _t, bot: _b, botWebhook: _w, n8n: _n8, playbooks: _pb, nextCheckin: _nc, search: _se, notebooks: _nb, ...persisted } = state;
   // Bot messages in the queue aren't kept: on restart they're answered as failed.
   persisted.pmInbox = state.pmInbox.filter((i) => i.kind !== 'bot');
   const tmp = STATE_FILE + '.tmp';

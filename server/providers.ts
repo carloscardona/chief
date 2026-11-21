@@ -46,6 +46,8 @@ export interface TurnOpts {
   access?: Access[];
   /** Workers: route permission requests to Chief's approval inbox. */
   gate?: { gateUrl: string; hookCommand: string } | null;
+  /** Chief's connector proxy (connectorHub.ts): the connector tools this agent may use, any provider. */
+  connectorsUrl?: string | null;
   /** Chief's n8n tools, for a worker allowed to build or fix workflows. */
   n8nUrl?: string | null;
   /** How long Claude Code waits on Chief's approval tool before giving up. */
@@ -94,6 +96,8 @@ export function claudeArgs(o: TurnOpts): string[] {
       );
   }
   const gateServer = gate ? { gate: { type: 'http', url: gate.gateUrl } } : {};
+  // Chief's connector proxy: it asks the user before changes itself, so its tools are pre-approved here.
+  const conn = o.connectorsUrl ? { connectors: { type: 'http', url: o.connectorsUrl } } : {};
   args.push(o.resume ? '--resume' : '--session-id', o.sessionId!);
   // "--model=<id>": an id can never be read as an option of its own.
   if (o.model) {
@@ -114,14 +118,15 @@ export function claudeArgs(o: TurnOpts): string[] {
   // get them: they don't use the Claude login.
   if (local && o.role === 'worker') {
     args.push('--tools', LOCAL_WORKER_TOOLS);
-    const own = { ...(o.webMcpUrl ? { web: { type: 'http', url: o.webMcpUrl } } : {}), ...gateServer };
+    const own = { ...(o.webMcpUrl ? { web: { type: 'http', url: o.webMcpUrl } } : {}), ...gateServer, ...conn };
     args.push('--strict-mcp-config', '--mcp-config', JSON.stringify({ mcpServers: own }));
-    if (o.webMcpUrl) args.push('--allowedTools', 'mcp__web__fetch_url,mcp__web__search_web');
+    const allowed = [...(o.webMcpUrl ? ['mcp__web__fetch_url', 'mcp__web__search_web'] : []), ...(o.connectorsUrl ? ['mcp__connectors'] : [])];
+    if (allowed.length) args.push('--allowedTools', allowed.join(','));
   }
   if (o.role === 'pm') {
     // The PM only delegates: it gets Chief's tools, read-only built-ins and whatever connectors
     // it was granted (read-only), and none of the user's plugins or hooks.
-    const own = { chief: { type: 'http', url: o.mcpUrl } };
+    const own = { chief: { type: 'http', url: o.mcpUrl }, ...conn };
     const c = local
       ? { args: ['--strict-mcp-config', '--mcp-config', JSON.stringify({ mcpServers: own })], allowed: [], granted: [] }
       : claudeConnectorArgs(own, o.access ?? []);
@@ -130,12 +135,12 @@ export function claudeArgs(o: TurnOpts): string[] {
     const settings = c.granted.length
       ? ['--setting-sources', 'user', '--settings', JSON.stringify({ disableAllHooks: true }), '--disable-slash-commands']
       : ['--setting-sources', ''];
-    args.push('--include-partial-messages', ...settings, ...c.args, '--tools', pmTools, '--allowedTools', ['mcp__chief', pmTools, ...c.allowed].join(','));
+    args.push('--include-partial-messages', ...settings, ...c.args, '--tools', pmTools, '--allowedTools', ['mcp__chief', ...(o.connectorsUrl ? ['mcp__connectors'] : []), pmTools, ...c.allowed].join(','));
   } else if (!local) {
-    const own = { ...gateServer, ...(o.n8nUrl ? { n8n: { type: 'http', url: o.n8nUrl } } : {}) };
+    const own = { ...gateServer, ...(o.n8nUrl ? { n8n: { type: 'http', url: o.n8nUrl } } : {}), ...conn };
     const c = claudeConnectorArgs(own, o.access ?? []);
     args.push(...c.args);
-    const allowed = [...c.allowed, ...(o.n8nUrl ? ['mcp__n8n'] : [])];
+    const allowed = [...c.allowed, ...(o.n8nUrl ? ['mcp__n8n'] : []), ...(o.connectorsUrl ? ['mcp__connectors'] : [])];
     if (allowed.length) args.push('--allowedTools', allowed.join(','));
   }
   if (o.role === 'pm') {
@@ -172,6 +177,12 @@ function codexArgs(o: TurnOpts): string[] {
     args.push('--dangerously-bypass-approvals-and-sandbox');
   } else {
     args.push('--sandbox', 'workspace-write');
+  }
+  // Connectors reach Codex only through Chief's proxy (its own apps stay off): Chief asks the user
+  // before each change, so Codex runs the tools without asking, and waits as long as an approval can.
+  if (o.connectorsUrl) {
+    const wait = Math.max(240, Math.ceil((o.approvalWaitMs ?? 0) / 1000));
+    args.push('-c', `mcp_servers.connectors.url="${o.connectorsUrl}"`, '-c', 'mcp_servers.connectors.default_tools_approval_mode="approve"', '-c', `mcp_servers.connectors.tool_timeout_sec=${wait}`);
   }
   // Codex has no system-prompt flag, so the brief rides along on the first message.
   const prompt = o.resume ? o.prompt : `${o.systemPrompt}\n\n---\n\n${o.prompt}`;

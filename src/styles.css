@@ -2353,6 +2353,123 @@ p {
   color: var(--text);
 }
 
+/* Settings › Connectors */
+.connector-tools-bar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 8px 0;
+}
+.connector-filter {
+  flex: 1;
+  min-width: 0;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 9px;
+  font-size: 13px;
+  color: var(--text);
+}
+.connector-row + .connector-row {
+  border-top: 1px solid var(--line);
+}
+.connector-row {
+  padding: 8px 12px;
+}
+.connector-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.connector-name {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+  flex: 1 1 220px;
+  min-width: 0;
+  text-align: left;
+  font-size: 13px;
+  color: var(--text);
+}
+.connector-name .chev {
+  transition: transform 0.15s;
+  align-self: center;
+}
+.connector-name .chev.open {
+  transform: rotate(90deg);
+}
+.connector-name small {
+  color: var(--text-3);
+  font-size: 11.5px;
+}
+.connector-row:not(.on) .connector-name b {
+  color: var(--text-2);
+}
+.connector-mode {
+  flex: 0 0 auto;
+}
+.connector-mode button {
+  padding: 3px 8px;
+  white-space: nowrap;
+}
+.connector-body {
+  margin: 8px 0 4px 18px;
+}
+.tool-group {
+  margin-top: 8px;
+}
+.tool-group-title {
+  font-size: 11.5px;
+  color: var(--text-3);
+  margin-bottom: 3px;
+}
+.tool-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 0;
+}
+.tool-name {
+  font: 12px/1.4 var(--mono);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.tool-name em {
+  color: var(--accent);
+  font-style: normal;
+}
+.tool-line select {
+  flex: none;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--text);
+  font-size: 12px;
+  padding: 2px 4px;
+}
+.add-server {
+  margin-top: 10px;
+}
+.add-server-form {
+  margin-top: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: var(--raised);
+}
+.add-server-form .field {
+  margin-bottom: 8px;
+}
+@media (max-width: 560px) {
+  .connector-mode {
+    width: 100%;
+  }
+}
+
 /* Usage limits */
 .dot-warn {
   background: var(--accent);

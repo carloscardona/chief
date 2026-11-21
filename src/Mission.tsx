@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ArrowRightLeft, Bot, Zap, CalendarDays, Clock, Coins, Cpu, Folder, Gauge, Mail, Sheet, Split, Trash2, Wrench, X } from 'lucide-react';
-import { ACCESS_TEXT } from '../shared/describe';
-import type { Agent, AppState, Task } from '../shared/types';
+import { accessText } from '../shared/describe';
+import type { Agent, AppState, ConnectorSummary, Task } from '../shared/types';
 import { fmtDuration, fmtTokens, modelLabel } from '../shared/describe';
 import { api, useNow } from './store';
 import { ERRANDS, ProviderMark, StatusPill, TaskIcon, finishedErrand, inView } from './bits';
@@ -156,6 +156,7 @@ export function Mission({
                 project={projectId ? undefined : app.projects.find((p) => p.id === a.projectId)?.name ?? 'Errand'}
                 task={app.tasks.find((t) => t.id === a.taskId)}
                 onOpen={() => onOpenAgent(a.id)}
+                catalog={app.connectorCatalog}
               />
             ))
           )}
@@ -231,7 +232,9 @@ function AgentCard({
   project,
   task,
   onOpen,
+  catalog,
 }: {
+  catalog?: ConnectorSummary[];
   agent: Agent;
   now: number;
   active: boolean;
@@ -303,9 +306,9 @@ function AgentCard({
           <span
             key={x}
             className="agent-access"
-            title={ACCESS_TEXT[x]?.title}
+            title={accessText(x, catalog).title}
           >
-            {x.includes('email') ? <Mail size={11} /> : x.includes('airtable') ? <Sheet size={11} /> : <CalendarDays size={11} />} {ACCESS_TEXT[x]?.tag ?? x}
+            {/gmail|email/.test(accessText(x).id) ? <Mail size={11} /> : /calendar/.test(accessText(x).id) ? <CalendarDays size={11} /> : <Sheet size={11} />} {accessText(x, catalog).tag}
           </span>
         ))}
         {a.startedAt && (
