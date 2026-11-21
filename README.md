@@ -7,6 +7,10 @@ back. You watch every agent and task live in one place instead of juggling threa
 Agents run through the **Claude Code** and **OpenAI Codex** command-line tools, so usage counts
 against the subscriptions those are signed in with. There are no API keys.
 
+<a href="docs/media/chief-intro.mp4"><img src="docs/media/chief-intro.jpg" alt="Chief in 40 seconds: one agent plans the work, picks a model for each job, moves work to Codex when Claude hits its limit, and waits for your OK on risky steps" width="100%"></a>
+
+▶ **[Watch Chief in 40 seconds](docs/media/chief-intro.mp4)**
+
 **What makes it different:**
 - **Your subscriptions, not API bills.** When one runs out, the work moves to another (Claude ↔
   Codex, or a free local model), with a structured handoff.
