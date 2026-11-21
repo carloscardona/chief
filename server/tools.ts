@@ -633,6 +633,17 @@ async function runN8n(a: RunArgs & { why?: string }) {
   return { status: 'still_running', message: 'It is taking a while. You will get the result in a later message; carry on meanwhile.' };
 }
 
+/** Local models have a small context (about 32k tokens): one big result can crowd out the task.
+ *  Results of the tools Chief serves them are cut to this, keeping the start and the end. */
+export const LOCAL_RESULT_CHARS = 6000;
+export function shrink(text: string, limit = LOCAL_RESULT_CHARS): string {
+  if (text.length <= limit) return text;
+  const head = Math.floor(limit * 0.7);
+  const tail = Math.floor(limit * 0.25);
+  const cut = text.length - head - tail;
+  return `${text.slice(0, head)}\n\n[… ${cut} characters cut here to fit your context. For a page, call fetch_url again with start=${head} (or a smaller max_chars) to read that part.]\n\n${text.slice(-tail)}`;
+}
+
 /** Tools served to local-model workers, which have no web access of their own. */
 export const workerTools: Record<string, Tool> = {
   fetch_url: {
@@ -641,11 +652,11 @@ export const workerTools: Record<string, Tool> = {
     schema: {
       url: str('Full address, starting with https://'),
       start: { type: 'number', description: 'Character offset to start from (default 0)' },
-      max_chars: { type: 'number', description: 'How much text to return, 1000–20000 (default 10000)' },
+      max_chars: { type: 'number', description: 'How much text to return, 1000–6000 (default 5000)' },
       include_links: { type: 'boolean', description: 'Also list the links on the page' },
     },
     required: ['url'],
-    run: ({ url, start, max_chars, include_links }) => fetchUrl(String(url), Number(start) || 0, Number(max_chars) || 10_000, !!include_links),
+    run: ({ url, start, max_chars, include_links }) => fetchUrl(String(url), Number(start) || 0, Math.min(Number(max_chars) || 5000, LOCAL_RESULT_CHARS), !!include_links),
   },
   search_web: {
     description:
@@ -717,7 +728,9 @@ async function rpc(msg: any, set: Record<string, Tool>, server: string): Promise
       });
     case 'tools/call':
       try {
-        const text = await callIn(set, msg.params?.name, msg.params?.arguments);
+        const raw = await callIn(set, msg.params?.name, msg.params?.arguments);
+        // Only local workers get workerTools; Chief's own tools (and Claude/Codex) are never cut.
+        const text = set === workerTools ? shrink(raw) : raw;
         return reply({ content: [{ type: 'text', text }] });
       } catch (e: any) {
         return reply({ content: [{ type: 'text', text: `Error: ${e?.message ?? e}` }], isError: true });

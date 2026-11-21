@@ -120,5 +120,26 @@ let limited = '';
 for (let i = 0; i < 25 && !limited; i++) limited = await fails_(() => search.searchWeb(`query number ${i}`, 5));
 t('rate limit: stops after 12 a minute', /Too many searches/.test(limited), limited);
 
+// ---- big results are cut for local workers only
+const tmod = await import('./tools.ts');
+const big = 'START ' + 'x'.repeat(20_000) + ' END';
+const cutText = tmod.shrink(big);
+t('shrink: keeps the start and the end, with a marker', cutText.length < 6300 && cutText.startsWith('START') && cutText.endsWith('END') && /characters cut here/.test(cutText), cutText.length);
+t('shrink: short results are untouched', tmod.shrink('hello') === 'hello');
+const callVia = async (h: any, name: string) => {
+  let body: any;
+  await h({ method: 'POST', body: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: {} } } }, { json: (o: any) => (body = o), status: () => ({ end() {} }), set: () => ({ end() {} }) });
+  return body.result.content[0].text as string;
+};
+(tmod.workerTools as any).big_test = { description: 'x', schema: {}, run: () => big };
+(tmod.tools as any).big_test = { description: 'x', schema: {}, run: () => big };
+t('a local worker gets the cut result', (await callVia(tmod.workerMcpHandler, 'big_test')).length < 6300);
+t("Chief's own tools aren't cut", (await callVia(tmod.mcpHandler, 'big_test')).length === big.length);
+delete (tmod.workerTools as any).big_test;
+delete (tmod.tools as any).big_test;
+const { workerSystem } = await import('./prompts.ts');
+const w = (provider: string) => workerSystem({ id: 'a', provider, cwd: '/tmp/x', access: [] } as any);
+t('local workers are told to keep output small; Claude and Codex workers aren\'t', /Pipe long command output/.test(w('local')) && !/Pipe long command output/.test(w('claude')) && !/Pipe long command output/.test(w('codex')));
+
 console.log(fails ? `\n${fails} failed` : '\nall passed');
 process.exit(fails ? 1 : 0);

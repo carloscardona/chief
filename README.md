@@ -40,6 +40,14 @@ and run one at a time. Chief serves them two web tools of its own: `search_web` 
 `fetch_url`, which reads a page and refuses localhost and private network addresses. Chief itself can run locally too, but a small model makes a poor
 manager.
 
+**Keeping results small.** A 32k context fills fast, so a big page or command output can push the
+task itself out. Results from Chief's two web tools are cut to about 6,000 characters for local
+agents, keeping the start and the end with a note saying how to read the rest (`fetch_url` also
+returns 5,000 characters at a time by default, instead of 10,000). Chief can't trim the output of the
+agent's own shell commands, so local agents are told to pipe long output through `head`, `tail` or
+`grep`, and to write big results to a file and read it in parts. Claude and Codex agents aren't
+affected.
+
 ## How it works
 
 ```
