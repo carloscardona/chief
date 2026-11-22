@@ -6,7 +6,7 @@ import express from 'express';
 import type { AgentEvent, RealProvider } from '../shared/types.ts';
 import { ALL_PROVIDERS, cleanModelPrefs, resetOffDefaults, validModelId } from '../shared/models.ts';
 import { addEvent, bus, changed, flush, loadProblem, readEvents, state, HOME } from './store.ts';
-import { botFileRoute, botRoutes, newKey, turnOff } from './bot.ts';
+import { botRoutes, newKey, turnOff } from './bot.ts';
 import { removeWebhook, saveWebhook, testWebhook } from './webhook.ts';
 import { deletePlaybook, markReviewed, playbookFile, writePlaybookFile } from './playbooks.ts';
 import { nextCheckin, runCheckin, startCheckins } from './checkins.ts';
@@ -18,8 +18,6 @@ import {
   backfillThreads,
   connectTools,
   deleteAgent,
-  rateAgent,
-  resetOutcomes,
   forgetThread,
   inBotTurn,
   resumeInterrupted,
@@ -34,8 +32,9 @@ import {
   userMessage,
 } from './agents.ts';
 import { fileDiff } from './checkpoints.ts';
-import { cleanUploads, resolveUpload, saveUpload, startUploadCleanup, uploadsUsage } from './uploads.ts';
-import { readUpload, recentFiles, resolveDownload, sendSafe } from './files.ts';
+import { startUploadCleanup } from './uploads.ts';
+import { rateAgent, resetOutcomes } from './outcomes.ts';
+import { filesRouter } from './files.ts';
 import { callTool, contextSize, mcpHandler, toolsVersion, warnIfLarge, workerMcpHandler } from './tools.ts';
 import { ACTIONS, isAction, openInTerminal } from './setup.ts';
 import { checkHealth, childEnv, killAll, testModel } from './providers.ts';
@@ -176,7 +175,6 @@ const BLOCKED_PAGE = (name: string) =>
 
 // Bots come in with their own key and reach only the bot inbox (bot.ts); the rules below don't
 // apply to them, and their key opens nothing else.
-app.post('/api/bot/files', botFileRoute);
 app.use('/api/bot', botRoutes);
 
 app.use(async (req, res, next) => {
@@ -203,10 +201,10 @@ app.use(async (req, res, next) => {
     }
     if (o !== host && !(remote && o === tailnet.host.toLowerCase())) return void res.status(403).end();
   }
-  // Uploads are raw bytes, not JSON. They carry a header a page on another site can't send
-  // without a preflight (which this server never answers), so they're as safe from forgery.
-  const upload = req.path === '/api/uploads' && req.headers['x-chief-upload'] === '1';
-  if (req.method !== 'GET' && req.method !== 'HEAD' && req.path.startsWith('/api/') && !req.is('application/json') && !upload) return void res.status(415).end();
+  // A page on another site can post forms and plain text here, but not JSON and not a custom
+  // header (both need a preflight, which this server never answers). Changes must carry one.
+  const forgeable = !req.is('application/json') && req.headers['x-chief-upload'] !== '1';
+  if (req.method !== 'GET' && req.method !== 'HEAD' && req.path.startsWith('/api/') && forgeable) return void res.status(415).end();
   next();
 });
 
@@ -347,59 +345,11 @@ const text = (req: express.Request) => {
   return t;
 };
 
-// Files attached in the chat: saved first (one request each, raw bytes), then named in /api/chat.
-app.post('/api/uploads', readUpload, (req, res) => {
-  try {
-    const thread = req.query.thread ? String(req.query.thread) : undefined;
-    if (!Buffer.isBuffer(req.body)) throw new Error('No file came through.');
-    res.json(saveUpload(thread, req.query.name, req.body));
-  } catch (e: any) {
-    res.status(400).json({ error: e?.message ?? String(e) });
-  }
-});
-app.get('/api/uploads/:thread/:name', (req, res) => {
-  try {
-    sendSafe(res, resolveUpload(req.params.thread, req.params.name), req.query.download === '1');
-  } catch {
-    res.status(404).end();
-  }
-});
-// Files agents produced (or anything in a project folder or the workspaces), to open or save.
-app.get('/api/files', (req, res) => {
-  try {
-    sendSafe(res, resolveDownload(req.query.path), req.query.download === '1');
-  } catch (e: any) {
-    res.status(404).json({ error: e?.message ?? 'That file isn’t available.' });
-  }
-});
-app.get(
-  '/api/projects/:id/files',
-  wrap((req) => recentFiles(req.params.id)),
-);
-// Settings › Safety › Files: how much the uploads take, and deleting old ones now.
-app.get(
-  '/api/uploads-usage',
-  wrap(() => uploadsUsage()),
-);
-app.post(
-  '/api/uploads/clean',
-  wrap((req) => {
-    const days = Number(req.body?.days);
-    if (!Number.isFinite(days) || days < 1) throw new Error('Say how many days of uploads to keep (1 or more).');
-    return cleanUploads(Math.round(days));
-  }),
-);
+app.use('/api', filesRouter);
 
 app.post(
   '/api/chat',
-  wrap((req) =>
-    userMessage(
-      String(req.body?.text ?? '').trim() || (Array.isArray(req.body?.files) && req.body.files.length ? '' : text(req)),
-      req.body?.playbook ? String(req.body.playbook) : undefined,
-      req.body?.thread ? String(req.body.thread) : undefined,
-      Array.isArray(req.body?.files) ? req.body.files.map(String) : [],
-    ),
-  ),
+  wrap((req) => userMessage(String(req.body?.text ?? ''), req.body?.playbook ? String(req.body.playbook) : undefined, req.body?.thread ? String(req.body.thread) : undefined, req.body?.files)),
 );
 app.post(
   '/api/pm/stop',

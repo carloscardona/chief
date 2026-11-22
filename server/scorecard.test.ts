@@ -97,7 +97,6 @@ const list: O[] = [
   mk('research', 'openrouter', 'cheap', { verdict: 'bad', by: 'user', usd: 0.02 }),
   mk('research', 'openrouter', 'cheap', { status: 'failed', usd: 0.01 }),
   mk('research', 'codex', 'gpt', { fellBack: true, verdict: 'bad', by: 'user' }),
-  mk('research', 'local', 'qwen', { status: 'limit' }),
   mk('coding', 'codex', 'gpt', { verdict: 'good', by: 'user', minutes: 5 }),
   mk('coding', 'claude', 'sonnet', { updatedAt: now - 100 * day, at: now - 100 * day, verdict: 'bad', by: 'user' }),
 ];
@@ -110,7 +109,7 @@ t(
 );
 t('counts good, bad and failed', row('research', 'sonnet')?.good === 2 && row('research', 'cheap')?.bad === 1 && row('research', 'cheap')?.failed === 1);
 t('averages steps and adds up cost', row('research', 'sonnet')?.avgSteps === 15 && row('research', 'cheap')?.usd === 0.03);
-t('fallback runs and usage-limit stops don’t count', !row('research', 'gpt') && !row('research', 'qwen'));
+t('fallback runs don’t count against the model', !row('research', 'gpt'));
 t('older than 90 days doesn’t count', !row('coding', 'sonnet'));
 t(
   'research first, best model first',

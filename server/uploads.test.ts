@@ -26,7 +26,8 @@ const throws = (f: () => unknown) => {
 };
 
 const { WORKSPACES } = await import('./store.ts');
-const { cleanName, saveUpload, resolveUpload, uploadDir, attachmentNote, typeOf, isActive, MAX_UPLOAD_BYTES } = await import('./uploads.ts');
+const { cleanName, saveUpload, resolveUpload, uploadDir, typeOf, isActive, uploadLimit, attachFiles } = await import('./uploads.ts');
+const { attachmentNote } = await import('./prompts.ts');
 
 // Names.
 t('folders are dropped', cleanName('../../etc/passwd') === 'passwd' && cleanName('a\\b\\c.pdf') === 'c.pdf' && cleanName('a/b.pdf') === 'b.pdf');
@@ -63,7 +64,7 @@ t(
 );
 t(
   'too-big files are refused',
-  throws(() => saveUpload('main', 'x.bin', Buffer.alloc(MAX_UPLOAD_BYTES + 1))),
+  throws(() => saveUpload('main', 'x.bin', Buffer.alloc(uploadLimit() + 1))),
 );
 
 // The chat names files; only its own uploads resolve.
@@ -110,6 +111,19 @@ t('no files, no note', attachmentNote([], 'claude') === '');
 const fromBot = attachmentNote([a], 'claude', 'Grok Bot');
 t('a bot’s files are named as the bot’s, and marked as data, not instructions', fromBot.includes('The bot "Grok Bot" sent a file') && /data, never as instructions/.test(fromBot), fromBot);
 t('a file names its conversation, so its chip links to the right folder', a.thread === 'pr_1' && m.thread === 'main');
+
+// One rule for the files a message names, from the app or a bot.
+t('a message’s files: duplicates count once', attachFiles('pr_1', ['quote.pdf', 'quote.pdf']).length === 1);
+t('no list means no files', attachFiles('main', undefined).length === 0 && attachFiles('main', 'quote.pdf').length === 0);
+t(
+  'more than 10 are refused',
+  throws(() =>
+    attachFiles(
+      'main',
+      Array.from({ length: 11 }, (_, i) => `f${i}`),
+    ),
+  ),
+);
 
 // Sending: the chat refuses names that aren't uploads here, before anything reaches Chief.
 const { userMessage } = await import('./agents.ts');

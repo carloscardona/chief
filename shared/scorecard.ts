@@ -2,6 +2,7 @@
 // worker) and the verdicts the user or Chief gave. Chief sees it in its snapshot when it picks a
 // model for a new worker; the user sees it in Settings › Models.
 import type { JobKind, Outcome } from './types.ts';
+import { fmtUsd } from './spending.ts';
 
 export const WINDOW_DAYS = 90;
 /** Only the newest runs of each model on each kind of job count, so old results fade out. */
@@ -15,7 +16,6 @@ export interface ScoreRow {
   good: number;
   bad: number;
   failed: number;
-  stopped: number;
   avgSteps: number;
   avgMinutes: number;
   usd: number;
@@ -46,12 +46,12 @@ export function applyVerdict(o: Outcome, verdict: 'good' | 'bad' | null, by: 'us
 const score = (r: ScoreRow) => (r.good - r.bad - r.failed) / Math.max(1, r.runs);
 
 /** Rows per kind of job and model, best first within each kind. Runs that only landed on a model
- *  because the chosen provider was out (fellBack), or that stopped at a usage limit, don't count. */
+ *  because the chosen provider was out (fellBack) don't count. */
 export function scorecard(outcomes: Outcome[] | undefined, now = Date.now()): ScoreRow[] {
   const since = now - WINDOW_DAYS * 86_400_000;
   const groups = new Map<string, Outcome[]>();
   for (const o of outcomes ?? []) {
-    if (!o || o.fellBack || o.status === 'limit' || (o.updatedAt || o.at) < since) continue;
+    if (!o || o.fellBack || (o.updatedAt || o.at) < since) continue;
     const key = `${o.kind}\u0000${o.provider}\u0000${o.model}`;
     const g = groups.get(key);
     if (g) g.push(o);
@@ -70,7 +70,6 @@ export function scorecard(outcomes: Outcome[] | undefined, now = Date.now()): Sc
       good: recent.filter((o) => o.verdict === 'good').length,
       bad: recent.filter((o) => o.verdict === 'bad').length,
       failed: recent.filter((o) => o.status === 'failed' && o.verdict !== 'good').length,
-      stopped: recent.filter((o) => o.status === 'stopped').length,
       avgSteps: Math.round(sum((o) => o.steps) / n),
       avgMinutes: Math.round((sum((o) => o.minutes) / n) * 10) / 10,
       usd: Math.round(sum((o) => o.usd) * 1e4) / 1e4,
@@ -80,8 +79,6 @@ export function scorecard(outcomes: Outcome[] | undefined, now = Date.now()): Sc
   const order = (k: string) => ['research', 'coding', 'writing', 'data', 'lookup', 'other'].indexOf(k);
   return rows.sort((a, b) => order(a.kind) - order(b.kind) || score(b) - score(a) || b.runs - a.runs || b.lastAt - a.lastAt);
 }
-
-const money = (n: number) => (n === 0 ? '$0' : n < 0.01 ? `$${n.toFixed(4)}` : `$${n.toFixed(2)}`);
 
 /** The line Chief reads: per kind of job, each model's record, best first. A model shows once it
  *  has two runs of that kind, or one that someone rated. Capped so the snapshot stays small. */
@@ -93,7 +90,7 @@ export function trackRecordLine(rows: ScoreRow[], maxChars = 1800): string {
     const parts = [`${r.runs} run${r.runs === 1 ? '' : 's'}`, `${r.good} good`, `${r.bad} bad`];
     if (r.failed) parts.push(`${r.failed} failed`);
     parts.push(`~${r.avgSteps} steps`, `~${r.avgMinutes} min`);
-    if (r.usd > 0) parts.push(`${money(r.usd)} total`);
+    if (r.usd > 0) parts.push(`${fmtUsd(r.usd)} total`);
     const list = byKind.get(r.kind) ?? [];
     list.push(`${r.provider}:${r.model} (${parts.join(', ')})`);
     byKind.set(r.kind, list);

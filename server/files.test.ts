@@ -39,7 +39,7 @@ const refused = (f: () => unknown) => {
 
 const { state, WORKSPACES } = await import('./store.ts');
 const { resolveDownload, recentFiles } = await import('./files.ts');
-const { saveUpload, cleanUploads, uploadLimit, tooBig, uploadsUsage } = await import('./uploads.ts');
+const { saveUpload, cleanUploads, uploadLimit, uploadsUsage } = await import('./uploads.ts');
 
 // Downloads.
 const ok = resolveDownload(path.join(proj, 'out', 'plan.pdf'));
@@ -82,7 +82,7 @@ t(
 
 // The size setting.
 state.settings.uploadLimitMb = 1;
-t('the limit follows the setting', uploadLimit() === 1024 * 1024 && tooBig(2 * 1024 * 1024) && !tooBig(1000) && !tooBig(undefined));
+t('the limit follows the setting', uploadLimit() === 1024 * 1024);
 t(
   'a file over it is refused',
   refused(() => saveUpload('main', 'big.bin', Buffer.alloc(1024 * 1024 + 1))),

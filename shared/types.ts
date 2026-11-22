@@ -329,8 +329,8 @@ export interface Outcome {
   kind: JobKind;
   provider: Provider;
   model: string;
-  /** How its latest turn ended. */
-  status: 'done' | 'failed' | 'limit' | 'stopped';
+  /** How its latest turn ended. (A turn that hit a usage limit moves or waits; it isn't recorded.) */
+  status: 'done' | 'failed' | 'stopped';
   turns: number;
   /** Tool calls, all turns. */
   steps: number;
