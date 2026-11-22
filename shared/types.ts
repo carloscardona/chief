@@ -147,6 +147,8 @@ export interface Agent {
   modelWhy?: string;
   /** What kind of job this is, as Chief classed it (for the track record). */
   kind?: JobKind;
+  /** The conversation Chief started it from ('main' or a project id): its report goes back there. */
+  askedIn?: string;
   /** The playbook Chief was following when it started this agent. */
   playbook?: string;
   /** Set when a restart interrupted this worker mid-turn (or while queued): when it was last active. */

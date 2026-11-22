@@ -433,6 +433,8 @@ export function createWorker(opts: {
     // Started while Chief works for a bot message (its own turn, or handling a linked agent's report).
     botMessageIds: pmLinks.length ? [...pmLinks] : undefined,
     projectId: project?.id,
+    // A project Chief created in this same turn is where the work moved, so its reports go there.
+    askedIn: project && project.createdAt >= pmTurnAt ? undefined : state.pmActiveThread,
     taskId: opts.taskId,
     cwd,
     prompt: opts.prompt,
@@ -577,6 +579,10 @@ export function userMessage(text: string, playbook?: string, thread?: string, fi
   pmPump();
 }
 
+/** Where an agent's report goes: back to the conversation it was started from, so an answer to
+ *  something asked in the main chat comes back there even if the work is filed under a project. */
+export const reportThread = (a: Agent) => (a.askedIn === 'main' ? undefined : a.askedIn && threadFor(a.askedIn) === a.askedIn ? a.askedIn : a.projectId);
+
 /** An agent's report (or other news) for Chief. News about a project goes to that project's
  *  conversation, with a line in the main chat that opens it. */
 function notifyPM(text: string, label: string, links?: string[], projectId?: string) {
@@ -642,6 +648,8 @@ export function wakePM(text: string, label: string, projectId?: string) {
   pmPump();
 }
 
+/** When Chief's current turn started. */
+let pmTurnAt = 0;
 /** What Chief was working on in its current turn, to hand to another provider if this one runs out. */
 let pmItems: typeof pmInbox = [];
 let pmHeldSince = 0;
@@ -680,6 +688,7 @@ function pmPump() {
   enterThread(p, thread);
   changed();
   newTurn();
+  pmTurnAt = Date.now();
   pmItems = items;
   pmBotIds = items.flatMap((i) => (i.bot ? [i.bot.id] : []));
   // Follow-up work counts for the bot too, unless the user's own messages are in the same turn
@@ -1146,7 +1155,7 @@ function startTurn(agent: Agent, message: string, retried = false) {
           `Agent ${agent.id} "${agent.name}"${project ? ` (project ${project.id} "${project.name}")` : ''}${agent.taskId ? ` on task ${agent.taskId}` : ''} ${ok ? 'finished' : 'FAILED'}.\n${ok ? 'Its report' : 'Error'}:\n${body.length > 8000 ? body.slice(0, 8000) + '\n… (truncated; use get_agent for more)' : body}${filed ? `\n\n(${filed})` : ''}`,
           `${agent.name} ${ok ? 'finished' : 'failed'}`,
           agent.botMessageIds,
-          agent.projectId,
+          reportThread(agent),
         );
       }
       schedule();

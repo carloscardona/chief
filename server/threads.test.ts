@@ -267,5 +267,22 @@ t('… but not unrelated turns', !vg.some((e) => /call mom|Reminder set/.test(e.
 t('… marked as imported, in their original order and times', vg.every((e) => e.imported) && vg[0].ts === base);
 t('… and running it again adds nothing', backfillThreads() === 0 && readEvents(chatId(pid)).length === vg.length, n);
 
+// ---- a report goes back to the conversation the agent was started from
+{
+  const vegas = state.projects[0];
+  const was = state.pmActiveThread;
+  state.pmActiveThread = 'main';
+  const errand = agents.createWorker({ projectId: vegas.id, name: 'Errand', prompt: 'look something up' });
+  t('started in the main chat, filed under a project: report comes to the main chat', errand.askedIn === 'main' && agents.reportThread(errand) === undefined, agents.reportThread(errand));
+  state.pmActiveThread = vegas.id;
+  const own = agents.createWorker({ projectId: vegas.id, name: 'Own', prompt: 'project work' });
+  t('started in the project’s conversation: report goes there', agents.reportThread(own) === vegas.id);
+  t('an agent from before this change still reports to its project', agents.reportThread({ ...own, askedIn: undefined }) === vegas.id);
+  t('started in a project since deleted: its own project', agents.reportThread({ ...own, askedIn: 'pr_gone' }) === vegas.id);
+  for (const a of [errand, own]) agents.stopAgent?.(a.id);
+  state.agents = state.agents.filter((a) => a !== errand && a !== own);
+  state.pmActiveThread = was;
+}
+
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');
 process.exit(fails ? 1 : 0);

@@ -204,7 +204,9 @@ export const tools: Record<string, Tool> = {
     description:
       'Start a worker agent on a piece of work. It runs in the background in the project’s workspace with a full coding/research toolset; you are told when it finishes. The prompt is all it knows — make it complete and standalone.',
     schema: {
-      project_id: str('Project the work belongs to. Omit only for a one-off errand (in a project’s conversation, leaving it out means that project).'),
+      project_id: str(
+        'Project the work belongs to. Omit for a one-off errand or a general question (news, sports, weather) that isn’t about any project; in a project’s conversation, leaving it out means that project.',
+      ),
       task_id: str('Task this agent is doing, if any (marks the task in progress)'),
       name: str('Short role-like name shown to the user, e.g. "Flight researcher"'),
       prompt: str('The full brief: goal, context, constraints, what done looks like, what to report'),
