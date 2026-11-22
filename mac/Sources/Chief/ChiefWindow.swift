@@ -119,6 +119,17 @@ final class ChiefWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUID
         a.beginSheetModal(for: window) { _ in completionHandler() }
     }
 
+    // The chat's 📎 (an <input type="file">): WebKit shows no file picker unless the app does.
+    func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = parameters.allowsMultipleSelection
+        panel.message = "Choose files for Chief"
+        panel.prompt = "Attach"
+        panel.beginSheetModal(for: window) { completionHandler($0 == .OK ? panel.urls : nil) }
+    }
+
     /// "drag": the mouse went down on an empty part of a top bar, so move the window with it.
     /// "zoom": a double-click there, which does what the user chose for title bars (zoom or minimize).
     func pageSaid(_ body: Any) {
