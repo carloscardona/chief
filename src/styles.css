@@ -98,6 +98,19 @@ h3,
 p {
   margin: 0;
 }
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+p,
+li,
+.msg-pm,
+.msg-user > div,
+.row-text,
+.row-brief {
+  text-wrap: pretty;
+}
 ::selection {
   background: var(--accent-soft);
 }
@@ -359,6 +372,16 @@ p {
   border: 1px solid var(--line-strong);
   color: var(--text-2);
   white-space: nowrap;
+  transition:
+    background-color 0.15s,
+    color 0.15s,
+    transform 0.1s;
+}
+.btn:not(:disabled):active,
+.icon-btn:active,
+.attach-btn:active,
+.attach-x:active {
+  transform: scale(0.96);
 }
 .btn:hover {
   background: var(--raised-2);
@@ -400,6 +423,10 @@ p {
   border-radius: 7px;
   color: var(--text-3);
   flex: none;
+  transition:
+    background-color 0.15s,
+    color 0.15s,
+    transform 0.1s;
 }
 .icon-btn:hover {
   background: var(--raised-2);
@@ -662,7 +689,7 @@ p {
   gap: 8px;
   background: var(--raised);
   border: 1px solid var(--line-strong);
-  border-radius: 16px;
+  border-radius: 18px;
   padding: 8px 8px 8px 16px;
   transition:
     border-color 0.15s,
@@ -702,7 +729,7 @@ p {
   opacity: 0.3;
 }
 .send:not(:disabled):active {
-  transform: scale(0.94);
+  transform: scale(0.96);
 }
 .send.stop {
   background: var(--raised-2);
@@ -853,6 +880,7 @@ p {
   margin-top: 14px;
 }
 .spend-line {
+  font-variant-numeric: tabular-nums;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1270,6 +1298,7 @@ p {
   margin-top: 6px;
   font-size: 12px;
   color: var(--text-3);
+  font-variant-numeric: tabular-nums;
 }
 .drawer-sub span:not(:last-child)::after {
   content: '·';
@@ -1544,6 +1573,26 @@ p {
 .provider-row .grow span {
   font-size: 11.5px;
   color: var(--text-3);
+}
+@media (max-width: 560px) {
+  /* Narrow screens: the name gets its own line and the buttons wrap under it, instead of squeezing it to a word per line */
+  .provider-row {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+  .provider-row .grow {
+    flex-basis: calc(100% - 18px);
+  }
+  .provider-row > .dot {
+    align-self: flex-start;
+    margin-top: 7px; /* centred on the name's first line */
+  }
+  .provider-row .grow + .btn {
+    margin-left: 10px; /* button text lines up with the name: 7px dot + 11px gap − 8px button padding */
+  }
+  .provider-row .provider-detail {
+    margin-left: auto;
+  }
 }
 .provider-detail {
   font-size: 12px;
@@ -4019,6 +4068,10 @@ p {
 
 /* File uploads: chips above the chat box, the drop overlay, files on sent messages */
 .attach-btn {
+  transition:
+    background-color 0.15s,
+    color 0.15s,
+    transform 0.1s;
   align-self: flex-end;
   display: grid;
   place-items: center;
@@ -4062,6 +4115,14 @@ p {
   object-fit: cover;
   border-radius: 5px;
   flex: none;
+  outline: 1px solid oklch(1 0 0 / 0.1);
+  outline-offset: -1px;
+}
+@media (prefers-color-scheme: light) {
+  .attach-chip img,
+  .msg-file img {
+    outline-color: oklch(0 0 0 / 0.1);
+  }
 }
 .attach-chip.err {
   border-color: var(--red);
@@ -4078,6 +4139,7 @@ p {
   color: var(--text-2);
   font-size: 11.5px;
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 .attach-chip.err .attach-meta {
   color: var(--red);
@@ -4092,11 +4154,16 @@ p {
   transition: width 0.15s;
 }
 .attach-x {
+  position: relative;
   display: grid;
   place-items: center;
   width: 20px;
   height: 20px;
   border-radius: 6px;
+  transition:
+    background-color 0.15s,
+    color 0.15s,
+    transform 0.1s;
   color: var(--text-2);
   flex: none;
 }
@@ -4133,6 +4200,7 @@ p {
   padding: 4px;
 }
 .msg-file.image img {
+  border-radius: 6px;
   width: 160px;
   height: auto;
   max-height: 160px;
@@ -4185,7 +4253,7 @@ a.md-file:hover code {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 5px 0;
+  padding: 5px 4px; /* match the section heading's 4px inset so names and icons line up with it */
   border-bottom: 1px solid var(--line);
   font-size: 12.5px;
 }
@@ -4205,6 +4273,7 @@ a.md-file:hover code {
   color: var(--text-2);
   font-size: 11.5px;
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 .project-files h3 {
   display: flex;
@@ -4213,4 +4282,31 @@ a.md-file:hover code {
 }
 .project-files h3 .icon-btn {
   margin-left: auto;
+}
+
+/* Touch: controls reach a ~44px hit area without changing the desktop layout */
+@media (pointer: coarse) {
+  .icon-btn {
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+  }
+  .attach-x {
+    width: 32px;
+    height: 32px;
+  }
+  .attach-x::after {
+    content: '';
+    position: absolute;
+    inset: -6px;
+  }
+  .send,
+  .attach-btn {
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+  }
+  .composer {
+    border-radius: 20px;
+  }
 }
