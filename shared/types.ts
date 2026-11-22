@@ -491,6 +491,8 @@ export interface Settings {
   memoryReview: { on: boolean; at: string };
   /** After a restart, carry on with agents it interrupted (once each, if they were active in the last 6 hours). */
   resumeAfterRestart: boolean;
+  /** Look for a newer Chief on GitHub once a day (the downloaded app only). */
+  checkUpdates: boolean;
   /** Quiet hours: notifications (except reminders, and approvals if allowed) wait and arrive as one summary. Times are HH:MM, local. */
   quietHours: { on: boolean; from: string; to: string; approvals: 'through' | 'hold' };
   /** When the user finished (or skipped) the setup screen; 0 shows it. Installs from before it existed count as done. */
@@ -664,6 +666,8 @@ export interface AppState {
   uploads: UploadRecord[];
   /** Uploads the cleanup deleted: old messages show them as "Removed". Missing on servers before 0.1.6. */
   removedUploads: string[];
+  /** This version, and the newest release on GitHub when it was last checked. Missing before 0.1.8. */
+  update: UpdateInfo;
   memoryProposals: MemoryProposal[];
   /** Notifications held during quiet hours, sent as one summary when they end. */
   quietHeld: { title: string; body: string; reason: string; at: number; url?: string }[];
@@ -702,4 +706,19 @@ export interface AppState {
   /** Devices signed up for phone notifications. */
   pushDevices: { id: string; name: string; createdAt: number }[];
   mock: boolean;
+}
+
+/** What Chief knows about newer versions. */
+export interface UpdateInfo {
+  /** The version running now, e.g. "0.1.7". */
+  current: string;
+  /** The newest release on GitHub, when one is newer than `current`. */
+  latest?: string;
+  /** Its release page, to download it. */
+  url?: string;
+  checkedAt?: number;
+  /** Why the last check didn't work. */
+  problem?: string;
+  /** The version whose notice the user closed. */
+  dismissed?: string;
 }

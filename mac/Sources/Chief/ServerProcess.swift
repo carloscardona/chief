@@ -134,6 +134,8 @@ final class ServerProcess {
         env["PORT"] = String(Config.port)
         // Tells the server the app shows its notifications (no osascript banners, even before it connects).
         env["CHIEF_MAC_APP"] = "1"
+        // Its version, for "a new version is available" (the downloaded app has no package.json).
+        if let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String { env["CHIEF_VERSION"] = v }
         // The downloaded app serves its built interface; a developer build serves from source.
         if Config.isRelease { env["NODE_ENV"] = "production" }
         p.environment = env

@@ -105,6 +105,7 @@ const defaultSettings: Settings = {
   agentLimits: { minutes: 60, toolCalls: 250, costUsd: 5 },
   memoryReview: { on: true, at: '06:30' },
   resumeAfterRestart: true,
+  checkUpdates: true,
   quietHours: { on: false, from: '22:00', to: '07:00', approvals: 'through' },
   setupDoneAt: 0,
 };
@@ -182,6 +183,7 @@ function load(): AppState {
     botMessages: saved.botMessages ?? [],
     ledger: Array.isArray(saved.ledger) ? saved.ledger : [],
     spending: Array.isArray(saved.spending) ? saved.spending.filter((e: any) => e && typeof e.usd === 'number' && typeof e.at === 'number') : spendingFrom(saved.agents),
+    update: { current: '', dismissed: typeof saved.update?.dismissed === 'string' ? saved.update.dismissed : undefined },
     removedUploads: Array.isArray(saved.removedUploads) ? saved.removedUploads.filter((p: unknown) => typeof p === 'string') : [],
     uploads: Array.isArray(saved.uploads) ? saved.uploads.filter((u: any) => u && typeof u.path === 'string' && typeof u.at === 'number') : [],
     outcomes: Array.isArray(saved.outcomes) ? saved.outcomes.filter((o: any) => o && typeof o.agentId === 'string' && typeof o.at === 'number') : outcomesFrom(saved.agents),

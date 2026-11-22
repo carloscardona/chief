@@ -6,6 +6,7 @@ import { api, loadEvents, useStore } from './store';
 import { AttachList, FileChips, useAttachments } from './Attachments';
 import { ERRANDS, Logo, MD, providerName, toolIcon } from './bits';
 import type { Panels } from './layout';
+import { UpdateNotice } from './UpdateNotice';
 
 const EMPTY: AgentEvent[] = [];
 
@@ -239,6 +240,7 @@ export function Chat({
           </button>
         )}
       </header>
+      <UpdateNotice app={app} />
 
       <div
         className="chat-scroll"

@@ -4311,3 +4311,29 @@ a.md-file:hover code {
     border-radius: 20px;
   }
 }
+
+/* "Chief 0.1.8 is available": a slim bar under the chat's header. */
+.update-notice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px 6px 16px;
+  background: var(--accent-soft, var(--raised-2));
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+.update-notice > span {
+  flex: 1;
+  min-width: 0;
+  text-wrap: pretty;
+}
+.update-notice small {
+  color: var(--text-2);
+}
+.update-notice .btn {
+  white-space: nowrap;
+}
+/* Links styled as buttons (Download) aren't underlined. */
+a.btn {
+  text-decoration: none;
+}

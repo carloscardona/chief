@@ -33,6 +33,7 @@ import {
 } from './agents.ts';
 import { fileDiff } from './checkpoints.ts';
 import { startUploadCleanup } from './uploads.ts';
+import { checkForUpdate, dismissUpdate, startUpdateChecks } from './updates.ts';
 import { rateAgent, resetOutcomes } from './outcomes.ts';
 import { filesRouter } from './files.ts';
 import { callTool, contextSize, mcpHandler, toolsVersion, warnIfLarge, workerMcpHandler } from './tools.ts';
@@ -70,6 +71,7 @@ startN8n();
 startNotebooks();
 startBackups();
 startUploadCleanup();
+startUpdateChecks();
 startMemoryReview();
 // Chief's per-turn context: logged if it grows unusually large.
 setInterval(warnIfLarge, 10 * 60_000).unref();
@@ -401,6 +403,17 @@ app.post(
   wrap(() => resetOutcomes()),
 );
 app.post(
+  '/api/updates/check',
+  wrap(async () => {
+    await checkForUpdate();
+    return state.update;
+  }),
+);
+app.post(
+  '/api/updates/dismiss',
+  wrap((req) => dismissUpdate(req.body?.version)),
+);
+app.post(
   '/api/agents/:id/undo',
   wrap((req) => undoAgent(req.params.id)),
 );
@@ -505,6 +518,7 @@ app.post(
     if (b.models && typeof b.models === 'object') s.models = cleanModelPrefs(b.models, s.models);
     if (['duckduckgo', 'brave', 'off'].includes(b.localSearch)) s.localSearch = b.localSearch;
     if (typeof b.resumeAfterRestart === 'boolean') s.resumeAfterRestart = b.resumeAfterRestart;
+    if (typeof b.checkUpdates === 'boolean') s.checkUpdates = b.checkUpdates;
     if (b.quietHours && typeof b.quietHours === 'object') {
       const q = b.quietHours;
       const hhmm = (v: unknown, what: string) => {

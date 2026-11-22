@@ -5,6 +5,7 @@ import { api } from './store';
 import { Field, Seg } from './bits';
 import { TrackRecord } from './TrackRecord';
 import { FilesSettings } from './FilesSettings';
+import { UpdateSettings } from './UpdateSettings';
 import { PhoneSettings } from './PhoneSettings';
 import { BotSettings } from './BotSettings';
 import { N8nSettings } from './N8nSettings';
@@ -66,6 +67,7 @@ const LABEL: Partial<Record<keyof Settings, string>> = {
   localBaseUrl: 'LM Studio server',
   localSearch: 'Web search for local agents',
   resumeAfterRestart: 'Resume agents after a restart',
+  checkUpdates: 'Look for new versions',
   maxConcurrentAgents: 'Agents working at once',
   fallback: 'When a subscription runs out',
   autonomy: 'How much agents may do',
@@ -97,6 +99,7 @@ const SECTION_OF: Partial<Record<keyof Settings, Section>> = {
   notifications: 'phone',
   phoneNotifications: 'phone',
   checkins: 'phone',
+  checkUpdates: 'phone',
 };
 function show(k: keyof Settings, v: unknown): string {
   if (v === '' || v == null) return k === 'localModel' ? 'Auto' : 'CLI default';
@@ -119,6 +122,7 @@ function show(k: keyof Settings, v: unknown): string {
   };
   if (k === 'fallback' && v === 'off') return 'Wait for the reset';
   if (k === 'approvals' && v === 'off') return 'Don’t ask';
+  if (k === 'checkUpdates') return v ? 'Once a day' : 'Off';
   if (k === 'uploadLimitMb') return `${v} MB`;
   if (k === 'uploadsKeepDays') return Number(v) ? `${v} days` : 'Forever';
   if (k === 'approvalTimeoutMin') return Number(v) >= 60 ? `${Number(v) / 60} hour${Number(v) > 60 ? 's' : ''}` : `${v} min`;
@@ -668,6 +672,7 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
                     ]}
                   />
                 </Field>
+                <UpdateSettings app={app} s={s} save={save} />
               </>
             )}
 
