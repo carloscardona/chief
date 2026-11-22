@@ -3,7 +3,8 @@ import { ArrowLeft, ArrowRight, Check, ExternalLink, Terminal, TriangleAlert } f
 import type { AppState, ProviderHealth, Settings } from '../shared/types';
 import { api } from './store';
 import { Logo } from './bits';
-import { AUTONOMY, Field } from './Settings';
+import { AUTONOMY } from './Settings';
+import { Field } from './bits';
 import { ConnectorSettings } from './Connectors';
 import { SUGGESTIONS } from './Chat';
 import { PhoneChecklist } from './PhoneSetup';

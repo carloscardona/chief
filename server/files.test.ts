@@ -107,6 +107,7 @@ t('the usage counts recorded uploads', uploadsUsage().count === 4);
 t('0 keeps everything', cleanUploads(0, now).deleted === 0 && fs.existsSync(a.path));
 const r = cleanUploads(30, now);
 t('30 days: old uploads go', r.deleted === 2 && !fs.existsSync(a.path) && !fs.existsSync(d.path), r);
+t('and are listed as removed, for old messages', state.removedUploads.includes(a.path) && state.removedUploads.includes(d.path) && !state.removedUploads.includes(c.path));
 t('a recent one stays', fs.existsSync(b.path));
 t('one changed recently stays (something may be using it)', fs.existsSync(c.path));
 t('a file that isn’t an upload is never touched', fs.existsSync(unlisted));

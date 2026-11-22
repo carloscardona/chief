@@ -8,7 +8,7 @@ import express from 'express';
 import { WORKSPACES, state } from './store.ts';
 import { isSecretPath } from './policy.ts';
 import { findFiles } from './filesearch.ts';
-import { cleanUploads, isActive, overLimit, resolveUpload, saveUpload, typeOf, uploadLimit, uploadsUsage } from './uploads.ts';
+import { cleanUploads, isActive, overLimit, saveUpload, typeOf, uploadLimit, uploadsUsage } from './uploads.ts';
 
 const real = (p: string) => {
   try {
@@ -110,13 +110,6 @@ filesRouter.post(
     return saveUpload(req.query.thread ? String(req.query.thread) : undefined, req.query.name, req.body);
   }),
 );
-filesRouter.get('/uploads/:thread/:name', (req, res) => {
-  try {
-    sendSafe(res, resolveUpload(req.params.thread, req.params.name), req.query.download === '1');
-  } catch {
-    res.status(404).end();
-  }
-});
 // What agents produced (anything in a project folder or the workspaces), to open or save.
 filesRouter.get('/files', (req, res) => {
   try {

@@ -209,8 +209,6 @@ export type EventKind =
 export interface Attachment {
   /** Its name in the conversation's uploads folder. */
   name: string;
-  /** The conversation whose uploads folder holds it ('main' or a project id). */
-  thread?: string;
   /** Full path on the Mac. */
   path: string;
   size: number;
@@ -662,6 +660,8 @@ export interface AppState {
   outcomes: Outcome[];
   /** Files saved as uploads (from the app or a bot): the only files the upload cleanup deletes. */
   uploads: UploadRecord[];
+  /** Uploads the cleanup deleted: old messages show them as "Removed". Missing on servers before 0.1.6. */
+  removedUploads: string[];
   memoryProposals: MemoryProposal[];
   /** Notifications held during quiet hours, sent as one summary when they end. */
   quietHeld: { title: string; body: string; reason: string; at: number; url?: string }[];

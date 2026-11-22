@@ -97,7 +97,7 @@ export function saveUpload(thread: string | undefined, rawName: unknown, bytes: 
     state.uploads.push({ path: file, size: bytes.length, at: Date.now(), bot });
     if (state.uploads.length > KEEP_RECORDS) state.uploads.splice(0, state.uploads.length - KEEP_RECORDS);
     changed();
-    return { name, thread: thread && thread !== 'main' ? thread : 'main', path: file, size: bytes.length, type: typeOf(name) };
+    return { name, path: file, size: bytes.length, type: typeOf(name) };
   }
   throw new Error('Too many files with that name.');
 }
@@ -116,7 +116,7 @@ export function resolveUpload(thread: string | undefined, name: unknown): Attach
     throw new Error(`"${n}" isn't there any more; attach it again.`);
   }
   if (!st.isFile()) throw new Error(`"${n}" isn't a file you attached here.`);
-  return { name: n, thread: thread && thread !== 'main' ? thread : 'main', path: file, size: st.size, type: typeOf(n) };
+  return { name: n, path: file, size: st.size, type: typeOf(n) };
 }
 
 /** The files a message names (from the app or a bot): each must be an upload in that
@@ -152,6 +152,7 @@ export function cleanUploads(days = state.settings.uploadsKeepDays, now = Date.n
   const cutoff = now - days * 86_400_000;
   let deleted = 0;
   let bytes = 0;
+  const removed: string[] = [];
   const keep = state.uploads.filter((u) => {
     let st: fs.Stats;
     try {
@@ -165,6 +166,7 @@ export function cleanUploads(days = state.settings.uploadsKeepDays, now = Date.n
       fs.unlinkSync(u.path);
       deleted++;
       bytes += st.size;
+      removed.push(u.path);
       return false;
     } catch {
       return true;
@@ -172,6 +174,8 @@ export function cleanUploads(days = state.settings.uploadsKeepDays, now = Date.n
   });
   if (keep.length !== state.uploads.length) {
     state.uploads = keep;
+    // Old messages show these as "Removed" (the newest kept, so the list stays small).
+    state.removedUploads = [...state.removedUploads, ...removed].slice(-KEEP_RECORDS);
     changed();
   }
   return { deleted, bytes };

@@ -2,10 +2,10 @@ import { useEffect, useState } from 'react';
 import { Download, FolderOpen, RefreshCw } from 'lucide-react';
 import type { Project } from '../shared/types';
 import { fileUrl } from './bits';
+import { fmtSize } from '../shared/format';
 
 type Item = { path: string; rel: string; size: number; at: number };
 
-const size = (n: number) => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${Math.round(n / 1024)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
 const ago = (t: number) => {
   const m = Math.round((Date.now() - t) / 60_000);
   return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`;
@@ -42,7 +42,7 @@ export function ProjectFiles({ project, agentsBusy }: { project: Project; agents
               {f.rel}
             </a>
             <span className="pf-meta">
-              {size(f.size)} · {ago(f.at)}
+              {fmtSize(f.size)} · {ago(f.at)}
             </span>
             <a className="icon-btn ghost" href={fileUrl(f.path, true)} title={`Download ${f.rel}`}>
               <Download size={13} />

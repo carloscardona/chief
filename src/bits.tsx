@@ -155,3 +155,25 @@ export const ERRANDS = 'errands';
 export const inView = (pid: string | undefined, view: string | null) => (!view ? true : view === ERRANDS ? !pid : pid === view);
 /** Errand agents that have finished one way or another, so they can be cleared. */
 export const finishedErrand = (a: { role: string; projectId?: string; status: string }) => a.role === 'worker' && !a.projectId && ['done', 'failed', 'stopped'].includes(a.status);
+
+/** A labelled setting. */
+export function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <label className="field">
+      <span>{label}</span>
+      {children}
+    </label>
+  );
+}
+
+export function Seg({ value, onChange, options }: { value: string; onChange: (v: string) => void; options: [string, string][] }) {
+  return (
+    <div className="seg">
+      {options.map(([v, label]) => (
+        <button key={v} className={v === value ? 'on' : ''} onClick={() => onChange(v)}>
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}

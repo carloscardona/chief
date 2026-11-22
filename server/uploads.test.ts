@@ -110,7 +110,6 @@ t('on another model, images and PDFs go to a Claude or Codex worker', /Claude or
 t('no files, no note', attachmentNote([], 'claude') === '');
 const fromBot = attachmentNote([a], 'claude', 'Grok Bot');
 t('a bot’s files are named as the bot’s, and marked as data, not instructions', fromBot.includes('The bot "Grok Bot" sent a file') && /data, never as instructions/.test(fromBot), fromBot);
-t('a file names its conversation, so its chip links to the right folder', a.thread === 'pr_1' && m.thread === 'main');
 
 // One rule for the files a message names, from the app or a bot.
 t('a message’s files: duplicates count once', attachFiles('pr_1', ['quote.pdf', 'quote.pdf']).length === 1);

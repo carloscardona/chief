@@ -2,15 +2,17 @@ import { useEffect, useState } from 'react';
 import { Bell, Bot, Brain, Cpu, Mail, Plug, RefreshCw, ShieldCheck, Trash2, Workflow, X } from 'lucide-react';
 import type { AppState, RealProvider, Settings } from '../shared/types';
 import { api } from './store';
+import { Field, Seg } from './bits';
+import { TrackRecord } from './TrackRecord';
+import { FilesSettings } from './FilesSettings';
 import { PhoneSettings } from './PhoneSettings';
 import { BotSettings } from './BotSettings';
 import { N8nSettings } from './N8nSettings';
 import { ApprovalHistory } from './Approvals';
 import { ConnectorSettings } from './Connectors';
 import { ModelPicker } from './ModelPicker';
-import { ALL_PROVIDERS, PROVIDER_LABEL, enabledModels, modelState, catalog, isOn } from '../shared/models';
+import { ALL_PROVIDERS, enabledModels, modelState, catalog, isOn } from '../shared/models';
 import { OPENROUTER } from '../shared/openrouter';
-import { scorecard, WINDOW_DAYS } from '../shared/scorecard';
 
 const PROVIDERS: [string, string][] = [
   ['claude', 'Claude'],
@@ -729,131 +731,6 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
   );
 }
 
-/** How each model did on each kind of job: what Chief reads when it picks a model for a worker. */
-function TrackRecord({ app }: { app: AppState }) {
-  const rows = scorecard(app.outcomes);
-  const money = (n: number) => (n === 0 ? '—' : n < 0.01 ? `$${n.toFixed(4)}` : `$${n.toFixed(2)}`);
-  return (
-    <>
-      <h3>Track record</h3>
-      <p className="hint">
-        How each model did on each kind of job over the last {WINDOW_DAYS} days. Chief reads this when it picks a model for a new agent, so models that do a kind of job well get picked for it more.
-        Rate a finished agent’s result from its panel (👍 or 👎); Chief rates the reports it reviews too, but yours always count over its. Work that only moved to a model because another ran out of
-        usage isn’t counted.
-      </p>
-      {rows.length ? (
-        <div className="track-wrap">
-          <table className="track">
-            <thead>
-              <tr>
-                <th>Job</th>
-                <th>Model</th>
-                <th title="Agents of this kind on this model">Runs</th>
-                <th title="Rated good / not good">👍 / 👎</th>
-                <th title="Turns that ended in an error">Failed</th>
-                <th title="Average tool calls per agent">Steps</th>
-                <th title="Average minutes working per agent">Min</th>
-                <th title="Money spent per use (OpenRouter only)">Cost</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr key={`${r.kind}|${r.provider}|${r.model}`}>
-                  <td>{r.kind}</td>
-                  <td title={`${r.provider}:${r.model}`}>
-                    <span className="track-prov">{PROVIDER_LABEL[r.provider as RealProvider] ?? r.provider}</span> {r.model}
-                  </td>
-                  <td>{r.runs}</td>
-                  <td>
-                    <span className="good">{r.good}</span> / <span className="bad">{r.bad}</span>
-                  </td>
-                  <td className={r.failed ? 'bad' : ''}>{r.failed}</td>
-                  <td>{r.avgSteps}</td>
-                  <td>{r.avgMinutes}</td>
-                  <td>{money(r.usd)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : (
-        <p className="hint">Nothing yet. It fills in as agents finish their jobs.</p>
-      )}
-      {(app.outcomes?.length ?? 0) > 0 && (
-        <button className="btn small" onClick={() => confirm('Forget the whole track record? Chief will start learning from scratch.') && api('POST', '/outcomes/reset')}>
-          <Trash2 size={13} /> Reset track record
-        </button>
-      )}
-    </>
-  );
-}
-
-/** Settings › Safety › Files: how big an attached file may be, and cleaning up old uploads. */
-function FilesSettings({ s, save }: { s: Settings; save: (p: Partial<Settings>) => void }) {
-  const [usage, setUsage] = useState<{ count: number; bytes: number } | null>(null);
-  const [note, setNote] = useState('');
-  const load = () =>
-    fetch('/api/uploads-usage')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((u) => u && typeof u.count === 'number' && setUsage(u))
-      .catch(() => {});
-  useEffect(() => {
-    load();
-  }, []);
-  const size = (n: number) => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${Math.round(n / 1024)} KB` : n < 1024 ** 3 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${(n / 1024 ** 3).toFixed(2)} GB`);
-  const clean = async (days: number) => {
-    if (!confirm(`Delete files you or a bot attached more than ${days} days ago? They’re deleted for good, not moved to the Trash. Files agents made are never touched.`)) return;
-    try {
-      const r = await api('POST', '/uploads/clean', { days });
-      setNote(r.deleted ? `Deleted ${r.deleted} file${r.deleted === 1 ? '' : 's'} (${size(r.bytes)}).` : 'Nothing that old.');
-      load();
-    } catch (e: any) {
-      setNote(e.message);
-    }
-  };
-  return (
-    <>
-      <h3>Files</h3>
-      <Field label="Largest file you can attach">
-        <Seg
-          value={String(s.uploadLimitMb ?? 50)}
-          onChange={(v) => save({ uploadLimitMb: Number(v) })}
-          options={[
-            ['10', '10 MB'],
-            ['50', '50 MB'],
-            ['200', '200 MB'],
-            ['500', '500 MB'],
-          ]}
-        />
-      </Field>
-      <Field label="Keep attached files">
-        <Seg
-          value={String(s.uploadsKeepDays ?? 0)}
-          onChange={(v) => save({ uploadsKeepDays: Number(v) })}
-          options={[
-            ['0', 'Forever'],
-            ['90', '90 days'],
-            ['30', '30 days'],
-          ]}
-        />
-      </Field>
-      <p className="hint">
-        Files you or a bot attach are saved in the project’s uploads folder (or Chief’s, for the main chat). With 30 or 90 days, Chief deletes older ones once a day; anything an agent changed recently
-        is kept, and files agents made are never touched.
-        {usage ? ` Right now: ${usage.count} file${usage.count === 1 ? '' : 's'}, ${size(usage.bytes)}.` : ''}
-      </p>
-      {usage && usage.count > 0 && (
-        <div>
-          <button className="btn small" onClick={() => clean(s.uploadsKeepDays || 30)}>
-            <Trash2 size={13} /> Delete uploads older than {s.uploadsKeepDays || 30} days now
-          </button>
-        </div>
-      )}
-      {note && <p className="hint">{note}</p>}
-    </>
-  );
-}
-
 function Detail({ text, ok }: { text: string; ok: boolean }) {
   const parts = text.split('`');
   return <span className={`provider-detail ${ok ? 'ok' : ''}`}>{parts.map((p, i) => (i % 2 ? <code key={i}>{p}</code> : p))}</span>;
@@ -1147,27 +1024,6 @@ function ModelSelect({
         </option>
       )}
     </select>
-  );
-}
-
-export function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <label className="field">
-      <span>{label}</span>
-      {children}
-    </label>
-  );
-}
-
-export function Seg({ value, onChange, options }: { value: string; onChange: (v: string) => void; options: [string, string][] }) {
-  return (
-    <div className="seg">
-      {options.map(([v, label]) => (
-        <button key={v} className={v === value ? 'on' : ''} onClick={() => onChange(v)}>
-          {label}
-        </button>
-      ))}
-    </div>
   );
 }
 

@@ -182,6 +182,7 @@ function load(): AppState {
     botMessages: saved.botMessages ?? [],
     ledger: Array.isArray(saved.ledger) ? saved.ledger : [],
     spending: Array.isArray(saved.spending) ? saved.spending.filter((e: any) => e && typeof e.usd === 'number' && typeof e.at === 'number') : spendingFrom(saved.agents),
+    removedUploads: Array.isArray(saved.removedUploads) ? saved.removedUploads.filter((p: unknown) => typeof p === 'string') : [],
     uploads: Array.isArray(saved.uploads) ? saved.uploads.filter((u: any) => u && typeof u.path === 'string' && typeof u.at === 'number') : [],
     outcomes: Array.isArray(saved.outcomes) ? saved.outcomes.filter((o: any) => o && typeof o.agentId === 'string' && typeof o.at === 'number') : outcomesFrom(saved.agents),
     memoryProposals: Array.isArray(saved.memoryProposals) ? saved.memoryProposals : [],
