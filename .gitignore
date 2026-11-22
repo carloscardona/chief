@@ -10,3 +10,6 @@ mac/build
 # Private planning notes (kept locally, not published)
 docs/plans/
 .claude/launch.json
+
+# Claude Code worktrees
+.claude/worktrees/

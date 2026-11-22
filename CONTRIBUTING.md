@@ -26,6 +26,9 @@ and the server packed into one file. Test a release build with its own data:
 a manual check, run a copy with `CHIEF_HOME=/tmp/chief-test PORT=4516 npm run dev`. A copy like
 that keeps its secrets in its own files, never in your Keychain.
 
+**Using a coding agent?** `AGENTS.md` (read by Codex; `CLAUDE.md` points Claude Code to it) has the
+short version of these rules, plus how to restart a running Chief and publish a release.
+
 ## Making a change
 
 - **One change per pull request,** with a test. New behaviour gets a check in an existing
