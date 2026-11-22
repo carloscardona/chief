@@ -4,6 +4,7 @@
 import { claudeOnlyGrants } from './connectorHub.ts';
 import type { Agent, Provider, ProviderLimit, RealProvider } from '../shared/types.ts';
 import { changed, state } from './store.ts';
+import { enabledModels } from '../shared/models.ts';
 
 export const PROVIDER_NAME: Record<Provider, string> = { claude: 'Claude', codex: 'Codex', local: 'the local model', openrouter: 'OpenRouter', mock: 'Mock' };
 
@@ -125,9 +126,11 @@ export function fallbackFor(agent: Agent, from: Provider = agent.provider): Real
   if (agent.role === 'worker' && (claudeOnlyGrants(agent.access).length || agent.n8n)) return null;
   // Chief itself must always have somewhere to run. Agents the user put on the local model or
   // OpenRouter wait rather than move to Claude or Codex, whose usage the user may be saving.
-  // OpenRouter is never a fallback: it spends credit, so only work put there on purpose goes.
+  // OpenRouter spends credit, so a usage limit never moves work there. A pause does, as the last
+  // choice: the user stopped the others on purpose and left OpenRouter on.
   const order: RealProvider[] =
     from === 'claude' ? ['codex', 'local'] : from === 'codex' ? ['claude', 'local'] : agent.role === 'pm' ? (from === 'openrouter' ? ['claude', 'codex', 'local'] : ['claude', 'codex']) : [];
+  if (isPaused(from) && from !== 'openrouter' && order.length) order.push('openrouter');
   for (const p of order) {
     // The local model takes over from Claude or Codex only if fallback allows it, or if the user
     // paused that one themselves (then any ready model is better than nothing running).
@@ -136,6 +139,7 @@ export function fallbackFor(agent: Agent, from: Provider = agent.provider): Real
     if (p === 'codex' && agent.role === 'worker' && s.autonomy === 'full' && s.approvals !== 'off') continue;
     const h = state.health[p];
     if (!h?.installed || !h.loggedIn || isLimited(p)) continue;
+    if (p === 'openrouter' && !enabledModels(p, s.models, state.health).length) continue;
     return p;
   }
   return null;

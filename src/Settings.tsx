@@ -869,8 +869,8 @@ function OpenRouterSetup({ app }: { app: AppState }) {
     <div className="coding-plan">
       <p className="hint">
         Pay as you go: one key and prepaid credit for hundreds of models from many companies (Gemini, Kimi, GLM, DeepSeek, Qwen, GPT and more). Every request spends credit, so Chief uses it only for
-        agents put there on purpose, never as a fallback, and stops an agent at the cost limit per turn below. Claude Code is made for Claude, so some other models work better than others: Test one
-        before relying on it.
+        agents put there on purpose, or when you pause every other model (never when one just runs out of usage), and stops an agent at the cost limit per turn below. Claude Code is made for Claude,
+        so some other models work better than others: Test one before relying on it.
       </p>
       <p className="hint">
         Make a key at{' '}

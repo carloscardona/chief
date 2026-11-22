@@ -154,7 +154,7 @@ t('a chosen model that’s switched off isn’t used', hostedModel('openrouter')
 const ok = { installed: true, loggedIn: true, version: '', detail: '' };
 const out = { until: Date.now() + 3600e3, since: Date.now(), message: '', known: true };
 const f = (label: string, s: { fallback: string; limits?: any; paused?: any; health?: any }, agent: any, from: string, want: any) => {
-  state.health = s.health ?? ({ claude: ok, codex: ok, local: ok, openrouter: ok } as any);
+  state.health = s.health ?? ({ claude: ok, codex: ok, local: ok, openrouter: h } as any);
   state.settings.fallback = s.fallback as any;
   state.settings.paused = s.paused ?? {};
   state.limits = s.limits ?? {};
@@ -164,6 +164,24 @@ const f = (label: string, s: { fallback: string; limits?: any; paused?: any; hea
 f('Claude and Codex out, fallback any: local, not OpenRouter', { fallback: 'any', limits: { claude: out, codex: out } }, { role: 'worker' }, 'claude', 'local');
 f('…and with local out too: waits (no spending)', { fallback: 'any', limits: { claude: out, codex: out, local: out } }, { role: 'worker' }, 'claude', null);
 f('Chief itself, everything else out: still not OpenRouter', { fallback: 'any', limits: { claude: out, codex: out, local: out } }, { role: 'pm' }, 'local', null);
+f('Chief, everything else paused: OpenRouter takes over', { fallback: 'cloud', paused: { claude: true, codex: true, local: true } }, { role: 'pm' }, 'claude', 'openrouter');
+f('a worker, Claude and Codex paused, local out: OpenRouter', { fallback: 'cloud', paused: { claude: true, codex: true }, limits: { local: out } }, { role: 'worker' }, 'claude', 'openrouter');
+f('paused, but local is free: local first', { fallback: 'cloud', paused: { claude: true, codex: true } }, { role: 'pm' }, 'claude', 'local');
+f('OpenRouter paused too: waits', { fallback: 'cloud', paused: { claude: true, codex: true, local: true, openrouter: true } }, { role: 'pm' }, 'claude', null);
+f(
+  'OpenRouter with no key: waits',
+  { fallback: 'cloud', paused: { claude: true, codex: true, local: true }, health: { claude: ok, codex: ok, local: ok, openrouter: { ...h, loggedIn: false } } },
+  { role: 'pm' },
+  'claude',
+  null,
+);
+f(
+  'OpenRouter with no model switched on: waits',
+  { fallback: 'cloud', paused: { claude: true, codex: true, local: true }, health: { claude: ok, codex: ok, local: ok, openrouter: ok } },
+  { role: 'pm' },
+  'claude',
+  null,
+);
 f('a worker on OpenRouter that runs out waits', { fallback: 'any', limits: { openrouter: out } }, { role: 'worker' }, 'openrouter', null);
 f('Chief on OpenRouter that runs out moves to Claude', { fallback: 'cloud', limits: { openrouter: out } }, { role: 'pm' }, 'openrouter', 'claude');
 
