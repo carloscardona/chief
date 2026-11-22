@@ -410,7 +410,13 @@ export function openrouterHealth(hasKey: boolean, models: OpenRouterModel[], cla
     installed: claudeInstalled,
     loggedIn: hasKey && claudeInstalled && !claudeOld,
     version: models.length ? `${models.length} models` : '',
-    detail: !claudeInstalled ? 'Needs the Claude Code CLI, which runs OpenRouter models too' : claudeOld ? `OpenRouter runs through Claude Code: ${claudeOld}` : hasKey ? 'Key saved' : 'Not set up',
+    detail: !claudeInstalled
+      ? 'Needs the Claude Code program installed (no Claude account): Chief runs OpenRouter models with it'
+      : claudeOld
+        ? `Chief runs OpenRouter models with the Claude Code program: ${claudeOld}`
+        : hasKey
+          ? 'Key saved'
+          : 'Not set up',
     models: models.map((m) => m.id),
     catalog: models,
   };

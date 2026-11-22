@@ -327,7 +327,7 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
                         <i className={`dot ${limited ? 'dot-warn' : ok ? 'dot-ok' : 'dot-off'}`} />
                         <div className="grow">
                           <b>
-                            {k === 'claude' ? 'Claude (Claude Code)' : k === 'codex' ? 'OpenAI (Codex)' : k === 'local' ? 'Local models (LM Studio)' : 'OpenRouter (pay per use, through Claude Code)'}
+                            {k === 'claude' ? 'Claude (Claude Code)' : k === 'codex' ? 'OpenAI (Codex)' : k === 'local' ? 'Local models (LM Studio)' : 'OpenRouter (pay per use)'}
                             {s.paused?.[k] && <span className="paused-tag">{k === 'local' && !(h.loaded?.length ?? 0) ? 'Stopped' : 'Paused'}</span>}
                           </b>
                           <span>{h.version || '—'}</span>
@@ -874,8 +874,11 @@ function OpenRouterSetup({ app }: { app: AppState }) {
     <div className="coding-plan">
       <p className="hint">
         Pay as you go: one key and prepaid credit for hundreds of models from many companies (Gemini, Kimi, GLM, DeepSeek, Qwen, GPT and more). Every request spends credit, so Chief uses it only for
-        agents put there on purpose, or when you pause every other model (never when one just runs out of usage), and stops an agent at the cost limit per turn below. Claude Code is made for Claude,
-        so some other models work better than others: Test one before relying on it.
+        agents put there on purpose, or when you pause every other model (never when one just runs out of usage), and stops an agent at the cost limit per turn below.
+      </p>
+      <p className="hint">
+        <b>No Claude account needed.</b> Chief runs these models with the Claude Code program on this Mac, but pointed at OpenRouter and paid from your key, not your Claude subscription. So it works
+        while Claude is paused or signed out; only the program has to be installed. It was made for Claude, so some other models handle it better than others: Test one before relying on it.
       </p>
       <p className="hint">
         Make a key at{' '}
