@@ -5,9 +5,9 @@ import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import type { Request, Response } from 'express';
-import type { Access, Provider, TaskStatus, RealProvider } from '../shared/types.ts';
+import { JOB_KINDS, type Access, type Provider, type TaskStatus, type RealProvider } from '../shared/types.ts';
 import { WORKSPACES, addEvent, changed, evId, getAgent, slugify, state, uid } from './store.ts';
-import { agentBrief, awaitAgent, copyIntoThread, createWorker, currentProjectId, inBotTurn, messageAgent, pm, stopAgent, tellPM } from './agents.ts';
+import { agentBrief, awaitAgent, copyIntoThread, createWorker, currentProjectId, inBotTurn, messageAgent, pm, rateAgent, stopAgent, tellPM } from './agents.ts';
 import { gatherInputs } from './quick.ts';
 import { getPlaybook, listPlaybooks, savePlaybook, recordProblem } from './playbooks.ts';
 import { fetchUrl } from './web.ts';
@@ -217,6 +217,12 @@ export const tools: Record<string, Tool> = {
       why_model: str(
         'Why this provider and model suit the task, in a few words the user will read on the agent’s card, e.g. "Everyday research; Codex to spread usage" or "Hard trade-offs, so the strongest model".',
       ),
+      kind: {
+        type: 'string',
+        enum: JOB_KINDS,
+        description:
+          'What kind of job this is, for the track record in your snapshot: research (finding and comparing information), coding (writing or fixing software), writing (drafting or editing text), data (transforming files, spreadsheets, extraction), lookup (a quick factual check), other. Always set it.',
+      },
       access: {
         type: 'array',
         items: { type: 'string' },
@@ -231,7 +237,7 @@ export const tools: Record<string, Tool> = {
       },
     },
     required: ['name', 'prompt', 'why_model'],
-    run: ({ project_id, task_id, name, prompt, provider, model, why_model, access, n8n }) => {
+    run: ({ project_id, task_id, name, prompt, provider, model, why_model, kind, access, n8n }) => {
       if (project_id) needProject(project_id);
       const task = task_id ? state.tasks.find((t) => t.id === task_id) : undefined;
       if (task_id && !task) throw new Error(`No task with id ${task_id}`);
@@ -280,7 +286,7 @@ export const tools: Record<string, Tool> = {
             `Model "${model}" isn’t switched on for ${PROVIDER_LABEL[real]} in Settings › Models. On: ${on.join(', ') || 'none'}. Omit model for the default, or ask the user to switch it on.`,
           );
       }
-      const a = createWorker({ projectId: project_id, taskId: task_id, name, prompt, provider: p, model, modelWhy: why_model, access: want, n8n: slot });
+      const a = createWorker({ projectId: project_id, taskId: task_id, name, prompt, provider: p, model, modelWhy: why_model, kind, access: want, n8n: slot });
       return { agent_id: a.id, status: a.status, provider: a.provider, access: want.length ? want : undefined, n8n: slot, note: 'Running in the background. You will get an update when it finishes.' };
     },
   },
@@ -337,6 +343,20 @@ export const tools: Record<string, Tool> = {
     },
     required: ['agent_id', 'message'],
     run: ({ agent_id, message, mode }) => ({ result: messageAgent(agent_id, message, 'manager', mode === 'fresh' ? 'fresh' : 'continue') }),
+  },
+  rate_agent: {
+    description:
+      'Record your verdict on a finished worker’s result, for the track record you pick models from. Call it when you review a report: "good" when the work was usable as delivered, "bad" when you had to send it back for corrections, redo it elsewhere, or found it wrong or thin. The user’s own verdict always stands over yours.',
+    schema: {
+      agent_id: str('Agent id'),
+      verdict: { type: 'string', enum: ['good', 'bad'], description: 'good or bad' },
+      reason: str('A few words on why, e.g. "missed two of the five sources" or "complete, checked the numbers"'),
+    },
+    required: ['agent_id', 'verdict', 'reason'],
+    run: ({ agent_id, verdict, reason }) => {
+      if (verdict !== 'good' && verdict !== 'bad') throw new Error('verdict is "good" or "bad"');
+      return { result: rateAgent(agent_id, verdict, 'chief', reason) };
+    },
   },
   get_agent: {
     description: 'Look at one agent: status, what it is doing, its plan, its latest report, and recent activity.',

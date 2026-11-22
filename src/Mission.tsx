@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { ArrowRightLeft, Bot, Zap, CalendarDays, Clock, Coins, Cpu, Folder, Gauge, Mail, MessageCircle, Sheet, Split, Trash2, Wrench, X } from 'lucide-react';
+import { ArrowRightLeft, Bot, Zap, CalendarDays, Clock, Coins, Cpu, Folder, Gauge, Mail, MessageCircle, Sheet, Split, ThumbsDown, ThumbsUp, Trash2, Wrench, X } from 'lucide-react';
 import { accessText } from '../shared/describe';
-import type { Agent, AppState, ConnectorSummary, Task } from '../shared/types';
+import type { Agent, AppState, ConnectorSummary, Outcome, Task } from '../shared/types';
 import { fmtDuration, fmtTokens, modelLabel } from '../shared/describe';
 import { api, useNow } from './store';
 import { fmtUsd, summarize } from '../shared/spending';
@@ -181,6 +181,7 @@ export function Mission({
                 task={app.tasks.find((t) => t.id === a.taskId)}
                 onOpen={() => onOpenAgent(a.id)}
                 catalog={app.connectorCatalog}
+                outcome={app.outcomes?.find((o) => o.agentId === a.id)}
               />
             ))
           )}
@@ -286,8 +287,10 @@ function AgentCard({
   task,
   onOpen,
   catalog,
+  outcome,
 }: {
   catalog?: ConnectorSummary[];
+  outcome?: Outcome;
   agent: Agent;
   now: number;
   active: boolean;
@@ -371,6 +374,15 @@ function AgentCard({
         <span>
           <Wrench size={11} /> {a.toolCalls}
         </span>
+        {outcome?.verdict && (
+          <span
+            className={`agent-verdict ${outcome.verdict}`}
+            title={`${outcome.verdict === 'good' ? 'Good result' : 'Not a good result'}, rated by ${outcome.by === 'user' ? 'you' : 'Chief'}${outcome.reason ? `: ${outcome.reason}` : ''}`}
+          >
+            {outcome.verdict === 'good' ? <ThumbsUp size={11} /> : <ThumbsDown size={11} />}
+            {outcome.by === 'chief' ? ' Chief' : ''}
+          </span>
+        )}
         {a.tokensIn + a.tokensOut > 0 && (
           <span>
             <Coins size={11} /> {a.provider === 'openrouter' && a.costUsd > 0 ? `$${a.costUsd < 0.01 ? a.costUsd.toFixed(4) : a.costUsd.toFixed(2)}` : fmtTokens(a.tokensIn + a.tokensOut)}

@@ -72,13 +72,21 @@ async function mockPM(o: TurnOpts, emit: (n: Norm) => void, sleep: (ms: number) 
         { title: 'Review and tighten', description: 'Check the draft against the goal.' },
       ],
     });
-    await call('spawn_agent', { project_id: project.id, task_id: plan.tasks[0].id, name: 'Researcher', prompt: `Research for: ${user}`, why_model: 'Everyday research, so a balanced model' });
+    await call('spawn_agent', {
+      project_id: project.id,
+      task_id: plan.tasks[0].id,
+      name: 'Researcher',
+      prompt: `Research for: ${user}`,
+      why_model: 'Everyday research, so a balanced model',
+      kind: 'research',
+    });
     await call('spawn_agent', {
       project_id: project.id,
       task_id: plan.tasks[1].id,
       name: 'Builder',
       prompt: `Build a first version of: ${user}`,
       why_model: 'Coding with a few trade-offs, so the stronger model',
+      kind: 'coding',
     });
     await say(
       `I've set up **${title}** with three tasks and started two agents in parallel — a researcher mapping the landscape and a builder on the first draft. The review task starts once the draft lands. I'll report back as they finish.`,

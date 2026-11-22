@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUp, ChevronRight, CircleCheck, Circle, CircleDot, Square, Trash2, TriangleAlert, X } from 'lucide-react';
-import type { AgentEvent, AppState } from '../shared/types';
+import { ArrowUp, ChevronRight, CircleCheck, Circle, CircleDot, Square, ThumbsDown, ThumbsUp, Trash2, TriangleAlert, X } from 'lucide-react';
+import type { AgentEvent, AppState, Outcome } from '../shared/types';
 import { accessText, describeTool, fmtDuration, fmtTokens, modelLabel } from '../shared/describe';
 import { api, loadEvents, useNow, useStore } from './store';
 import { MD, ProviderMark, StatusPill, toolIcon } from './bits';
@@ -102,6 +102,9 @@ export function AgentDrawer({ app, agentId, onClose }: { app: AppState; agentId:
             <p className="drawer-why">
               <b>Why {modelLabel(agent)}:</b> {agent.modelWhy}
             </p>
+          )}
+          {agent.role === 'worker' && !agent.quick && agent.status !== 'running' && agent.status !== 'queued' && app.outcomes && (
+            <Verdict agentId={agent.id} outcome={app.outcomes.find((o) => o.agentId === agent.id)} />
           )}
           {agent.todos.length > 0 && (
             <ul className="todos">
@@ -227,4 +230,62 @@ function Row({ ev, result, running }: { ev: AgentEvent; result?: AgentEvent; run
     default:
       return null;
   }
+}
+
+/** Your verdict on a finished worker's result. It goes into the track record Chief picks models
+ *  from, and always stands over Chief's own. Clicking the chosen one again clears it. */
+function Verdict({ agentId, outcome }: { agentId: string; outcome?: Outcome }) {
+  const [asking, setAsking] = useState(false);
+  const [reason, setReason] = useState('');
+  const [err, setErr] = useState('');
+  if (!outcome) return null;
+  const mine = outcome.by === 'user' ? outcome.verdict : undefined;
+  const send = (verdict: 'good' | 'bad' | null, why?: string) =>
+    api('POST', `/agents/${agentId}/verdict`, { verdict, reason: why })
+      .then(() => {
+        setErr('');
+        setAsking(false);
+        setReason('');
+      })
+      .catch((e) => setErr(String(e.message ?? e)));
+  return (
+    <div className="verdict">
+      <span className="verdict-q">How was this result?</span>
+      <button className={`btn small ${mine === 'good' ? 'on good' : ''}`} onClick={() => send(mine === 'good' ? null : 'good')} title="Good result: Chief will favour this model for this kind of job">
+        <ThumbsUp size={13} /> Good
+      </button>
+      <button
+        className={`btn small ${mine === 'bad' ? 'on bad' : ''}`}
+        onClick={() => (mine === 'bad' ? send(null) : setAsking(true))}
+        title="Not good: Chief will steer away from this model for this kind of job"
+      >
+        <ThumbsDown size={13} /> Not good
+      </button>
+      {outcome.verdict && outcome.by === 'chief' && (
+        <span className="verdict-chief">
+          Chief rated it {outcome.verdict === 'good' ? 'good' : 'not good'}
+          {outcome.reason ? `: ${outcome.reason}` : ''}
+        </span>
+      )}
+      {mine === 'bad' && outcome.reason && <span className="verdict-chief">{outcome.reason}</span>}
+      {asking && (
+        <form
+          className="verdict-why"
+          onSubmit={(e) => {
+            e.preventDefault();
+            send('bad', reason);
+          }}
+        >
+          <input autoFocus value={reason} onChange={(e) => setReason(e.target.value)} placeholder="What was wrong? (optional)" maxLength={200} />
+          <button className="btn small" type="submit">
+            Save
+          </button>
+          <button className="btn small ghost" type="button" onClick={() => setAsking(false)}>
+            Cancel
+          </button>
+        </form>
+      )}
+      {err && <span className="verdict-err">{err}</span>}
+    </div>
+  );
 }

@@ -145,6 +145,8 @@ export interface Agent {
   activeModel?: string;
   /** Why Chief picked this provider and model, in its words. */
   modelWhy?: string;
+  /** What kind of job this is, as Chief classed it (for the track record). */
+  kind?: JobKind;
   /** The playbook Chief was following when it started this agent. */
   playbook?: string;
   /** Set when a restart interrupted this worker mid-turn (or while queued): when it was last active. */
@@ -289,6 +291,38 @@ export interface LedgerEntry {
   taskId?: string;
   at: number;
   via: 'approved' | 'auto';
+}
+
+/** What kind of job a worker did, as Chief classed it when starting it (for the track record). */
+export type JobKind = 'research' | 'coding' | 'writing' | 'data' | 'lookup' | 'other';
+export const JOB_KINDS: JobKind[] = ['research', 'coding', 'writing', 'data', 'lookup', 'other'];
+
+/** How a worker's job turned out, kept after the agent is cleared: the track record Chief picks
+ *  models from (shared/scorecard.ts). One per worker, updated as each turn ends. */
+export interface Outcome {
+  agentId: string;
+  /** The agent's name then. */
+  agent: string;
+  projectId?: string;
+  kind: JobKind;
+  provider: Provider;
+  model: string;
+  /** How its latest turn ended. */
+  status: 'done' | 'failed' | 'limit' | 'stopped';
+  turns: number;
+  /** Tool calls, all turns. */
+  steps: number;
+  /** Minutes working, all turns. */
+  minutes: number;
+  /** Money spent per use (OpenRouter only). */
+  usd: number;
+  /** It ran here because the provider Chief picked was out: not held against this model. */
+  fellBack?: boolean;
+  verdict?: 'good' | 'bad';
+  by?: 'user' | 'chief';
+  reason?: string;
+  at: number;
+  updatedAt: number;
 }
 
 /** One agent turn that cost money per use (OpenRouter), for spending by project (shared/spending.ts). */
@@ -596,6 +630,8 @@ export interface AppState {
   ledger: LedgerEntry[];
   /** Turns that cost money per use (OpenRouter), kept after their agents are cleared. */
   spending: SpendEntry[];
+  /** How each worker's job turned out, for the track record. Missing on a server older than 0.1.4. */
+  outcomes: Outcome[];
   memoryProposals: MemoryProposal[];
   /** Notifications held during quiet hours, sent as one summary when they end. */
   quietHeld: { title: string; body: string; reason: string; at: number; url?: string }[];

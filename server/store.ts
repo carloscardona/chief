@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
-import type { Agent, AgentEvent, AppState, Settings, SpendEntry } from '../shared/types.ts';
+import type { Agent, AgentEvent, AppState, Outcome, Settings, SpendEntry } from '../shared/types.ts';
 import { ALL_PROVIDERS, CLAUDE_MODELS, emptyModelPrefs } from '../shared/models.ts';
 
 /** Model choices, filled in for older state files. The first time, every model already chosen in
@@ -28,6 +28,28 @@ export function withModels(saved: Partial<Settings> | undefined): Settings['mode
   keep('codex', saved?.codexWorkerModel);
   keep('local', saved?.localModel);
   return m;
+}
+
+/** Before the track record was kept: one outcome per finished worker, unrated, kind unknown. */
+export function outcomesFrom(agents: unknown): Outcome[] {
+  return (Array.isArray(agents) ? agents : [])
+    .filter((a: any) => a?.role === 'worker' && !a.quick && ['done', 'failed', 'stopped'].includes(a.status) && typeof a.provider === 'string')
+    .map((a: any) => ({
+      agentId: a.id,
+      agent: a.name,
+      projectId: a.projectId || undefined,
+      kind: 'other' as const,
+      provider: a.provider,
+      model: a.activeModel || a.model || 'default',
+      status: a.status,
+      turns: Math.max(1, a.turns || 0),
+      steps: a.toolCalls || 0,
+      minutes: a.startedAt && a.endedAt && a.endedAt > a.startedAt ? Math.round((a.endedAt - a.startedAt) / 6000) / 10 : 0,
+      usd: a.provider === 'openrouter' ? a.costUsd || 0 : 0,
+      fellBack: a.fellBackFrom ? true : undefined,
+      at: a.createdAt || a.updatedAt || Date.now(),
+      updatedAt: a.endedAt || a.updatedAt || Date.now(),
+    }));
 }
 
 /** Before spending was kept on its own: one entry per OpenRouter agent that cost something. */
@@ -158,6 +180,7 @@ function load(): AppState {
     botMessages: saved.botMessages ?? [],
     ledger: Array.isArray(saved.ledger) ? saved.ledger : [],
     spending: Array.isArray(saved.spending) ? saved.spending.filter((e: any) => e && typeof e.usd === 'number' && typeof e.at === 'number') : spendingFrom(saved.agents),
+    outcomes: Array.isArray(saved.outcomes) ? saved.outcomes.filter((o: any) => o && typeof o.agentId === 'string' && typeof o.at === 'number') : outcomesFrom(saved.agents),
     memoryProposals: Array.isArray(saved.memoryProposals) ? saved.memoryProposals : [],
     quietHeld: Array.isArray(saved.quietHeld) ? saved.quietHeld : [],
     memoryReviews: Array.isArray(saved.memoryReviews) ? saved.memoryReviews : [],

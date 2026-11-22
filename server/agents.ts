@@ -8,7 +8,8 @@ import { emit } from './n8n.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import type { Access, Agent, AgentEvent, BotMessage, PMQueued, Provider, RealProvider } from '../shared/types.ts';
+import { JOB_KINDS, type Access, type Agent, type AgentEvent, type BotMessage, type JobKind, type Outcome, type PMQueued, type Provider, type RealProvider } from '../shared/types.ts';
+import { applyVerdict } from '../shared/scorecard.ts';
 import { describeTool } from '../shared/describe.ts';
 import { HOME, WORKSPACES, addEvent, bus, changed, chatId, deleteArchivedEvents, deleteEvents, evId, getAgent, readArchivedEvents, readEvents, state, uid, archiveEvents } from './store.ts';
 import { isHosted, runTurn, type Norm, type TurnHandle } from './providers.ts';
@@ -403,6 +404,8 @@ export function createWorker(opts: {
   model?: string;
   /** Why Chief picked this provider and model. */
   modelWhy?: string;
+  /** What kind of job it is, for the track record. */
+  kind?: string;
   access?: Access[];
   /** May build, change and fix n8n workflows. */
   n8n?: 'local' | 'cloud';
@@ -422,6 +425,7 @@ export function createWorker(opts: {
     model: model || undefined,
     playbook: turnPlaybooks().at(-1),
     modelWhy: typeof opts.modelWhy === 'string' && opts.modelWhy.trim() ? opts.modelWhy.trim().replace(/\s+/g, ' ').slice(0, 200) : undefined,
+    kind: opts.quick ? undefined : asKind(opts.kind),
     access: opts.access?.length ? opts.access : undefined,
     n8n: opts.n8n || undefined,
     quick: opts.quick ? { json: opts.quick.json, inputs: opts.quick.inputs } : undefined,
@@ -1086,6 +1090,7 @@ function startTurn(agent: Agent, message: string, retried = false) {
         if (failure.trim() !== lastText.trim()) addEvent(evId(agent), { kind: 'error', text: failure });
         addEvent(evId(agent), { kind: 'result', text: 'Failed', isError: true });
       }
+      if (agent.role === 'worker' && !agent.quick) recordOutcome(agent, ok ? 'done' : wasStopped ? 'stopped' : 'failed', (agent.endedAt - now) / 60_000);
       changed();
 
       if (agent.role === 'pm') {
@@ -1247,6 +1252,64 @@ export async function redoAgent(id: string) {
   notePM(`The user put back the file changes of agent ${agent.id} "${agent.name}" that they had undone.`);
   changed();
   return { restored };
+}
+
+export const asKind = (k: unknown): JobKind => (JOB_KINDS.includes(k as JobKind) ? (k as JobKind) : 'other');
+
+/** A worker's turn ended: update its entry in the track record (one per worker). */
+function recordOutcome(agent: Agent, status: Outcome['status'], minutes: number) {
+  const now = Date.now();
+  let o = state.outcomes.find((x) => x.agentId === agent.id);
+  if (!o) {
+    o = {
+      agentId: agent.id,
+      agent: agent.name,
+      kind: asKind(agent.kind),
+      provider: agent.provider,
+      model: '',
+      status,
+      turns: 0,
+      steps: 0,
+      minutes: 0,
+      usd: 0,
+      at: agent.createdAt || now,
+      updatedAt: now,
+    };
+    state.outcomes.push(o);
+    if (state.outcomes.length > 5_000) state.outcomes.splice(0, state.outcomes.length - 5_000);
+  }
+  o.agent = agent.name;
+  o.projectId = agent.projectId;
+  o.kind = asKind(agent.kind);
+  o.provider = agent.provider;
+  o.model = agent.activeModel || agent.model || workerDefaultModel(agent.provider) || 'default';
+  o.status = status;
+  o.turns++;
+  o.steps = agent.toolCalls;
+  o.minutes = Math.round((o.minutes + Math.max(0, minutes)) * 10) / 10;
+  o.usd = agent.provider === 'openrouter' ? Math.round(agent.costUsd * 1e6) / 1e6 : 0;
+  o.fellBack = agent.fellBackFrom ? true : undefined;
+  o.updatedAt = now;
+}
+
+/** A verdict on a worker's result, from the user (always wins) or Chief. null clears it. */
+export function rateAgent(id: string, verdict: 'good' | 'bad' | null, by: 'user' | 'chief', reason?: string) {
+  const agent = getAgent(id);
+  if (agent?.role === 'pm') throw new Error('Only workers are rated.');
+  const o = state.outcomes.find((x) => x.agentId === id);
+  if (!o) throw new Error(agent ? `${agent.name} hasn't finished a turn yet, so there's nothing to rate.` : `No agent ${id}.`);
+  if (!applyVerdict(o, verdict, by, reason)) return `The user already rated ${o.agent} (${o.verdict}); their verdict stands.`;
+  if (by === 'user' && verdict)
+    notePM(
+      `The user rated agent ${id} "${o.agent}" (${o.provider}:${o.model}, ${o.kind}) as ${verdict === 'good' ? 'GOOD' : 'BAD'}${o.reason ? `: ${o.reason}` : ''}. It's in the track record. ${verdict === 'bad' ? 'If the work matters, offer to redo or fix it.' : ''}`.trim(),
+    );
+  changed();
+  return `Rated ${o.agent} ${verdict ?? 'unrated'}.`;
+}
+
+export function resetOutcomes() {
+  state.outcomes = [];
+  changed();
 }
 
 /** Tell Chief something on its next turn without starting one. */

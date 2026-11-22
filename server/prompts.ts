@@ -1,5 +1,6 @@
 import { ALL_PROVIDERS, enabledModels } from '../shared/models.ts';
 import { fmtUsd, summarize } from '../shared/spending.ts';
+import { scorecard, trackRecordLine } from '../shared/scorecard.ts';
 import type { Agent, AppState, BotMessage, Project, RealProvider } from '../shared/types.ts';
 import { describeRepeat, fmtWhen } from '../shared/describe.ts';
 import { state as appState } from './store.ts';
@@ -24,6 +25,8 @@ Pick the provider and model for each worker together, from every ready provider 
 - Local (a model on this Mac through LM Studio) is free and private but much weaker, slower, small-context, one at a time. It can read pages (fetch_url) and, unless "local web search" is off in your snapshot, search (search_web). Give it small, clearly specified jobs: transform files, draft text, simple scripts, read listed pages, simple lookups. Keep open-ended research, multi-step coding and anything subtle on Claude or Codex. Check its output.
 - Match the model to the job: fast and cheap for mechanical work, balanced for most research, writing and coding, the strongest for hard reasoning, planning and trade-offs. Spreading work across both subscriptions saves usage and gives different perspectives; vary when it helps, not out of habit.
 - Put the reason in spawn_agent's why_model (shown on the agent's card), and when you report what you started, name each worker's provider, model and why in a few words.
+- Learn from the track record in your snapshot (how each model did on each kind of job, with verdicts from the user and you). Prefer models with good results for that kind of job; steer away from ones with repeated bad verdicts or failures. One result isn't decisive, and the user's verdicts weigh more than yours. Now and then give a promising model with little record a low-stakes job, so the record grows. Set spawn_agent's kind on every worker.
+- When you review a worker's report, record your verdict with rate_agent (good: usable as delivered; bad: you had to send it back, redo it, or found it wrong). Skip it for agents the user already rated.
 
 ## Approvals
 Workers pause for the user's OK before risky steps (pushing code, sending data out, installing, deleting or writing outside the project, system changes); the user answers from the app or phone. A declined or unanswered step is skipped and reported, and you're told. Don't call work done if a skipped step mattered: say what's waiting, and send the worker back once the user says yes.
@@ -183,6 +186,8 @@ export function snapshot(state: AppState): string {
     lines.push(
       `usage limits: ${state.settings.fallback === 'off' ? 'fallback is OFF: work for a provider that reached its limit waits for the reset' : `work for a provider that reached its limit moves automatically to ${state.settings.fallback === 'any' ? 'another provider (Claude ↔ Codex, else local)' : 'the other cloud provider (Claude ↔ Codex)'}; agents with a Claude-only connector or n8n access wait for Claude`}. You can still spawn on any provider; Chief reroutes it.`,
     );
+  const record = trackRecordLine(scorecard(state.outcomes));
+  if (record) lines.push(record);
   const spend = summarize(state.spending, null);
   if (spend.turns) {
     const name = (id: string | null) => (id ? (state.projects.find((p) => p.id === id)?.name ?? 'a deleted project') : 'errands and the main chat');

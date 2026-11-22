@@ -8,8 +8,9 @@ import { N8nSettings } from './N8nSettings';
 import { ApprovalHistory } from './Approvals';
 import { ConnectorSettings } from './Connectors';
 import { ModelPicker } from './ModelPicker';
-import { ALL_PROVIDERS, enabledModels, modelState, catalog, isOn } from '../shared/models';
+import { ALL_PROVIDERS, PROVIDER_LABEL, enabledModels, modelState, catalog, isOn } from '../shared/models';
 import { OPENROUTER } from '../shared/openrouter';
+import { scorecard, WINDOW_DAYS } from '../shared/scorecard';
 
 const PROVIDERS: [string, string][] = [
   ['claude', 'Claude'],
@@ -379,6 +380,8 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
                   </>
                 )}
 
+                {app.outcomes && <TrackRecord app={app} />}
+
                 {!app.mock && (
                   <div className="grid2">
                     <Field label="Chief runs on">
@@ -714,6 +717,65 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
           </button>
         </footer>
       </section>
+    </>
+  );
+}
+
+/** How each model did on each kind of job: what Chief reads when it picks a model for a worker. */
+function TrackRecord({ app }: { app: AppState }) {
+  const rows = scorecard(app.outcomes);
+  const money = (n: number) => (n === 0 ? '—' : n < 0.01 ? `$${n.toFixed(4)}` : `$${n.toFixed(2)}`);
+  return (
+    <>
+      <h3>Track record</h3>
+      <p className="hint">
+        How each model did on each kind of job over the last {WINDOW_DAYS} days. Chief reads this when it picks a model for a new agent, so models that do a kind of job well get picked for it more.
+        Rate a finished agent’s result from its panel (👍 or 👎); Chief rates the reports it reviews too, but yours always count over its. Work that only moved to a model because another ran out of
+        usage isn’t counted.
+      </p>
+      {rows.length ? (
+        <div className="track-wrap">
+          <table className="track">
+            <thead>
+              <tr>
+                <th>Job</th>
+                <th>Model</th>
+                <th title="Agents of this kind on this model">Runs</th>
+                <th title="Rated good / not good">👍 / 👎</th>
+                <th title="Turns that ended in an error">Failed</th>
+                <th title="Average tool calls per agent">Steps</th>
+                <th title="Average minutes working per agent">Min</th>
+                <th title="Money spent per use (OpenRouter only)">Cost</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={`${r.kind}|${r.provider}|${r.model}`}>
+                  <td>{r.kind}</td>
+                  <td title={`${r.provider}:${r.model}`}>
+                    <span className="track-prov">{PROVIDER_LABEL[r.provider as RealProvider] ?? r.provider}</span> {r.model}
+                  </td>
+                  <td>{r.runs}</td>
+                  <td>
+                    <span className="good">{r.good}</span> / <span className="bad">{r.bad}</span>
+                  </td>
+                  <td className={r.failed ? 'bad' : ''}>{r.failed}</td>
+                  <td>{r.avgSteps}</td>
+                  <td>{r.avgMinutes}</td>
+                  <td>{money(r.usd)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p className="hint">Nothing yet. It fills in as agents finish their jobs.</p>
+      )}
+      {(app.outcomes?.length ?? 0) > 0 && (
+        <button className="btn small" onClick={() => confirm('Forget the whole track record? Chief will start learning from scratch.') && api('POST', '/outcomes/reset')}>
+          <Trash2 size={13} /> Reset track record
+        </button>
+      )}
     </>
   );
 }

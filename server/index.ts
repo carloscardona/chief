@@ -18,6 +18,8 @@ import {
   backfillThreads,
   connectTools,
   deleteAgent,
+  rateAgent,
+  resetOutcomes,
   forgetThread,
   inBotTurn,
   resumeInterrupted,
@@ -377,6 +379,19 @@ app.post(
 app.delete(
   '/api/agents/:id',
   wrap((req) => deleteAgent(req.params.id)),
+);
+// The track record: the user's verdict on a worker's result (null clears it), and starting over.
+app.post(
+  '/api/agents/:id/verdict',
+  wrap((req) => {
+    const v = req.body?.verdict;
+    if (v !== 'good' && v !== 'bad' && v !== null) throw new Error('verdict is "good", "bad" or null');
+    return { result: rateAgent(req.params.id, v, 'user', typeof req.body?.reason === 'string' ? req.body.reason : undefined) };
+  }),
+);
+app.post(
+  '/api/outcomes/reset',
+  wrap(() => resetOutcomes()),
 );
 app.post(
   '/api/agents/:id/undo',

@@ -3935,3 +3935,84 @@ p {
     padding-left: 84px;
   }
 }
+
+/* Track record: verdicts on agents, and the table in Settings › Models */
+.agent-verdict.good {
+  color: var(--green);
+}
+.agent-verdict.bad {
+  color: var(--red);
+}
+.verdict {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  font-size: 12.5px;
+}
+.verdict-q {
+  color: var(--text-2);
+  margin-right: 2px;
+}
+.verdict .btn.on.good {
+  color: var(--green);
+  border-color: var(--green);
+  background: var(--green-soft);
+}
+.verdict .btn.on.bad {
+  color: var(--red);
+  border-color: var(--red);
+  background: var(--red-soft);
+}
+.verdict-chief {
+  color: var(--text-2);
+  font-size: 12px;
+}
+.verdict-why {
+  display: flex;
+  gap: 6px;
+  flex-basis: 100%;
+}
+.verdict-why input {
+  flex: 1;
+  min-width: 0;
+}
+.verdict-err {
+  color: var(--red);
+  flex-basis: 100%;
+}
+.track-wrap {
+  overflow-x: auto;
+  margin: 6px 0 10px;
+}
+.track {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+.track th,
+.track td {
+  text-align: left;
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+.track th {
+  color: var(--text-2);
+  font-weight: 500;
+}
+.track td:nth-child(2) {
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.track-prov {
+  color: var(--text-2);
+}
+.track .good {
+  color: var(--green);
+}
+.track .bad {
+  color: var(--red);
+}
