@@ -143,6 +143,10 @@ commands) *always allow here* for that exact command in that project. If nobody 
 (30 minutes by default), the step is skipped; the agent says so and Chief is told. Everything
 else is still decided by the autonomy level (Balanced: Claude Code's own judgement).
 
+Agents are told to make PDFs without installing anything: they write the page as HTML and print
+it with Chrome (or turn plain text into a PDF with macOS's own `cupsfilter`), so a PDF request
+doesn't end in an approval to install a library.
+
 How: each Claude agent runs with a pre-command check (a Claude Code hook) that asks Chief's rules
 (`server/policy.ts`, tests in `server/policy.test.ts`), and its permission requests go to Chief's
 approval tool, which holds the request until you answer. This also applies on Unrestricted.
@@ -182,6 +186,7 @@ PostToolUse hook adds the note. Tests are in `server/approvalEdit.test.ts`.
   - Check In Now, Restart Chief and Open Logs;
   - Start at Login.
 - **Shows Mac notifications** while it runs, instead of the old banners. Approval notifications have **Approve** and **Decline** buttons.
+- **Opens files in your browser.** A file an agent made (or one you attached) opens in your default browser to view or save, so Chief's window stays on the chat.
 
 The app is signed for this Mac only. If you don't use the app, `npm run autostart` still installs the old background service. Don't run both.
 
@@ -202,7 +207,7 @@ Each project has its own conversation with Chief, next to the main chat.
 - **Pick a project** in the sidebar and the Chief column switches to that project's conversation. **← Main chat** goes back. On a phone, a project page has **Talk to Chief about this**.
 - **It keeps its own history and session.** Chief continues the same Claude or Codex session for each project, so it remembers what you said there. Starting the main chat over (**New conversation**) never touches a project's conversation, and **Start over** in a project starts only that one over. The project, its tasks, agents and notebook are always kept.
 - **Chief knows which project you mean.** A turn in a project's conversation gets the project's brief, open tasks, notebook and latest agent reports, and new tasks and agents go to that project unless you say otherwise. Chief can still answer about any other project.
-- **Reports land where they belong.** When an agent on a project finishes, its report goes to that project's conversation, and the main chat gets a one-line notice that opens it. A dot in the sidebar marks projects with replies you haven't seen. Approvals stay in one inbox for everything.
+- **Reports come back where you asked.** An agent's report goes to the conversation Chief started it from: a question asked in the main chat is answered there, even if the work is filed under a project. Work Chief starts in a project's conversation, or for a project it just created, reports there, and the main chat gets a one-line notice that opens it. A dot in the sidebar marks projects with replies you haven't seen. Approvals stay in one inbox for everything.
 - **Creating a project in the main chat** copies the talk that led to it (and Chief's answer) into the project's conversation, under "From the main chat".
 - **Projects from before this existed** get their earlier talk back: on start-up Chief looks through the main chat and its archive for turns about each project and copies them in. The main chat itself isn't changed.
 - **Chief answers one conversation at a time.** A message in one waits a moment if Chief is answering in another; the chat says where it's busy.
@@ -325,6 +330,7 @@ Settings › Models has a **Pause** button on each provider (Claude, Codex, loca
 - **If Chief itself runs on it,** Chief moves too, taking the recent chat.
 - **If both Claude and Codex are paused,** Chief and new work use the local model, whatever the fallback setting.
 - **Local model paused:** local agents wait and quick jobs are off. If Chief runs on the local model, it moves to Claude or Codex.
+- **Everything paused except OpenRouter:** Chief and new work move to OpenRouter as the last choice, since you left it on. It spends your credit, and the chat says so. A usage limit alone never moves work there.
 - **Everything paused:** Chief waits and answers when you resume one.
 
 The local model also has **Stop**. It pauses the model, stops any local agents, unloads the model from LM Studio and stops LM Studio's server, which frees about 6 GB of memory. LM Studio itself stays open. After **Resume**, the next local job starts the server and loads the model again (about 30–45 s).

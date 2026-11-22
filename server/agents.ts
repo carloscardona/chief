@@ -309,7 +309,7 @@ function switchProvider(a: Agent, to: RealProvider) {
   }
   a.provider = to;
   handoff.set(a.id, from);
-  addEvent(evId(a), { kind: 'notice', text: `${label}, so ${a.role === 'pm' ? 'Chief' : 'this agent'} continues on ${PROVIDER_NAME[to]}.` });
+  addEvent(evId(a), { kind: 'notice', text: `${label}, so ${a.role === 'pm' ? 'Chief' : 'this agent'} continues on ${PROVIDER_NAME[to]}${isHosted(to) ? ', paid from your OpenRouter credit' : ''}.` });
   changed();
 }
 
