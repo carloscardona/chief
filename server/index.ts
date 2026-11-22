@@ -34,6 +34,7 @@ import {
   userMessage,
 } from './agents.ts';
 import { fileDiff } from './checkpoints.ts';
+import { MAX_UPLOAD_BYTES, isActive, resolveUpload, saveUpload } from './uploads.ts';
 import { callTool, contextSize, mcpHandler, toolsVersion, warnIfLarge, workerMcpHandler } from './tools.ts';
 import { ACTIONS, isAction, openInTerminal } from './setup.ts';
 import { checkHealth, childEnv, killAll, testModel } from './providers.ts';
@@ -199,7 +200,10 @@ app.use(async (req, res, next) => {
     }
     if (o !== host && !(remote && o === tailnet.host.toLowerCase())) return void res.status(403).end();
   }
-  if (req.method !== 'GET' && req.path.startsWith('/api/') && !req.is('application/json')) return void res.status(415).end();
+  // Uploads are raw bytes, not JSON. They carry a header a page on another site can't send
+  // without a preflight (which this server never answers), so they're as safe from forgery.
+  const upload = req.path === '/api/uploads' && req.headers['x-chief-upload'] === '1';
+  if (req.method !== 'GET' && req.path.startsWith('/api/') && !req.is('application/json') && !upload) return void res.status(415).end();
   next();
 });
 
@@ -340,9 +344,46 @@ const text = (req: express.Request) => {
   return t;
 };
 
+// Files attached in the chat: saved first (one request each, raw bytes), then named in /api/chat.
+app.post('/api/uploads', express.raw({ type: () => true, limit: MAX_UPLOAD_BYTES }), (req, res) => {
+  try {
+    const thread = req.query.thread ? String(req.query.thread) : undefined;
+    if (!Buffer.isBuffer(req.body)) throw new Error('No file came through.');
+    res.json(saveUpload(thread, req.query.name, req.body));
+  } catch (e: any) {
+    res.status(400).json({ error: e?.message ?? String(e) });
+  }
+});
+// Too big, or the upload broke off: a plain answer, not Express's error page.
+app.use('/api/uploads', (err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  res.status(err?.status === 413 ? 413 : 400).json({ error: err?.status === 413 ? `That file is over ${MAX_UPLOAD_BYTES / 1024 / 1024} MB.` : 'The upload didn’t come through. Try again.' });
+});
+app.get('/api/uploads/:thread/:name', (req, res) => {
+  let f;
+  try {
+    f = resolveUpload(req.params.thread, req.params.name);
+  } catch {
+    return void res.status(404).end();
+  }
+  // Pages and SVGs could run scripts on Chief's own address: those are only ever downloaded.
+  const active = isActive(f.type);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Content-Type', active ? 'application/octet-stream' : f.type);
+  res.setHeader('Content-Disposition', `${active ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(f.name)}`);
+  // Chief's own folder (~/.chief) starts with a dot, which sendFile refuses by default.
+  res.sendFile(f.path, { dotfiles: 'allow' });
+});
+
 app.post(
   '/api/chat',
-  wrap((req) => userMessage(text(req), req.body?.playbook ? String(req.body.playbook) : undefined, req.body?.thread ? String(req.body.thread) : undefined)),
+  wrap((req) =>
+    userMessage(
+      String(req.body?.text ?? '').trim() || (Array.isArray(req.body?.files) && req.body.files.length ? '' : text(req)),
+      req.body?.playbook ? String(req.body.playbook) : undefined,
+      req.body?.thread ? String(req.body.thread) : undefined,
+      Array.isArray(req.body?.files) ? req.body.files.map(String) : [],
+    ),
+  ),
 );
 app.post(
   '/api/pm/stop',

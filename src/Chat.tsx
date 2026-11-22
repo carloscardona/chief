@@ -1,8 +1,8 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ArrowUp, PanelLeft, PanelRight, Bell, BookOpen, ChevronRight, Command as CommandIcon, RotateCcw, Square, TriangleAlert } from 'lucide-react';
-import type { AgentEvent, AppState } from '../shared/types';
+import { ArrowLeft, ArrowUp, PanelLeft, PanelRight, Bell, BookOpen, ChevronRight, Command as CommandIcon, FileText, Paperclip, RotateCcw, Square, TriangleAlert, X } from 'lucide-react';
+import type { AgentEvent, AppState, Attachment } from '../shared/types';
 import { describeTool, modelLabel } from '../shared/describe';
-import { api, loadEvents, useStore } from './store';
+import { api, loadEvents, upload, useStore } from './store';
 import { ERRANDS, Logo, MD, providerName, toolIcon } from './bits';
 import type { Panels } from './layout';
 
@@ -110,6 +110,7 @@ export function Chat({
                 </span>
               )}
               {b.ev.text}
+              {b.ev.files?.length ? <FileChips files={b.ev.files} thread={b.ev.imported ? 'main' : thread} /> : null}
             </div>
           </div>
         );
@@ -337,6 +338,66 @@ function Composer({ app, busy, elsewhere, thread, projectName, onPlaybooks }: { 
   const [note, setNote] = useState('');
   const [closed, setClosed] = useState(false);
   const ref = useRef<HTMLTextAreaElement>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const pickRef = useRef<HTMLInputElement>(null);
+  const [files, setFiles] = useState<Pending[]>([]);
+  const [dragging, setDragging] = useState(false);
+  const ready = files.filter((f) => f.done).map((f) => f.done!);
+  const uploading = files.some((f) => !f.done && !f.error);
+
+  // Attached files belong to this conversation's folder: switching conversation drops them.
+  useEffect(() => setFiles([]), [thread]);
+
+  const attach = (list: File[]) => {
+    setError('');
+    for (const file of list) {
+      const id = Math.random().toString(36).slice(2);
+      const set = (p: Partial<Pending>) => setFiles((fs) => fs.map((f) => (f.id === id ? { ...f, ...p } : f)));
+      setFiles((fs) => [...fs, { id, name: file.name, size: file.size, progress: 0, preview: file.type.startsWith('image/') ? URL.createObjectURL(file) : undefined }]);
+      upload(file, thread, (progress) => set({ progress }))
+        .then((done) => set({ done, name: done.name, progress: 1 }))
+        .catch((e) => set({ error: String(e?.message ?? e) }));
+    }
+  };
+
+  // Files dropped anywhere on the chat column.
+  useEffect(() => {
+    const zone = wrapRef.current?.closest('main');
+    if (!zone) return;
+    const hasFiles = (e: DragEvent) => [...(e.dataTransfer?.types ?? [])].includes('Files');
+    let depth = 0;
+    const enter = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      depth++;
+      setDragging(true);
+    };
+    const over = (e: DragEvent) => hasFiles(e) && e.preventDefault();
+    const leave = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      if (--depth <= 0) {
+        depth = 0;
+        setDragging(false);
+      }
+    };
+    const drop = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      depth = 0;
+      setDragging(false);
+      attach([...(e.dataTransfer?.files ?? [])]);
+    };
+    zone.addEventListener('dragenter', enter);
+    zone.addEventListener('dragover', over);
+    zone.addEventListener('dragleave', leave);
+    zone.addEventListener('drop', drop);
+    return () => {
+      zone.removeEventListener('dragenter', enter);
+      zone.removeEventListener('dragover', over);
+      zone.removeEventListener('dragleave', leave);
+      zone.removeEventListener('drop', drop);
+    };
+  }, [thread]);
 
   useEffect(() => {
     const el = ref.current;
@@ -376,19 +437,26 @@ function Composer({ app, busy, elsewhere, thread, projectName, onPlaybooks }: { 
   };
 
   const post = async (t: string, playbook?: string) => {
+    const sent = files;
     setText('');
     setError('');
+    setFiles([]);
     try {
-      await api('POST', '/chat', { text: t, playbook, thread });
+      await api('POST', '/chat', { text: t, playbook, thread, files: sent.filter((f) => f.done).map((f) => f.done!.name) });
     } catch (e: any) {
       setError(e.message);
       setText(playbook ? `/${playbook} ${t}` : t);
+      setFiles(sent);
     }
   };
 
   const send = async () => {
     const t = text.trim();
-    if (!t) return;
+    if (uploading) return setError('Wait for the files to finish uploading.');
+    if (!t) {
+      if (ready.length) return post('');
+      return;
+    }
     const m = COMMAND.exec(t);
     if (m) {
       const c = commands.find((x) => x.name === m[1]);
@@ -427,7 +495,43 @@ function Composer({ app, busy, elsewhere, thread, projectName, onPlaybooks }: { 
           ))}
         </div>
       )}
-      <div className="composer">
+      {dragging && <div className="drop-overlay">Drop files for Chief</div>}
+      {files.length > 0 && (
+        <div className="attach-list">
+          {files.map((f) => (
+            <span key={f.id} className={`attach-chip ${f.error ? 'err' : ''}`} title={f.error ?? f.name}>
+              {f.preview ? <img src={f.preview} alt="" /> : <FileText size={14} />}
+              <span className="attach-name">{f.name}</span>
+              <span className="attach-meta">{f.error ? f.error : f.done ? fmtSize(f.size) : `${Math.round(f.progress * 100)}%`}</span>
+              {!f.done && !f.error && <i className="attach-bar" style={{ width: `${f.progress * 100}%` }} />}
+              <button
+                className="attach-x"
+                title="Remove"
+                onClick={() => {
+                  if (f.preview) URL.revokeObjectURL(f.preview);
+                  setFiles((fs) => fs.filter((x) => x.id !== f.id));
+                }}
+              >
+                <X size={12} />
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+      <div className="composer" ref={wrapRef}>
+        <button className="attach-btn" title="Attach files" onClick={() => pickRef.current?.click()}>
+          <Paperclip size={17} />
+        </button>
+        <input
+          ref={pickRef}
+          type="file"
+          multiple
+          hidden
+          onChange={(e) => {
+            attach([...(e.target.files ?? [])]);
+            e.target.value = '';
+          }}
+        />
         <textarea
           ref={ref}
           rows={1}
@@ -438,6 +542,20 @@ function Composer({ app, busy, elsewhere, thread, projectName, onPlaybooks }: { 
             setText(e.target.value);
             setError('');
             setNote('');
+          }}
+          onPaste={(e) => {
+            const pasted = [...e.clipboardData.files];
+            if (!pasted.length) return;
+            // Copied text that comes with a file (some apps add both) still pastes as text.
+            if (!e.clipboardData.getData('text/plain')) e.preventDefault();
+            const stamp = new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-');
+            attach(
+              pasted.map((f, i) =>
+                /^image\.\w+$/i.test(f.name) || !f.name
+                  ? new File([f], `screenshot-${stamp}${pasted.length > 1 ? `-${i + 1}` : ''}.${(f.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}`, { type: f.type })
+                  : f,
+              ),
+            );
           }}
           onKeyDown={(e) => {
             if (matches.length) {
@@ -463,12 +581,12 @@ function Composer({ app, busy, elsewhere, thread, projectName, onPlaybooks }: { 
             }
           }}
         />
-        {busy && !text.trim() ? (
+        {busy && !text.trim() && !files.length ? (
           <button className="send stop" title="Stop Chief’s current turn" onClick={() => api('POST', '/pm/stop')}>
             <Square size={13} fill="currentColor" />
           </button>
         ) : (
-          <button className="send" disabled={!text.trim()} title="Send" onClick={send}>
+          <button className="send" disabled={(!text.trim() && !ready.length) || uploading} title={uploading ? 'Uploading…' : 'Send'} onClick={send}>
             <ArrowUp size={17} />
           </button>
         )}
@@ -486,5 +604,28 @@ function Composer({ app, busy, elsewhere, thread, projectName, onPlaybooks }: { 
         </p>
       )}
     </div>
+  );
+}
+
+type Pending = { id: string; name: string; size: number; progress: number; preview?: string; done?: Attachment; error?: string };
+
+const fmtSize = (n: number) => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${Math.round(n / 1024)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
+
+/** Files attached to a message: open in a new tab (pages and SVGs download instead). */
+function FileChips({ files, thread }: { files: Attachment[]; thread: string }) {
+  return (
+    <span className="msg-files">
+      {files.map((f) => {
+        const url = `/api/uploads/${encodeURIComponent(thread)}/${encodeURIComponent(f.name)}`;
+        const image = /^image\/(png|jpe?g|gif|webp)$/.test(f.type);
+        return (
+          <a key={f.name} className={`msg-file ${image ? 'image' : ''}`} href={url} target="_blank" rel="noreferrer" title={f.path}>
+            {image ? <img src={url} alt={f.name} loading="lazy" /> : <FileText size={14} />}
+            <span className="attach-name">{f.name}</span>
+            <span className="attach-meta">{fmtSize(f.size)}</span>
+          </a>
+        );
+      })}
+    </span>
   );
 }

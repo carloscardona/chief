@@ -10,6 +10,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { JOB_KINDS, type Access, type Agent, type AgentEvent, type BotMessage, type JobKind, type Outcome, type PMQueued, type Provider, type RealProvider } from '../shared/types.ts';
 import { applyVerdict } from '../shared/scorecard.ts';
+import { MAX_FILES_PER_MESSAGE, attachmentNote, resolveUpload } from './uploads.ts';
 import { describeTool } from '../shared/describe.ts';
 import { HOME, WORKSPACES, addEvent, bus, changed, chatId, deleteArchivedEvents, deleteEvents, evId, getAgent, readArchivedEvents, readEvents, state, uid, archiveEvents } from './store.ts';
 import { isHosted, runTurn, type Norm, type TurnHandle } from './providers.ts';
@@ -558,15 +559,20 @@ export function resetPM(thread = 'main') {
 
 /** A message from the user. With `playbook` (typed as /name), Chief is told to follow it. */
 /** A message from the user, typed in the main chat or in a project's conversation. */
-export function userMessage(text: string, playbook?: string, thread?: string) {
+export function userMessage(text: string, playbook?: string, thread?: string, fileNames: string[] = []) {
   if (playbook && !state.playbooks.some((p) => p.slug === playbook)) throw new Error(`There's no playbook called /${playbook}. Type / to see them.`);
   if (thread && thread !== 'main' && !state.projects.some((p) => p.id === thread)) throw new Error('That project is gone, so its conversation is closed. Talk to Chief in the main chat.');
   const th = threadFor(thread);
-  addEvent(chatId(th), { kind: 'user', text, playbook });
+  if (fileNames.length > MAX_FILES_PER_MESSAGE) throw new Error(`Up to ${MAX_FILES_PER_MESSAGE} files per message.`);
+  const files = [...new Set(fileNames)].map((n) => resolveUpload(th, n));
+  if (!text.trim() && !files.length) throw new Error('Say something, or attach a file.');
+  const shown = text.trim() || `Attached ${files.length === 1 ? files[0].name : `${files.length} files`}`;
+  addEvent(chatId(th), { kind: 'user', text: shown, playbook, files: files.length ? files : undefined });
   touchThread(th);
+  const body = [text.trim() || '(No message, just the attached files: look at them and ask what the user wants if it isn’t clear.)', attachmentNote(files, pm().provider)].filter(Boolean).join('\n\n');
   queuePM({
     kind: 'user',
-    text: playbook ? `[The user picked the playbook "${playbook}" for this: read it with get_playbook and follow it, adapting where this case differs.]\n\n${text}` : text,
+    text: playbook ? `[The user picked the playbook "${playbook}" for this: read it with get_playbook and follow it, adapting where this case differs.]\n\n${body}` : body,
     thread: th === 'main' ? undefined : th,
   });
   pmPump();

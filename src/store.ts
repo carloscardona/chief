@@ -88,3 +88,28 @@ export function useNow(active: boolean, every = 1000) {
   }, [active, every]);
   return now;
 }
+
+/** Upload one attached file to the conversation's uploads folder, with progress (0–1). Returns
+ *  what the server saved; /api/chat then names it. */
+export function upload(file: File, thread: string, onProgress: (p: number) => void): Promise<import('../shared/types').Attachment> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `/api/uploads?thread=${encodeURIComponent(thread)}&name=${encodeURIComponent(file.name)}`);
+    xhr.setRequestHeader('X-Chief-Upload', '1');
+    xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
+    xhr.onload = () => {
+      let data: any = {};
+      try {
+        data = JSON.parse(xhr.responseText);
+      } catch {
+        /* not JSON */
+      }
+      if (xhr.status >= 200 && xhr.status < 300 && data.name) resolve(data);
+      else if (xhr.status === 404 || xhr.status === 415) reject(new Error('Restart Chief to use file uploads.'));
+      else reject(new Error(data.error ?? `Upload failed (${xhr.status})`));
+    };
+    xhr.onerror = () => reject(new Error('The upload didn’t come through. Try again.'));
+    xhr.send(file);
+  });
+}

@@ -205,6 +205,16 @@ export type EventKind =
   | 'error'
   | 'reminder'; // a reminder the user scheduled, shown in Chief's chat
 
+/** A file the user attached in the chat, saved on the Mac (server/uploads.ts). */
+export interface Attachment {
+  /** Its name in the conversation's uploads folder. */
+  name: string;
+  /** Full path on the Mac. */
+  path: string;
+  size: number;
+  type: string;
+}
+
 export interface AgentEvent {
   id: string;
   agentId: string;
@@ -221,6 +231,8 @@ export interface AgentEvent {
   from?: string;
   /** The user invoked this playbook with /name. */
   playbook?: string;
+  /** Files the user attached to this message. */
+  files?: Attachment[];
   /** A notice that points to a project's conversation (opens it when clicked). */
   thread?: string;
   /** Copied from the main chat into a project's conversation (shown under "From the main chat"). */
