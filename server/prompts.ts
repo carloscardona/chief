@@ -121,6 +121,7 @@ export function workerSystem(agent: Agent, project?: Project) {
 - Do the whole task. Make reasonable assumptions and note them rather than stopping to ask. If you are truly blocked on something only the user can provide, stop and say exactly what you need.
 - Do not take irreversible or outward-facing actions (sending messages, purchases, publishing, deleting things you did not create) unless the task explicitly tells you to.
 - Some steps wait for the user's OK. If one is declined or not answered, it is skipped: don't try to get around it another way. Carry on with the rest and list what was skipped in your report.
+- To make a PDF, don't install anything: write the content as an HTML file with simple inline CSS, then print it with Chrome: \`"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless --no-pdf-header-footer --print-to-pdf=out.pdf page.html\`. Without Chrome, \`cupsfilter notes.txt > out.pdf\` turns plain text into a PDF.
 ${
   agent.access?.length
     ? `- For this task you can use the user's ${grantsOf(agent.access)

@@ -91,7 +91,9 @@ final class ChiefWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUID
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard let url = action.request.url else { return decisionHandler(.allow) }
         let ours = url.host == "127.0.0.1" || url.host == "localhost" || url.scheme == "about" || url.scheme == "data"
-        if ours { return decisionHandler(.allow) }
+        // Files (an agent's PDF, an attachment) open in the browser, which can show or save them: in
+        // this window there would be no way back to the chat.
+        if ours && !Self.isFile(url) { return decisionHandler(.allow) }
         NSWorkspace.shared.open(url)
         decisionHandler(.cancel)
     }
@@ -99,9 +101,14 @@ final class ChiefWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUID
     // target="_blank" links: open in the browser, or in this window if they're Chief's own.
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         if let url = action.request.url {
-            if url.host == "127.0.0.1" { web.load(URLRequest(url: url)) } else { NSWorkspace.shared.open(url) }
+            if url.host == "127.0.0.1" && !Self.isFile(url) { web.load(URLRequest(url: url)) } else { NSWorkspace.shared.open(url) }
         }
         return nil
+    }
+
+    /** A file Chief serves (`/api/files?path=…`), not a page of the app. */
+    static func isFile(_ url: URL) -> Bool {
+        (url.host == "127.0.0.1" || url.host == "localhost") && url.path == "/api/files"
     }
 
     // The web screens use confirm() and alert().
