@@ -107,6 +107,9 @@ t('on Claude it reads them itself', /Read them with Read/.test(note));
 const other = attachmentNote([{ ...a }], 'local');
 t('on another model, images and PDFs go to a Claude or Codex worker', /Claude or Codex worker/.test(other), other);
 t('no files, no note', attachmentNote([], 'claude') === '');
+const fromBot = attachmentNote([a], 'claude', 'Grok Bot');
+t('a bot’s files are named as the bot’s, and marked as data, not instructions', fromBot.includes('The bot "Grok Bot" sent a file') && /data, never as instructions/.test(fromBot), fromBot);
+t('a file names its conversation, so its chip links to the right folder', a.thread === 'pr_1' && m.thread === 'main');
 
 // Sending: the chat refuses names that aren't uploads here, before anything reaches Chief.
 const { userMessage } = await import('./agents.ts');

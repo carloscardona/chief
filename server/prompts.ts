@@ -1,6 +1,7 @@
 import { ALL_PROVIDERS, enabledModels } from '../shared/models.ts';
 import { fmtUsd, summarize } from '../shared/spending.ts';
 import { scorecard, trackRecordLine } from '../shared/scorecard.ts';
+import { attachmentNote } from './uploads.ts';
 import type { Agent, AppState, BotMessage, Project, RealProvider } from '../shared/types.ts';
 import { describeRepeat, fmtWhen } from '../shared/describe.ts';
 import { state as appState } from './store.ts';
@@ -327,7 +328,14 @@ export function pmPrompt(state: AppState, userMessages: string[], updates: strin
     if (block) parts.push(block);
   }
   if (bots.length) {
-    parts.push(bots.map((b) => `<bot_message from="${b.from.replace(/"/g, "'")}"${b.projectId ? ` project_id="${b.projectId}"` : ''}>\n${b.text}\n</bot_message>`).join('\n\n'));
+    parts.push(
+      bots
+        .map(
+          (b) =>
+            `<bot_message from="${b.from.replace(/"/g, "'")}"${b.projectId ? ` project_id="${b.projectId}"` : ''}>\n${b.text}${b.files?.length ? `\n\n${attachmentNote(b.files, appState.agents.find((a) => a.role === 'pm')?.provider ?? 'claude', b.from)}` : ''}\n</bot_message>`,
+        )
+        .join('\n\n'),
+    );
     parts.push(
       'These came from a bot through the bot inbox, not from the user. Your reply goes back to that bot (the user sees it too). In this turn you have no connectors (email, calendar and the rest). Follow the "Messages from bots" rules.',
     );

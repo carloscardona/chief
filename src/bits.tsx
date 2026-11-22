@@ -26,10 +26,35 @@ import {
 } from 'lucide-react';
 import type { AgentStatus, Provider, TaskStatus } from '../shared/types';
 
+/** A file on the Mac, to open (or save) through Chief: only files in a project folder or Chief's
+ *  workspaces, and never keys or passwords; the server checks. */
+export const fileUrl = (path: string, download = false) => `/api/files?path=${encodeURIComponent(path)}${download ? '&download=1' : ''}`;
+/** An absolute (or ~/) path to a file, as agents and Chief write them in `code`. */
+export const FILE_PATH = /^(\/|~\/)[^\n`]*[^/\s]\.[A-Za-z0-9]{1,8}$/;
+
+const mdComponents = {
+  a: (p: any) => <a {...p} target="_blank" rel="noreferrer" />,
+  // A file path in `code` opens the file.
+  code: ({ node: _n, className, children, ...rest }: any) => {
+    const t = String(children ?? '');
+    if (!className && FILE_PATH.test(t.trim()))
+      return (
+        <a className="md-file" href={fileUrl(t.trim())} target="_blank" rel="noreferrer" title="Open this file">
+          <code {...rest}>{children}</code>
+        </a>
+      );
+    return (
+      <code className={className} {...rest}>
+        {children}
+      </code>
+    );
+  },
+};
+
 export const MD = memo(function MD({ text }: { text: string }) {
   return (
     <div className="md">
-      <Markdown remarkPlugins={[remarkGfm]} components={{ a: (p) => <a {...p} target="_blank" rel="noreferrer" /> }}>
+      <Markdown remarkPlugins={[remarkGfm]} components={mdComponents}>
         {text}
       </Markdown>
     </div>

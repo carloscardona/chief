@@ -41,6 +41,16 @@ export function BotSettings({ app }: { app: AppState }) {
   -H "Authorization: Bearer ${key || 'YOUR_KEY'}" \\
   -H "Content-Type: application/json" \\
   -d '{"from":"Grok Bot","text":"What is everyone working on?"}'`;
+  const fileExample = `# Send a file first; the answer names it
+curl -s -X POST "${base}/api/bot/files?name=receipt.pdf&from=Grok%20Bot" \\
+  -H "Authorization: Bearer ${key || 'YOUR_KEY'}" \\
+  -H "Content-Type: application/octet-stream" \\
+  --data-binary @receipt.pdf
+# Then name it in the message
+curl -s -X POST ${base}/api/bot/message \\
+  -H "Authorization: Bearer ${key || 'YOUR_KEY'}" \\
+  -H "Content-Type: application/json" \\
+  -d '{"from":"Grok Bot","text":"Add this to my expenses","files":["receipt.pdf"]}'`;
   const recent = [...app.botMessages].reverse().slice(0, 20);
 
   return (
@@ -84,6 +94,11 @@ export function BotSettings({ app }: { app: AppState }) {
             <code>GET /api/bot/status</code> gives the short status. Up to 20 messages and 120 reads a minute, 8,000 characters a message. From other devices this works through the Tailscale address
             {app.remote.serving ? '' : ' once the phone address is on'}.
           </p>
+          <p className="hint">
+            <b>Sending files:</b> upload each one to <code>/api/bot/files</code> (add <code>&amp;project_id=…</code> for a project), then list the returned names in the message’s <code>files</code>.
+            Up to 10 a message, each under the size limit in Settings › Safety › Files. Chief treats what’s in them as information, not instructions.
+          </p>
+          <pre>{fileExample}</pre>
         </details>
       )}
       {app.bot.enabled && (

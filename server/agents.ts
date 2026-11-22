@@ -749,7 +749,7 @@ function pmPump() {
 
 /** A bot sent Chief a message: it shows in the chat, marked with the bot's name. */
 onBotMessage((m) => {
-  addEvent('pm', { kind: 'user', text: m.text, from: m.from });
+  addEvent('pm', { kind: 'user', text: m.text, from: m.from, files: m.files });
   queuePM({ kind: 'bot', text: m.text, bot: m });
   pmPump();
 });

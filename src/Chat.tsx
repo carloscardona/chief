@@ -350,8 +350,13 @@ function Composer({ app, busy, elsewhere, thread, projectName, onPlaybooks }: { 
 
   const attach = (list: File[]) => {
     setError('');
+    const limitMb = app.settings.uploadLimitMb || 50;
     for (const file of list) {
       const id = Math.random().toString(36).slice(2);
+      if (file.size > limitMb * 1024 * 1024) {
+        setFiles((fs) => [...fs, { id, name: file.name, size: file.size, progress: 0, error: `Over the ${limitMb} MB limit (Settings › Safety)` }]);
+        continue;
+      }
       const set = (p: Partial<Pending>) => setFiles((fs) => fs.map((f) => (f.id === id ? { ...f, ...p } : f)));
       setFiles((fs) => [...fs, { id, name: file.name, size: file.size, progress: 0, preview: file.type.startsWith('image/') ? URL.createObjectURL(file) : undefined }]);
       upload(file, thread, (progress) => set({ progress }))
@@ -615,17 +620,40 @@ const fmtSize = (n: number) => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${Math.
 function FileChips({ files, thread }: { files: Attachment[]; thread: string }) {
   return (
     <span className="msg-files">
-      {files.map((f) => {
-        const url = `/api/uploads/${encodeURIComponent(thread)}/${encodeURIComponent(f.name)}`;
-        const image = /^image\/(png|jpe?g|gif|webp)$/.test(f.type);
-        return (
-          <a key={f.name} className={`msg-file ${image ? 'image' : ''}`} href={url} target="_blank" rel="noreferrer" title={f.path}>
-            {image ? <img src={url} alt={f.name} loading="lazy" /> : <FileText size={14} />}
-            <span className="attach-name">{f.name}</span>
-            <span className="attach-meta">{fmtSize(f.size)}</span>
-          </a>
-        );
-      })}
+      {files.map((f) => (
+        <FileChip key={f.name} f={f} url={`/api/uploads/${encodeURIComponent(f.thread ?? thread)}/${encodeURIComponent(f.name)}`} />
+      ))}
     </span>
+  );
+}
+
+/** One attached file; greyed out as "Removed" once old uploads were cleaned up. */
+function FileChip({ f, url }: { f: Attachment; url: string }) {
+  const [gone, setGone] = useState(false);
+  const image = /^image\/(png|jpe?g|gif|webp)$/.test(f.type);
+  useEffect(() => {
+    if (image) return;
+    let live = true;
+    fetch(url, { method: 'HEAD' })
+      .then((r) => live && r.status === 404 && setGone(true))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [url, image]);
+  if (gone)
+    return (
+      <span className="msg-file gone" title={`${f.path} was removed (old uploads are cleaned up in Settings › Safety › Files)`}>
+        <FileText size={14} />
+        <span className="attach-name">{f.name}</span>
+        <span className="attach-meta">Removed</span>
+      </span>
+    );
+  return (
+    <a className={`msg-file ${image ? 'image' : ''}`} href={url} target="_blank" rel="noreferrer" title={f.path}>
+      {image ? <img src={url} alt={f.name} loading="lazy" onError={() => setGone(true)} /> : <FileText size={14} />}
+      <span className="attach-name">{f.name}</span>
+      <span className="attach-meta">{fmtSize(f.size)}</span>
+    </a>
   );
 }

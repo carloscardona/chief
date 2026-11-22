@@ -9,6 +9,7 @@ import { ERRANDS, ProviderMark, StatusPill, TaskIcon, finishedErrand, inView } f
 import { Upcoming, dueLabel } from './Upcoming';
 import { Approvals } from './Approvals';
 import { NotebookSection, OpenFlags } from './Notebook';
+import { ProjectFiles } from './ProjectFiles';
 
 const order: Record<Agent['status'], number> = { running: 0, queued: 1, failed: 2, stopped: 3, done: 4 };
 
@@ -231,6 +232,7 @@ export function Mission({
         )}
 
         {project && <NotebookSection app={app} project={project} />}
+        {project && <ProjectFiles project={project} agentsBusy={agents.filter((a) => a.status === 'running').length} />}
       </div>
     </aside>
   );

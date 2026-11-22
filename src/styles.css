@@ -4142,3 +4142,75 @@ p {
   padding: 0 4px;
   max-width: 160px;
 }
+
+/* Downloads: agents' changed files, the project's Files list, file paths in messages */
+.edit-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.edit-row .edit-file {
+  flex: 1;
+  min-width: 0;
+}
+a.md-file {
+  text-decoration: none;
+}
+a.md-file code {
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 2px;
+}
+a.md-file:hover code {
+  text-decoration-color: var(--accent);
+}
+.nb-file {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 8px;
+  font-size: 11.5px;
+  color: var(--accent);
+  text-decoration: none;
+}
+.msg-file.gone {
+  opacity: 0.55;
+}
+.project-files ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.project-files li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 12.5px;
+}
+.project-files li a.pf-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+  text-decoration: none;
+}
+.project-files li a.pf-name:hover {
+  color: var(--accent);
+}
+.project-files .pf-meta {
+  color: var(--text-2);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+.project-files h3 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.project-files h3 .icon-btn {
+  margin-left: auto;
+}

@@ -69,6 +69,8 @@ const LABEL: Partial<Record<keyof Settings, string>> = {
   autonomy: 'How much agents may do',
   approvals: 'Ask before risky steps',
   approvalTimeoutMin: 'Skip unanswered steps after',
+  uploadLimitMb: 'Largest file you can attach',
+  uploadsKeepDays: 'Keep uploads for',
   notifications: 'Desktop notifications',
   checkins: 'Check-ins',
   phoneNotifications: 'Phone notifications',
@@ -87,6 +89,8 @@ const SECTION_OF: Partial<Record<keyof Settings, Section>> = {
   autonomy: 'safety',
   approvals: 'safety',
   approvalTimeoutMin: 'safety',
+  uploadLimitMb: 'safety',
+  uploadsKeepDays: 'safety',
   connectors: 'email',
   notifications: 'phone',
   phoneNotifications: 'phone',
@@ -113,6 +117,8 @@ function show(k: keyof Settings, v: unknown): string {
   };
   if (k === 'fallback' && v === 'off') return 'Wait for the reset';
   if (k === 'approvals' && v === 'off') return 'Don’t ask';
+  if (k === 'uploadLimitMb') return `${v} MB`;
+  if (k === 'uploadsKeepDays') return Number(v) ? `${v} days` : 'Forever';
   if (k === 'approvalTimeoutMin') return Number(v) >= 60 ? `${Number(v) / 60} hour${Number(v) > 60 ? 's' : ''}` : `${v} min`;
   return named[String(v)] ?? String(v);
 }
@@ -556,6 +562,8 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
                     <ApprovalHistory app={app} />
                   </>
                 )}
+
+                <FilesSettings s={s} save={save} />
               </>
             )}
 
@@ -776,6 +784,72 @@ function TrackRecord({ app }: { app: AppState }) {
           <Trash2 size={13} /> Reset track record
         </button>
       )}
+    </>
+  );
+}
+
+/** Settings › Safety › Files: how big an attached file may be, and cleaning up old uploads. */
+function FilesSettings({ s, save }: { s: Settings; save: (p: Partial<Settings>) => void }) {
+  const [usage, setUsage] = useState<{ count: number; bytes: number } | null>(null);
+  const [note, setNote] = useState('');
+  const load = () =>
+    fetch('/api/uploads-usage')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((u) => u && typeof u.count === 'number' && setUsage(u))
+      .catch(() => {});
+  useEffect(() => {
+    load();
+  }, []);
+  const size = (n: number) => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${Math.round(n / 1024)} KB` : n < 1024 ** 3 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${(n / 1024 ** 3).toFixed(2)} GB`);
+  const clean = async (days: number) => {
+    if (!confirm(`Delete files you or a bot attached more than ${days} days ago? They’re deleted for good, not moved to the Trash. Files agents made are never touched.`)) return;
+    try {
+      const r = await api('POST', '/uploads/clean', { days });
+      setNote(r.deleted ? `Deleted ${r.deleted} file${r.deleted === 1 ? '' : 's'} (${size(r.bytes)}).` : 'Nothing that old.');
+      load();
+    } catch (e: any) {
+      setNote(e.message);
+    }
+  };
+  return (
+    <>
+      <h3>Files</h3>
+      <Field label="Largest file you can attach">
+        <Seg
+          value={String(s.uploadLimitMb ?? 50)}
+          onChange={(v) => save({ uploadLimitMb: Number(v) })}
+          options={[
+            ['10', '10 MB'],
+            ['50', '50 MB'],
+            ['200', '200 MB'],
+            ['500', '500 MB'],
+          ]}
+        />
+      </Field>
+      <Field label="Keep attached files">
+        <Seg
+          value={String(s.uploadsKeepDays ?? 0)}
+          onChange={(v) => save({ uploadsKeepDays: Number(v) })}
+          options={[
+            ['0', 'Forever'],
+            ['90', '90 days'],
+            ['30', '30 days'],
+          ]}
+        />
+      </Field>
+      <p className="hint">
+        Files you or a bot attach are saved in the project’s uploads folder (or Chief’s, for the main chat). With 30 or 90 days, Chief deletes older ones once a day; anything an agent changed recently
+        is kept, and files agents made are never touched.
+        {usage ? ` Right now: ${usage.count} file${usage.count === 1 ? '' : 's'}, ${size(usage.bytes)}.` : ''}
+      </p>
+      {usage && usage.count > 0 && (
+        <div>
+          <button className="btn small" onClick={() => clean(s.uploadsKeepDays || 30)}>
+            <Trash2 size={13} /> Delete uploads older than {s.uploadsKeepDays || 30} days now
+          </button>
+        </div>
+      )}
+      {note && <p className="hint">{note}</p>}
     </>
   );
 }

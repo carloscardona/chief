@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Copy, Flag, NotebookPen, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Copy, Download, Flag, NotebookPen, Pencil, Plus, Trash2 } from 'lucide-react';
 import type { AppState, Notebook, NotebookEntry, NoteKind, Project } from '../shared/types';
 import { api } from './store';
+import { fileUrl } from './bits';
 
 type Tab = 'notes' | NoteKind;
 const TABS: [Tab, string][] = [
@@ -120,6 +121,11 @@ export function NotebookSection({ app, project }: { app: AppState; project: Proj
         <>
           <div className="grow">
             <span className="nb-text">{e.text}</span>
+            {e.kind === 'shipped' && shippedFile(e.text, project.path) && (
+              <a className="nb-file" href={fileUrl(shippedFile(e.text, project.path)!)} target="_blank" rel="noreferrer" title="Open this file">
+                <Download size={11} /> Open
+              </a>
+            )}
             {e.resolution && <span className="nb-why">→ {e.resolution}</span>}
             {e.why && <span className="nb-why">Why: {e.why}</span>}
             <small className="muted">
@@ -263,4 +269,12 @@ export function NotebookSection({ app, project }: { app: AppState; project: Proj
       {err && <p className="hint warn">{err}</p>}
     </section>
   );
+}
+
+/** A Shipped entry starts with the file's path ("trip-plan.md — day-by-day plan"): its full path. */
+function shippedFile(text: string, projectPath: string): string | null {
+  const m = /^`?([^\s`]+\.[A-Za-z0-9]{1,8})`?(?=\s|$)/.exec(text.trim());
+  if (!m) return null;
+  const p = m[1];
+  return p.startsWith('/') || p.startsWith('~/') ? p : `${projectPath.replace(/\/$/, '')}/${p.replace(/^\.\//, '')}`;
 }

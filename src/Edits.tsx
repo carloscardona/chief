@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { ChevronRight, FileMinus, FilePen, FilePlus, Redo2, TriangleAlert, Undo2 } from 'lucide-react';
+import { ChevronRight, Download, FileMinus, FilePen, FilePlus, Redo2, TriangleAlert, Undo2 } from 'lucide-react';
 import type { Agent } from '../shared/types';
 import { api } from './store';
+import { fileUrl } from './bits';
 
 const ICON = { added: FilePlus, modified: FilePen, deleted: FileMinus };
 
@@ -94,10 +95,17 @@ export function Edits({ agent }: { agent: Agent }) {
             const Icon = ICON[f.status];
             return (
               <li key={f.path}>
-                <button className={`edit-file ${f.status}`} onClick={() => show(f.path)}>
-                  <Icon size={13} />
-                  <span>{f.path}</span>
-                </button>
+                <div className="edit-row">
+                  <button className={`edit-file ${f.status}`} onClick={() => show(f.path)}>
+                    <Icon size={13} />
+                    <span>{f.path}</span>
+                  </button>
+                  {f.status !== 'deleted' && !ed.undone && (
+                    <a className="icon-btn ghost" href={fileUrl(`${agent.cwd.replace(/\/$/, '')}/${f.path}`, true)} title={`Download ${f.path}`}>
+                      <Download size={13} />
+                    </a>
+                  )}
+                </div>
                 {diff?.file === f.path && <pre className="diff">{colour(diff.text)}</pre>}
               </li>
             );

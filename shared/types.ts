@@ -209,10 +209,20 @@ export type EventKind =
 export interface Attachment {
   /** Its name in the conversation's uploads folder. */
   name: string;
+  /** The conversation whose uploads folder holds it ('main' or a project id). */
+  thread?: string;
   /** Full path on the Mac. */
   path: string;
   size: number;
   type: string;
+}
+
+export interface UploadRecord {
+  path: string;
+  size: number;
+  at: number;
+  /** A bot's name, if a bot sent it. */
+  bot?: string;
 }
 
 export interface AgentEvent {
@@ -407,6 +417,8 @@ export interface BotMessage {
   from: string;
   text: string;
   projectId?: string;
+  /** Files the bot sent with it (uploaded first to /api/bot/files). */
+  files?: Attachment[];
   at: number;
   /** pending → answered (Chief's first reply) → done or failed, once the work it started is finished. */
   status: 'pending' | 'answered' | 'done' | 'failed';
@@ -456,6 +468,10 @@ export interface Settings {
   approvals: 'risky' | 'off';
   /** How long an approval waits before the step is skipped. */
   approvalTimeoutMin: number;
+  /** The largest file that can be attached (app or bot), in MB. */
+  uploadLimitMb: number;
+  /** Delete uploads older than this many days; 0 keeps them. */
+  uploadsKeepDays: number;
   /** When Claude or Codex hits its usage limit. cloud: move the work to the other one.
    *  any: also to the local model. off: wait for the limit to reset. */
   fallback: 'cloud' | 'any' | 'off';
@@ -644,6 +660,8 @@ export interface AppState {
   spending: SpendEntry[];
   /** How each worker's job turned out, for the track record. Missing on a server older than 0.1.4. */
   outcomes: Outcome[];
+  /** Files saved as uploads (from the app or a bot): the only files the upload cleanup deletes. */
+  uploads: UploadRecord[];
   memoryProposals: MemoryProposal[];
   /** Notifications held during quiet hours, sent as one summary when they end. */
   quietHeld: { title: string; body: string; reason: string; at: number; url?: string }[];

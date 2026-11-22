@@ -6,7 +6,7 @@ import express from 'express';
 import type { AgentEvent, RealProvider } from '../shared/types.ts';
 import { ALL_PROVIDERS, cleanModelPrefs, resetOffDefaults, validModelId } from '../shared/models.ts';
 import { addEvent, bus, changed, flush, loadProblem, readEvents, state, HOME } from './store.ts';
-import { botRoutes, newKey, turnOff } from './bot.ts';
+import { botFileRoute, botRoutes, newKey, turnOff } from './bot.ts';
 import { removeWebhook, saveWebhook, testWebhook } from './webhook.ts';
 import { deletePlaybook, markReviewed, playbookFile, writePlaybookFile } from './playbooks.ts';
 import { nextCheckin, runCheckin, startCheckins } from './checkins.ts';
@@ -34,7 +34,8 @@ import {
   userMessage,
 } from './agents.ts';
 import { fileDiff } from './checkpoints.ts';
-import { MAX_UPLOAD_BYTES, isActive, resolveUpload, saveUpload } from './uploads.ts';
+import { cleanUploads, resolveUpload, saveUpload, startUploadCleanup, uploadsUsage } from './uploads.ts';
+import { readUpload, recentFiles, resolveDownload, sendSafe } from './files.ts';
 import { callTool, contextSize, mcpHandler, toolsVersion, warnIfLarge, workerMcpHandler } from './tools.ts';
 import { ACTIONS, isAction, openInTerminal } from './setup.ts';
 import { checkHealth, childEnv, killAll, testModel } from './providers.ts';
@@ -69,6 +70,7 @@ startCheckins();
 startN8n();
 startNotebooks();
 startBackups();
+startUploadCleanup();
 startMemoryReview();
 // Chief's per-turn context: logged if it grows unusually large.
 setInterval(warnIfLarge, 10 * 60_000).unref();
@@ -174,6 +176,7 @@ const BLOCKED_PAGE = (name: string) =>
 
 // Bots come in with their own key and reach only the bot inbox (bot.ts); the rules below don't
 // apply to them, and their key opens nothing else.
+app.post('/api/bot/files', botFileRoute);
 app.use('/api/bot', botRoutes);
 
 app.use(async (req, res, next) => {
@@ -203,7 +206,7 @@ app.use(async (req, res, next) => {
   // Uploads are raw bytes, not JSON. They carry a header a page on another site can't send
   // without a preflight (which this server never answers), so they're as safe from forgery.
   const upload = req.path === '/api/uploads' && req.headers['x-chief-upload'] === '1';
-  if (req.method !== 'GET' && req.path.startsWith('/api/') && !req.is('application/json') && !upload) return void res.status(415).end();
+  if (req.method !== 'GET' && req.method !== 'HEAD' && req.path.startsWith('/api/') && !req.is('application/json') && !upload) return void res.status(415).end();
   next();
 });
 
@@ -345,7 +348,7 @@ const text = (req: express.Request) => {
 };
 
 // Files attached in the chat: saved first (one request each, raw bytes), then named in /api/chat.
-app.post('/api/uploads', express.raw({ type: () => true, limit: MAX_UPLOAD_BYTES }), (req, res) => {
+app.post('/api/uploads', readUpload, (req, res) => {
   try {
     const thread = req.query.thread ? String(req.query.thread) : undefined;
     if (!Buffer.isBuffer(req.body)) throw new Error('No file came through.');
@@ -354,25 +357,38 @@ app.post('/api/uploads', express.raw({ type: () => true, limit: MAX_UPLOAD_BYTES
     res.status(400).json({ error: e?.message ?? String(e) });
   }
 });
-// Too big, or the upload broke off: a plain answer, not Express's error page.
-app.use('/api/uploads', (err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
-  res.status(err?.status === 413 ? 413 : 400).json({ error: err?.status === 413 ? `That file is over ${MAX_UPLOAD_BYTES / 1024 / 1024} MB.` : 'The upload didn’t come through. Try again.' });
-});
 app.get('/api/uploads/:thread/:name', (req, res) => {
-  let f;
   try {
-    f = resolveUpload(req.params.thread, req.params.name);
+    sendSafe(res, resolveUpload(req.params.thread, req.params.name), req.query.download === '1');
   } catch {
-    return void res.status(404).end();
+    res.status(404).end();
   }
-  // Pages and SVGs could run scripts on Chief's own address: those are only ever downloaded.
-  const active = isActive(f.type);
-  res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('Content-Type', active ? 'application/octet-stream' : f.type);
-  res.setHeader('Content-Disposition', `${active ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(f.name)}`);
-  // Chief's own folder (~/.chief) starts with a dot, which sendFile refuses by default.
-  res.sendFile(f.path, { dotfiles: 'allow' });
 });
+// Files agents produced (or anything in a project folder or the workspaces), to open or save.
+app.get('/api/files', (req, res) => {
+  try {
+    sendSafe(res, resolveDownload(req.query.path), req.query.download === '1');
+  } catch (e: any) {
+    res.status(404).json({ error: e?.message ?? 'That file isn’t available.' });
+  }
+});
+app.get(
+  '/api/projects/:id/files',
+  wrap((req) => recentFiles(req.params.id)),
+);
+// Settings › Safety › Files: how much the uploads take, and deleting old ones now.
+app.get(
+  '/api/uploads-usage',
+  wrap(() => uploadsUsage()),
+);
+app.post(
+  '/api/uploads/clean',
+  wrap((req) => {
+    const days = Number(req.body?.days);
+    if (!Number.isFinite(days) || days < 1) throw new Error('Say how many days of uploads to keep (1 or more).');
+    return cleanUploads(Math.round(days));
+  }),
+);
 
 app.post(
   '/api/chat',
@@ -580,6 +596,8 @@ app.post(
     if (['all', 'scheduled', 'off'].includes(b.notifications)) s.notifications = b.notifications;
     if (['all', 'scheduled', 'off'].includes(b.phoneNotifications)) s.phoneNotifications = b.phoneNotifications;
     if (b.approvals === 'risky' || b.approvals === 'off') s.approvals = b.approvals;
+    if (Number.isFinite(b.uploadLimitMb)) s.uploadLimitMb = Math.max(1, Math.min(500, Math.round(b.uploadLimitMb)));
+    if (Number.isFinite(b.uploadsKeepDays)) s.uploadsKeepDays = Math.max(0, Math.min(3650, Math.round(b.uploadsKeepDays)));
     if (Number.isFinite(b.approvalTimeoutMin)) s.approvalTimeoutMin = Math.max(5, Math.min(240, Math.round(b.approvalTimeoutMin)));
     if (b.connectors && typeof b.connectors === 'object') {
       for (const k of ['email', 'calendar', 'airtable'] as const) if (typeof b.connectors[k] === 'boolean') s.connectors[k] = b.connectors[k];
