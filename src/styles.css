@@ -1195,6 +1195,57 @@ li,
 .t-blocked {
   color: var(--red);
 }
+.t-you {
+  color: var(--accent);
+}
+.task-waiting {
+  display: block;
+  font-size: 11.5px;
+  color: var(--text-2);
+  margin-top: 2px;
+}
+.task-waiting b {
+  display: block;
+  font-weight: 600;
+  color: var(--text-2);
+}
+.task-waiting.you b {
+  color: var(--accent);
+}
+.task-waiting .notice-link {
+  font-size: 11.5px;
+}
+.clamp2 {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.result-card {
+  align-self: stretch;
+  margin: 4px 0;
+  padding: 10px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--raised);
+}
+.result-card label {
+  display: block;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-3);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.result-card p {
+  margin: 4px 0 6px;
+  font-size: 13.5px;
+  color: var(--text);
+  line-height: 1.45;
+}
+.result-card .notice-link {
+  font-size: 12.5px;
+}
 .t-todo {
   color: var(--text-3);
 }
@@ -3404,11 +3455,6 @@ a.btn {
   flex-direction: column;
   gap: 2px;
   font-size: 13px;
-}
-.task-flag {
-  display: block;
-  font-size: 11.5px;
-  color: var(--accent);
 }
 .notebook h3 {
   display: flex;

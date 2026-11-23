@@ -77,6 +77,10 @@ t(
   const { gist } = await import('./mainLine.ts');
   const replies = readEvents(chatId(denver.id)).filter((e) => e.kind === 'text' && !e.imported);
   const lines = readEvents('pm').filter((e) => e.kind === 'notice' && e.thread === denver.id && !/own conversation/.test(e.text ?? ''));
+  t(
+    'the lines are marked as results (drawn as cards)',
+    lines.every((l) => l.result),
+  );
   t('one main-chat line per Chief reply to reports, not one per agent', lines.length >= 1 && lines.length <= replies.length, { lines: lines.length, replies: replies.length, agents: reports.length });
   t(
     '… and each line is the gist of Chief’s reply there',

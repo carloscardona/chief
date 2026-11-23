@@ -330,6 +330,8 @@ export interface AgentEvent {
   thread?: string;
   /** Copied from the main chat into a project's conversation (shown under "From the main chat"). */
   imported?: boolean;
+  /** Chief's result for a project, in the main chat: shown as a card; a newer one replaces it. */
+  result?: boolean;
 }
 
 /** A saved playbook: how a kind of job was done well. The steps live in its file. */

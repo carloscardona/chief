@@ -11,6 +11,7 @@ import {
   CheckCircle2,
   CircleDashed,
   CircleDot,
+  Hand,
   FilePen,
   FileText,
   FolderPlus,
@@ -89,9 +90,11 @@ export function StatusPill({ status }: { status: AgentStatus }) {
   );
 }
 
-export function TaskIcon({ status }: { status: TaskStatus }) {
+export function TaskIcon({ status, needsYou }: { status: TaskStatus; needsYou?: boolean }) {
   if (status === 'done') return <CheckCircle2 size={16} className="t-done" />;
   if (status === 'in_progress') return <CircleDot size={16} className="t-progress" />;
+  // Blocked on something only you can do: a hand, not the red "stopped" sign.
+  if (status === 'blocked' && needsYou) return <Hand size={16} className="t-you" />;
   if (status === 'blocked') return <Ban size={16} className="t-blocked" />;
   return <CircleDashed size={16} className="t-todo" />;
 }

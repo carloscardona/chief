@@ -1126,6 +1126,7 @@ function startTurn(agent: Agent, message: string, retried = false) {
               back.map((i) => i.label ?? ''),
             ),
             thread: th,
+            result: true,
           });
         // Chief speaking up on its own (not answering you) is what you'd want to hear about.
         if (ok && pmTrigger !== 'user' && agent.result.trim())

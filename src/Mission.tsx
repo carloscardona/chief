@@ -87,7 +87,7 @@ export function Mission({
   /** The open flag blocking a task, if any (from the project's notebook). */
   const flagOn = (taskId: string) => {
     const t = app.tasks.find((x) => x.id === taskId);
-    return app.notebooks?.[t?.projectId ?? '']?.entries.find((e) => e.kind === 'flag' && e.status === 'open' && e.task === taskId)?.text;
+    return app.notebooks?.[t?.projectId ?? '']?.entries.find((e) => e.kind === 'flag' && e.status === 'open' && e.task === taskId);
   };
   const agents = all.filter((a) => inView(a.projectId, projectId)).sort((a, b) => order[a.status] - order[b.status] || b.updatedAt - a.updatedAt);
   const tasks = app.tasks.filter((t) => inView(t.projectId, projectId));
@@ -209,13 +209,13 @@ export function Mission({
                           title={t.status === 'done' ? 'Mark as not done' : 'Mark as done'}
                           onClick={() => api('POST', `/tasks/${t.id}`, { status: t.status === 'done' ? 'todo' : 'done' })}
                         >
-                          <TaskIcon status={t.status} />
+                          <TaskIcon status={t.status} needsYou={t.status === 'blocked' && flagOn(t.id)?.waitingOn !== 'external' && !!flagOn(t.id)} />
                         </button>
                         <div className="task-body">
                           <span className="task-title">{t.title}</span>
                           {t.due && t.status !== 'done' && <span className={`task-due due-${dueLabel(t.due).tone}`}>{dueLabel(t.due).text}</span>}
                           {t.notes && <span className="task-notes">{t.notes}</span>}
-                          {t.status === 'blocked' && flagOn(t.id) && <span className="task-flag">⚑ {flagOn(t.id)}</span>}
+                          {t.status === 'blocked' && flagOn(t.id) && <Waiting text={flagOn(t.id)!.text} onUser={flagOn(t.id)!.waitingOn !== 'external'} />}
                         </div>
                         {owner && (
                           <button className="task-owner" onClick={() => onOpenAgent(owner.id)} title={`Open ${owner.name}`}>
@@ -393,5 +393,22 @@ function AgentCard({
       </div>
       {a.modelWhy && <p className="agent-why">{a.modelWhy}</p>}
     </button>
+  );
+}
+
+/** A task waiting on you (or on someone else): what's needed, in two lines, with the rest on request. */
+function Waiting({ text, onUser }: { text: string; onUser: boolean }) {
+  const [open, setOpen] = useState(false);
+  const long = text.length > 110;
+  return (
+    <span className={`task-waiting ${onUser ? 'you' : ''}`}>
+      <b>{onUser ? 'Needs you' : 'Waiting on someone else'}</b>
+      <span className={open ? '' : 'clamp2'}>{text}</span>
+      {long && (
+        <button className="notice-link" onClick={() => setOpen(!open)}>
+          {open ? 'less' : 'more'}
+        </button>
+      )}
+    </span>
   );
 }

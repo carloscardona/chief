@@ -1,3 +1,5 @@
+import { replacedResults } from '../shared/results';
+import { ResultCard } from './ResultCard';
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowUp, PanelLeft, PanelRight, Bell, BookOpen, ChevronRight, Command as CommandIcon, Paperclip, RotateCcw, Square, TriangleAlert } from 'lucide-react';
 import type { AgentEvent, AppState } from '../shared/types';
@@ -20,8 +22,9 @@ type Block =
 
 function toBlocks(events: AgentEvent[]): Block[] {
   const blocks: Block[] = [];
+  const replaced = replacedResults(events);
   for (const ev of events) {
-    if (ev.parentToolId) continue;
+    if (ev.parentToolId || replaced.has(ev.id)) continue;
     if (ev.kind === 'tool') {
       const last = blocks[blocks.length - 1];
       if (last?.type === 'actions') last.tools.push(ev);
@@ -130,6 +133,9 @@ export function Chat({
           </div>
         );
       case 'notice':
+        // A project's result: a card. Any other notice about a project's conversation opens it.
+        if (b.ev.result && b.ev.thread && app.projects.some((p) => p.id === b.ev.thread))
+          return <ResultCard key={b.ev.id} ev={b.ev} project={app.projects.find((p) => p.id === b.ev.thread)!.name} onOpen={() => onProject(b.ev.thread!)} />;
         // A notice about a project's conversation opens it.
         return b.ev.thread && app.projects.some((p) => p.id === b.ev.thread) ? (
           <div key={b.ev.id} className="msg-notice">
