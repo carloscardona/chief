@@ -37,7 +37,7 @@ import { checkForUpdate, dismissUpdate, startUpdateChecks } from './updates.ts';
 import { rateAgent, resetOutcomes } from './outcomes.ts';
 import { filesRouter } from './files.ts';
 import { callTool, contextSize, mcpHandler, toolsVersion, warnIfLarge, workerMcpHandler } from './tools.ts';
-import { ACTIONS, isAction, newlyReady, openInTerminal } from './setup.ts';
+import { isAction, newlyReady, openInTerminal, shownActions } from './setup.ts';
 import { checkHealth, childEnv, killAll, testModel } from './providers.ts';
 import { forgetOldPlanKey, hasOpenRouter, openrouterModels, openrouterRun, publishOpenRouter, refreshCredit, refreshOpenRouterModels, removeOpenRouter, saveOpenRouterKey } from './openrouter.ts';
 import { publishSearch, saveBraveKey, searchWeb } from './search.ts';
@@ -859,7 +859,7 @@ app.post(
     return openInTerminal(action);
   }),
 );
-app.get('/api/setup/actions', (_req, res) => void res.json(ACTIONS));
+app.get('/api/setup/actions', (_req, res) => void res.json(shownActions()));
 app.post(
   '/api/setup/done',
   wrap((req) => {

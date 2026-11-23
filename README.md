@@ -44,6 +44,8 @@ sent. Turn it off, or check now, in **Settings › Phone & alerts › Updates**.
 - **Your AI accounts.** Chief checks for Claude Code and Codex. If one is missing or signed out, its
   button opens Terminal with the official command (shown on screen first) to install it or sign in.
   The card turns green when it's ready. You need one of the two; Claude is recommended.
+  The command on screen also works if you copy it into your own Terminal: it says where Chief's
+  own Node.js and Codex are, since a new Mac doesn't have them.
 - **How careful agents should be,** and whether they ask before risky steps.
 - **Which connectors Chief may read** (everything starts off). The step looks for them when it opens, and Chief also looks as soon as you sign in to Claude Code or Codex, so the apps on your account show up without pressing Look again.
 - **Extras:** a daily check-in and local models.

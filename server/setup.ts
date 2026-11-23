@@ -42,6 +42,20 @@ export function newlyReady(before: Record<string, Health | undefined>, after: Re
   return (['claude', 'codex'] as const).some((p) => before[p]?.detail !== 'checking…' && !ready(before[p]) && ready(after[p]));
 }
 
+/** The command as the setup screen shows it: one that also works when copied into your own
+ *  Terminal. The tools Chief brings (its Node and npm) and installs (Codex) aren't on your shell's
+ *  PATH, so the command says where they are. Claude's installer needs nothing of Chief's. */
+export function shownCommand(action: SetupAction): string {
+  const { command } = ACTIONS[action];
+  if (action === 'claude-install' || action === 'devtools-install') return command;
+  return `PATH="${extraPath()
+    .map((d) => d.replace(/"/g, '\\"'))
+    .join(':')}:$PATH" ${command}`;
+}
+
+/** Every step with the command to show for it (GET /api/setup/actions). */
+export const shownActions = () => Object.fromEntries(Object.keys(ACTIONS).map((a) => [a, { title: ACTIONS[a as SetupAction].title, command: shownCommand(a as SetupAction) }]));
+
 /** What runs in Terminal: the command, with Chief's PATH so it finds the same tools Chief does. */
 export function terminalScript(action: SetupAction) {
   const p = extraPath()
@@ -53,7 +67,7 @@ export function terminalScript(action: SetupAction) {
 /** Open Terminal running the action's command, where the user sees it and can answer its prompts.
  *  Resolves with the command (shown on the setup screen either way). */
 export function openInTerminal(action: SetupAction, run = !process.env.CHIEF_MOCK): Promise<{ command: string; opened: boolean; error?: string }> {
-  const command = ACTIONS[action].command;
+  const command = shownCommand(action);
   if (!run) return Promise.resolve({ command, opened: false });
   const script = terminalScript(action);
   return new Promise((resolve) =>

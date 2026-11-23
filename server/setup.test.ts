@@ -34,7 +34,15 @@ t('Codex installs into Chief’s own folder (no admin rights, not inside the app
 const script = setup.terminalScript('claude-login');
 t('Terminal gets Chief’s PATH, then the command', script.includes('export PATH="') && script.trim().endsWith('claude auth login'), script);
 const shown = await setup.openInTerminal('codex-login', false);
-t('without opening Terminal, the command still comes back to show', shown.command === 'codex login' && !shown.opened);
+t('without opening Terminal, the command still comes back to show', shown.command.endsWith(' codex login') && !shown.opened, shown.command);
+{
+  // Copied into a Terminal that has no Node or Codex of its own, the shown command still works.
+  const c = setup.shownCommand('codex-install');
+  t('the shown Codex install says where Chief’s Node and npm are', c.startsWith('PATH="') && c.includes(path.dirname(process.execPath)) && c.endsWith(setup.ACTIONS['codex-install'].command), c);
+  t('… and so does signing in to Codex', setup.shownCommand('codex-login').includes(path.join(home, 'tools', 'bin')));
+  t('Claude’s installer is shown as it is', setup.shownCommand('claude-install') === setup.ACTIONS['claude-install'].command);
+  t('the setup screen gets the shown commands', setup.shownActions()['codex-install'].command === c);
+}
 
 // ---- the PATH
 const extra = setup.extraPath();
