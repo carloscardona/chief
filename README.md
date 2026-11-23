@@ -49,7 +49,8 @@ sent. Turn it off, or check now, in **Settings › Phone & alerts › Updates**.
 - **Extras:** a daily check-in and local models.
 - **Your phone (optional):** a checklist for Tailscale: installed on the Mac, signed in, HTTPS on, phone access on, then a QR code for the phone. Each step has a link to the right page, and Chief notices when it's done. The same checklist is in **Settings › Phone & alerts**.
 
-Every choice is also in Settings. **Settings › Models › Run setup again** walks you through it again.
+Connectors, extras and the phone are optional: each says so at the top, and its button reads
+**Skip for now** until you change something there. Every choice is also in Settings. **Settings › Models › Run setup again** walks you through it again.
 Chief keeps its data in `~/.chief` and doesn't change anything else on your Mac. It installs Codex
 into `~/.chief/tools`.
 

@@ -10,6 +10,9 @@ import { SUGGESTIONS } from './Chat';
 import { PhoneChecklist } from './PhoneSetup';
 
 const STEPS = ['Welcome', 'AI accounts', 'Safety', 'Connectors', 'Extras', 'Your phone', 'Done'] as const;
+/** Steps you can pass by: they say "Optional", and their button reads "Skip for now" until you've
+ *  changed something on them. */
+const OPTIONAL = new Set<(typeof STEPS)[number]>(['Connectors', 'Extras', 'Your phone']);
 
 /** First-run setup: the AI accounts Chief works with, how careful it is, connectors and extras.
  *  Every choice is also in Settings; "Run setup again" there brings this back. */
@@ -24,6 +27,12 @@ export function Setup({ app }: { app: AppState }) {
   }, []);
   const [err, setErr] = useState('');
   const s = app.settings;
+  const name = STEPS[step];
+  // The settings as they were when this step opened, to tell "Skip for now" from "Continue".
+  const [before, setBefore] = useState('');
+  useEffect(() => setBefore(JSON.stringify(app.settings)), [step]);
+  const changed = (before !== '' && before !== JSON.stringify(s)) || (name === 'Your phone' && app.remote.serving);
+  const skippable = OPTIONAL.has(name) && !changed;
   const save = async (body: Partial<Settings>) => {
     setErr('');
     try {
@@ -60,6 +69,7 @@ export function Setup({ app }: { app: AppState }) {
         </header>
 
         <div className="setup-body">
+          {OPTIONAL.has(name) && <span className="setup-optional">Optional · you can skip this step</span>}
           {STEPS[step] === 'Welcome' && (
             <>
               <h1>Welcome to Chief</h1>
@@ -164,7 +174,10 @@ export function Setup({ app }: { app: AppState }) {
           {STEPS[step] === 'Your phone' && (
             <>
               <h1>Chief on your phone</h1>
-              <p>Optional. Open Chief from your phone and get its notifications, through Tailscale: a free, private network between your own devices. Skip it if you only use this Mac.</p>
+              <p>
+                Open Chief from your phone and get its notifications, through Tailscale: a free, private network between your own devices. Skip it if you only use this Mac; it’s in Settings › Phone &
+                alerts whenever you want it.
+              </p>
               <PhoneChecklist app={app} />
             </>
           )}
@@ -194,8 +207,8 @@ export function Setup({ app }: { app: AppState }) {
             <span />
           )}
           {step < STEPS.length - 1 ? (
-            <button className="btn primary" onClick={next}>
-              {step === 0 ? 'Get started' : 'Continue'} <ArrowRight size={14} />
+            <button className={`btn ${skippable ? 'ghost' : 'primary'}`} onClick={next}>
+              {step === 0 ? 'Get started' : skippable ? 'Skip for now' : 'Continue'} <ArrowRight size={14} />
             </button>
           ) : (
             <button className="btn primary" onClick={() => finish()}>
