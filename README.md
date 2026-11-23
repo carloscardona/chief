@@ -408,6 +408,29 @@ npm run autostart:remove   # undo
 Desktop notifications come from macOS's Script Editor. If none appear, allow them in System
 Settings › Notifications › Script Editor.
 
+## Skills
+
+A skill is a set of instructions for a kind of work (a `SKILL.md`, sometimes with helper files), like the ones Claude Code and Codex use. In Chief, agents on any model can use them: Claude, Codex, local models and OpenRouter. Each agent's instructions list the skills it may use, and it reads one when a job fits.
+
+**You choose every skill.** Chief never adds one by itself. In **Settings › Skills**, add one:
+- **From this Mac:** the skills in `~/.claude/skills` and `~/.codex/skills`.
+- **From GitHub:** a link to a skill's folder or its `SKILL.md` (public repositories).
+- **Upload a `SKILL.md`.**
+
+Before anything is saved you see a review:
+- the whole `SKILL.md`;
+- every file in it, with scripts marked "can run commands";
+- a safety read.
+
+The safety read flags anything that sends data away, reads keys or passwords, downloads and runs code, or tells the agent to ignore its rules. Some of these are caught by plain checks; the rest by the cheapest available model, which is advice only. Nothing is used until you press **Add skill**.
+
+Each skill goes to **all agents** (the default), **some projects**, or is **off**. **View** shows it and **Remove** deletes it. Looking at a skill again from the same place shows the new version for review.
+
+- **Only these skills:** Claude agents no longer load every skill on the Mac by themselves; they use only the ones listed here.
+- **Limits:** at most 50 files and 2 MB per skill; no links, and no hidden files.
+- **Where they're kept:** skills are saved in `~/.chief/skills`, which agents may read but not change without your OK.
+- **Chief and bots:** Chief can suggest a skill from GitHub (`suggest_skill`); it waits in Settings › Skills for you. Bots can't. Tests: `server/skills.test.ts`.
+
 ## Watch list
 
 Ask Chief to keep an eye on something: "tell me if a client emails about an invoice", "let me know when the Leads table in Airtable gets a row from Las Vegas", "watch this page and tell me when it's under $300". It shows under **Upcoming › Watching**, where you can check it now, pause it or stop it.
@@ -518,6 +541,8 @@ Project folders themselves aren't copied. `README.txt` in each backup says how t
 | `server/prompts.ts` | System prompts for Chief and workers |
 | `server/schedules.ts` | Reminders, recurring jobs and follow-ups, and the timer that fires them |
 | `server/watches.ts` | The watch list: read a source on a timer, ask the cheapest model only when it changed |
+| `server/skills.ts` | Skills: gathered from this Mac, GitHub or an upload, reviewed, and listed for the agents allowed to use them |
+| `server/listRoutes.ts` | The app's routes for watches and skills |
 | `server/oneShot.ts` | One question to the cheapest model (local, then Claude Haiku, then Codex) |
 | `server/notify.ts` | Desktop notifications (and a `notify` bus event other channels can use) |
 | `scripts/autostart.sh` | Run Chief at login with launchd |

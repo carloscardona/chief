@@ -15,6 +15,7 @@ export type Cheap = 'local' | 'claude' | 'codex';
 /** Swappable in tests. */
 export const models: Record<Cheap, (prompt: string) => Promise<string>> = {
   async local(prompt: string): Promise<string> {
+    if (state.mock) throw new Error('the demo has no real models');
     const base = state.settings.localBaseUrl;
     const h = state.health.local;
     if (state.settings.paused?.local) throw new Error('the local model is paused');
@@ -39,6 +40,7 @@ export const models: Record<Cheap, (prompt: string) => Promise<string>> = {
 };
 
 function cli(cmd: string, args: string[]): Promise<string> {
+  if (state.mock) return Promise.reject(new Error('the demo has no real models'));
   return new Promise((resolve, reject) => {
     const child = execFile(cmd, args, { timeout: TIMEOUT_MS, env: childEnv, cwd: os.tmpdir(), maxBuffer: 4_000_000 }, (err, stdout, stderr) => {
       if (err)

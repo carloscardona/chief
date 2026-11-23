@@ -169,7 +169,9 @@ export function claudeArgs(o: TurnOpts): string[] {
   } else if (!other) {
     const own = { ...gateServer, ...(o.n8nUrl ? { n8n: { type: 'http', url: o.n8nUrl } } : {}), ...conn };
     const c = claudeConnectorArgs(own, o.access ?? []);
-    args.push(...c.args);
+    // Only the skills the user chose in Chief (listed in the instructions), not every skill and
+    // plugin command on this Mac.
+    args.push(...c.args, '--disable-slash-commands');
     const allowed = [...c.allowed, ...(o.n8nUrl ? ['mcp__n8n'] : []), ...(o.connectorsUrl ? ['mcp__connectors'] : [])];
     if (allowed.length) args.push('--allowedTools', allowed.join(','));
   }

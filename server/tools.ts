@@ -24,6 +24,7 @@ import { buildEnabled, buildSlots, connected, findWorkflow, labelOf, runWorkflow
 import { claudeOnlyGrants, connectorName, grantProblem, normalizeAccess } from './connectorHub.ts';
 import { createSchedule, describeSchedule, parseRepeat, parseWhen, updateSchedule } from './schedules.ts';
 import { createWatch, deleteWatch, describeWatch, updateWatch } from './watches.ts';
+import { describeScope, gatherFromGithub, startReview } from './skills.ts';
 
 interface Tool {
   description: string;
@@ -522,6 +523,25 @@ export const tools: Record<string, Tool> = {
       needWatch(watch_id);
       deleteWatch(watch_id);
       return { ok: true };
+    },
+  },
+  list_skills: {
+    description: 'List the skills the user added (instructions agents read when a job fits) and who may use them, plus any waiting for the user’s review.',
+    schema: {},
+    run: () => ({
+      skills: state.skills.map((k) => ({ name: k.name, description: k.description, from: k.origin, used_by: describeScope(k.scope) })),
+      waiting_for_review: state.skillReviews.map((r) => ({ name: r.name, from: r.origin })),
+    }),
+  },
+  suggest_skill: {
+    description:
+      'Suggest a skill from GitHub (a link to a skill folder or its SKILL.md). It is downloaded and put in Settings › Skills for the user to look over; you can’t add it yourself, and nothing is used until they press Add. Tell the user it’s waiting there.',
+    schema: { url: str('GitHub link to the skill folder or its SKILL.md'), why: str('One line on why it would help') },
+    required: ['url'],
+    run: async ({ url, why }) => {
+      if (inBotTurn()) throw new Error('A bot asked for this; only the user can bring in skills.');
+      const r = await startReview(await gatherFromGithub(String(url)), why ? String(why) : undefined);
+      return { waiting_for_review: r.name, files: r.files.length, concerns: r.safety?.concerns ?? [], note: 'Waiting in Settings › Skills for the user to look over and add.' };
     },
   },
   list_playbooks: {

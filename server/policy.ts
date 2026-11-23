@@ -71,7 +71,8 @@ export function isSecretPath(p: string, cwd: string): boolean {
   const name = path.basename(abs);
   if (SECRET_NAME.test(name) && !NOT_SECRET.test(name)) return true;
   if (SECRET_DIRS.some((d) => within(abs, d)) || SECRET_FILES.includes(abs)) return true;
-  return within(abs, CHIEF_HOME) && !within(abs, path.join(CHIEF_HOME, 'workspaces')) && !within(abs, cwd);
+  // Errand folders and the skills the user added (read by agents when a job fits) aren't private.
+  return within(abs, CHIEF_HOME) && !within(abs, path.join(CHIEF_HOME, 'workspaces')) && !within(abs, path.join(CHIEF_HOME, 'skills')) && !within(abs, cwd);
 }
 
 /** A secret named anywhere in a shell command (`cat .env`, `cp ~/.chief/n8n.json x`). */

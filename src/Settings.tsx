@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Bell, Bot, Brain, Cpu, Mail, Plug, RefreshCw, ShieldCheck, Trash2, Workflow, X } from 'lucide-react';
+import { Bell, Bot, Brain, Cpu, Mail, Plug, RefreshCw, ShieldCheck, Sparkles, Trash2, Workflow, X } from 'lucide-react';
 import type { AppState, RealProvider, Settings } from '../shared/types';
 import { api } from './store';
 import { Field, Seg } from './bits';
 import { TrackRecord } from './TrackRecord';
 import { FilesSettings } from './FilesSettings';
 import { UpdateSettings } from './UpdateSettings';
+import { SkillSettings } from './SkillSettings';
 import { PhoneSettings } from './PhoneSettings';
 import { BotSettings } from './BotSettings';
 import { N8nSettings } from './N8nSettings';
@@ -45,11 +46,12 @@ export const AUTONOMY: { id: Settings['autonomy']; title: string; body: string }
   { id: 'full', title: 'Unrestricted', body: 'All permission checks and sandboxes are off. Agents can run anything your user account can.' },
 ];
 
-type Section = 'models' | 'safety' | 'email' | 'phone' | 'bots' | 'n8n' | 'memory';
+type Section = 'models' | 'safety' | 'email' | 'skills' | 'phone' | 'bots' | 'n8n' | 'memory';
 const SECTIONS: { id: Section; title: string; icon: typeof Cpu }[] = [
   { id: 'models', title: 'Models', icon: Cpu },
   { id: 'safety', title: 'Safety', icon: ShieldCheck },
   { id: 'email', title: 'Connectors', icon: Plug },
+  { id: 'skills', title: 'Skills', icon: Sparkles },
   { id: 'phone', title: 'Phone & alerts', icon: Bell },
   { id: 'bots', title: 'Bots', icon: Bot },
   { id: 'n8n', title: 'n8n', icon: Workflow },
@@ -577,6 +579,7 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
             {section === 'n8n' && !app.mock && <N8nSettings app={app} />}
 
             {section === 'email' && <ConnectorSettings app={app} />}
+            {section === 'skills' && <SkillSettings app={app} />}
 
             {section === 'phone' && (
               <>

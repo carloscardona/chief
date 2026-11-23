@@ -3562,6 +3562,194 @@ li,
   color: var(--text-3);
 }
 
+/* Settings: skills */
+.skills h4 {
+  margin: 18px 0 8px;
+  font-size: 13px;
+}
+.sk-review {
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  padding: 12px;
+  margin: 10px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--raised);
+}
+.sk-review-head,
+.sk-row-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+}
+.sk-why {
+  font-size: 12.5px;
+  color: var(--accent);
+  margin: 0;
+}
+.sk-desc {
+  font-size: 12.5px;
+  color: var(--text-2);
+  margin: 0;
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.sk-safety {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  font-size: 12.5px;
+  line-height: 1.45;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--raised-2);
+}
+.sk-safety p {
+  margin: 0 0 4px;
+}
+.sk-safety ul {
+  margin: 0;
+  padding-left: 18px;
+}
+.sk-safety svg {
+  flex: none;
+  margin-top: 2px;
+}
+.sk-safety.ok svg {
+  color: var(--green);
+}
+.sk-safety.warn {
+  background: var(--red-soft);
+}
+.sk-safety.warn svg {
+  color: var(--red);
+}
+.sk-safety.unknown svg {
+  color: var(--text-3);
+}
+.sk-files ul {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  font-size: 12px;
+  font-family: var(--mono);
+}
+.sk-files li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0;
+  overflow-wrap: anywhere;
+}
+.sk-runs {
+  color: var(--red);
+  font-family: inherit;
+}
+.sk-files summary,
+.sk-text summary {
+  cursor: pointer;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+.sk-text pre,
+.sk-pre {
+  max-height: 320px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px;
+  margin: 6px 0 0;
+}
+.sk-scope {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.sk-projects {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  font-size: 12.5px;
+}
+.sk-projects label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.sk-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.sk-list {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+}
+.sk-list > li {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.sk-list > li.off .sk-row-head b {
+  color: var(--text-3);
+}
+.sk-add-ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.sk-add-ways .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.sk-github {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+.sk-github input {
+  flex: 1;
+  min-width: 0;
+}
+.sk-mac {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+  max-height: 360px;
+  overflow: auto;
+}
+.sk-mac li {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 7px 0;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+.sk-mac .grow {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.sk-error {
+  color: var(--red);
+}
+
 /* Settings: quiet hours, resume after restart */
 .quiet-row {
   display: flex;

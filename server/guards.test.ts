@@ -192,6 +192,8 @@ t('local worker (no hooks): secret files are denied', flag(localArgs, '--disallo
 const noGate = claudeArgs({ ...base, provider: 'claude', gate: null });
 t('approvals off: denied, in one --disallowedTools list', noGate.filter((a) => a === '--disallowedTools').length === 1 && flag(noGate, '--disallowedTools').includes('Read(**/.env)'));
 const pmArgs = claudeArgs({ ...base, role: 'pm', provider: 'claude', mcpUrl: 'http://127.0.0.1:1/mcp' });
+t('Claude workers don’t load the Mac’s own skills (only the ones chosen in Chief)', hooked.includes('--disable-slash-commands') && noGate.includes('--disable-slash-commands'));
+t('Chief itself is unchanged', !pmArgs.includes('--disable-slash-commands'));
 t('Chief itself can’t read them either', pmArgs.filter((a) => a === '--disallowedTools').length === 1 && flag(pmArgs, '--disallowedTools').includes('Read(**/.env)'));
 
 console.log(fails ? `\n${fails} failed` : '\nall passed');

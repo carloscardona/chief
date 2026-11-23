@@ -95,6 +95,50 @@ export interface Watch {
   updatedAt: number;
 }
 
+/** A skill the user added (server/skills.ts): a SKILL.md plus helper files in ~/.chief/skills/<slug>,
+ *  listed in the instructions of the agents allowed to use it. */
+export type SkillScope = 'all' | 'off' | { projects: string[] };
+
+export interface SkillFile {
+  path: string;
+  bytes: number;
+  /** A script or program an agent could run. */
+  runnable: boolean;
+}
+
+export interface SkillInfo {
+  slug: string;
+  name: string;
+  description: string;
+  source: 'mac' | 'github' | 'upload';
+  /** Where it came from: a folder on this Mac or a GitHub address. */
+  origin: string;
+  scope: SkillScope;
+  files: SkillFile[];
+  bytes: number;
+  addedAt: number;
+}
+
+/** A skill waiting for the user to look it over: nothing is saved until they press Add. */
+export interface SkillReview {
+  id: string;
+  name: string;
+  description: string;
+  source: SkillInfo['source'];
+  origin: string;
+  files: SkillFile[];
+  bytes: number;
+  /** The SKILL.md, shown as text. */
+  text: string;
+  /** The cheapest model's read of what it does that needs care; advice only. */
+  safety?: { concerns: string[]; summary: string; by?: string; problem?: string };
+  /** Replacing a skill already added under this slug. */
+  replaces?: string;
+  /** Chief suggested it: why. */
+  why?: string;
+  createdAt: number;
+}
+
 export interface Todo {
   text: string;
   status: 'pending' | 'in_progress' | 'completed';
@@ -678,6 +722,8 @@ export interface AppState {
   agents: Agent[];
   schedules: Schedule[];
   watches: Watch[];
+  skills: SkillInfo[];
+  skillReviews: SkillReview[];
   /** Pending approvals, and the most recent decided ones. */
   approvals: Approval[];
   settings: Settings;
