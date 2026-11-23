@@ -3,6 +3,7 @@ import { Bell, CalendarClock, Flag, Hourglass, Pause, Play, Trash2, Zap } from '
 import type { AppState, Schedule, Task } from '../shared/types';
 import { describeRepeat, fmtWhen } from '../shared/describe';
 import { api, useNow } from './store';
+import { WatchRows } from './Watches';
 
 type Row = { at: number; schedule?: Schedule; task?: Task };
 
@@ -28,13 +29,18 @@ export function Upcoming({ app, projectId, onProject }: { app: AppState; project
     ...app.tasks.filter((t) => t.due && t.status !== 'done' && inScope(t.projectId)).map((t): Row => ({ at: new Date(`${t.due}T23:59`).getTime(), task: t })),
   ].sort((a, b) => (a.schedule?.status === 'paused' ? 1 : 0) - (b.schedule?.status === 'paused' ? 1 : 0) || a.at - b.at);
 
-  if (!rows.length && projectId) return null;
+  const watching = (app.watches ?? []).some((w) => inScope(w.projectId));
+  if (!rows.length && !watching && projectId) return null;
+  const projectLink = (id: string) => {
+    const p = app.projects.find((x) => x.id === id);
+    return p ? <ProjectLink name={p.name} onClick={() => onProject(p.id)} /> : null;
+  };
 
   return (
     <section>
       <h3>Upcoming</h3>
       {rows.length === 0 ? (
-        <p className="upcoming-empty">Nothing scheduled. Ask Chief to remind you of something, check back on a project later, or brief you every morning.</p>
+        !watching && <p className="upcoming-empty">Nothing scheduled. Ask Chief to remind you of something, watch for an email or a price, or brief you every morning.</p>
       ) : (
         <div className="upcoming">
           {rows.map((r) => {
@@ -87,6 +93,7 @@ export function Upcoming({ app, projectId, onProject }: { app: AppState; project
           })}
         </div>
       )}
+      <WatchRows app={app} projectId={projectId} now={now} projectLink={projectLink} />
     </section>
   );
 }

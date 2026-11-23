@@ -408,6 +408,17 @@ npm run autostart:remove   # undo
 Desktop notifications come from macOS's Script Editor. If none appear, allow them in System
 Settings › Notifications › Script Editor.
 
+## Watch list
+
+Ask Chief to keep an eye on something: "tell me if a client emails about an invoice", "let me know when the Leads table in Airtable gets a row from Las Vegas", "watch this page and tell me when it's under $300". It shows under **Upcoming › Watching**, where you can check it now, pause it or stop it.
+
+- **What it can watch:** a web page, or a connector Chief can read itself (Gmail and Airtable as ChatGPT apps, other ChatGPT apps, and MCP servers you add). Chief picks a narrow read, like a Gmail search for that sender. Only tools that read are allowed, checked again on every run. Google Calendar and other connectors that are only on your Claude account can't be watched yet; Chief offers a scheduled task instead.
+- **How often:** every 15 or 30 minutes, every hour (the default), every 4 hours, or daily.
+- **Cheap by design:** Chief reads the source with plain code. If nothing changed, that's it, with no model involved. If it changed, the cheapest model decides whether something new matches: the local model first, then Claude Haiku, then Codex. Claude or Codex judge a watch at most 24 times a day; after that a change waits until the next day.
+- **When something matches:** a note in the chat (and in the project's conversation) and a notification. Chief then suggests a next step, but starts nothing until you say so. A watch can also be notify-only. The same email or row is never reported twice, and what was already there when the watch started doesn't count.
+- **When it can't check:** after 3 failed reads in a row it pauses itself and tells you why; check-ins mention it too.
+- Bots can't create or change watches. Tests: `server/watches.test.ts`.
+
 ## On your phone (Tailscale)
 
 Chief can be opened from your phone at your Mac's Tailscale address, e.g.
@@ -506,6 +517,8 @@ Project folders themselves aren't copied. `README.txt` in each backup says how t
 | `server/tools.ts` | The PM's tools and the MCP endpoint |
 | `server/prompts.ts` | System prompts for Chief and workers |
 | `server/schedules.ts` | Reminders, recurring jobs and follow-ups, and the timer that fires them |
+| `server/watches.ts` | The watch list: read a source on a timer, ask the cheapest model only when it changed |
+| `server/oneShot.ts` | One question to the cheapest model (local, then Claude Haiku, then Codex) |
 | `server/notify.ts` | Desktop notifications (and a `notify` bus event other channels can use) |
 | `scripts/autostart.sh` | Run Chief at login with launchd |
 | `server/tailnet.ts` | Tailscale address, owner check, `tailscale serve` on/off |

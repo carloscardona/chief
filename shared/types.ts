@@ -60,6 +60,41 @@ export interface Schedule {
   updatedAt: number;
 }
 
+/** Something Chief keeps an eye on (server/watches.ts): a source read on a timer, a condition the
+ *  cheapest model checks only when the source changed, and a note to the user when it matches. */
+export type WatchSource = { kind: 'connector'; connector: string; tool: string; args: Record<string, unknown> } | { kind: 'page'; url: string };
+
+export interface Watch {
+  id: string;
+  projectId?: string;
+  title: string;
+  /** What to look for, in plain language ("an email from a client about an invoice"). */
+  condition: string;
+  source: WatchSource;
+  everyMin: number;
+  /** tell: a note, a notification, and Chief suggests a next step. notify: the note and notification only. */
+  action: 'tell' | 'notify';
+  status: 'active' | 'paused';
+  nextCheck: number;
+  lastCheck?: number;
+  /** What the last check found: a hash to spot "nothing new", and a shortened copy to compare against. */
+  lastHash?: string;
+  lastText?: string;
+  /** Items already reported (an email id, a row id, a price), so nothing is reported twice. */
+  seenKeys: string[];
+  hits: { at: number; summary: string }[];
+  /** How the last check went, in a few words ("Nothing new", "Changed, nothing for you"). */
+  lastResult?: string;
+  checks: number;
+  /** Paid-model checks today, for the daily cap: the local date and how many. */
+  paidDay?: string;
+  paidChecks?: number;
+  lastProblem?: string;
+  failures: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
 export interface Todo {
   text: string;
   status: 'pending' | 'in_progress' | 'completed';
@@ -642,6 +677,7 @@ export interface AppState {
   tasks: Task[];
   agents: Agent[];
   schedules: Schedule[];
+  watches: Watch[];
   /** Pending approvals, and the most recent decided ones. */
   approvals: Approval[];
   settings: Settings;

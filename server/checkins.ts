@@ -120,6 +120,13 @@ export function review(now = Date.now()): { section: string; items: string[] }[]
     'Playbooks not used in a while',
     pb.filter((p) => p.kind === 'unused').map((p) => `playbook "${p.name}" (${p.slug}) ${p.text}`),
   );
+  // Watches that stopped, or keep failing (each failure is also on the watch itself).
+  add(
+    'Watches with problems',
+    state.watches
+      .filter((w) => w.lastProblem && (w.status === 'paused' || w.failures >= 2) && now - (w.lastCheck ?? 0) < 2 * DAY)
+      .map((w) => `watch ${w.id} "${w.title}" ${w.status === 'paused' ? 'stopped' : `failed ${w.failures} times in a row`}: ${w.lastProblem}; tell the user what would fix it`),
+  );
   // The nightly memory review's suggestions: a quiet note, not a reason to wake Chief.
   add(
     'Memory suggestions waiting',

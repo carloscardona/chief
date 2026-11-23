@@ -49,6 +49,7 @@ import { probeClaude, probeCodex } from './connectors.ts';
 import { addCustomServer, connectorRpc, hubStatus, pmAccess, refreshCatalog, removeCustomServer, republish, setPref, toolsOf } from './connectorHub.ts';
 import { setAppServerEnv } from './appServer.ts';
 import { fire, startScheduler, updateSchedule } from './schedules.ts';
+import { checkWatch, deleteWatch, startWatches, updateWatch } from './watches.ts';
 import { fromOwner, isOwner, refreshTailnet, selfId, setServing, tailnet, whois, type Who } from './tailnet.ts';
 import { notify } from './notify.ts';
 import { addDevice, publicKey, pushTest, removeDevice, startPush } from './push.ts';
@@ -66,6 +67,7 @@ const webToken = randomBytes(18).toString('hex');
 connectTools(`http://${HOST}:${PORT}/mcp/${mcpToken}`, callTool, `http://${HOST}:${PORT}/mcp/${webToken}`, toolsVersion);
 pm();
 startScheduler();
+startWatches();
 startCheckins();
 startN8n();
 startNotebooks();
@@ -474,6 +476,23 @@ app.delete(
   }),
 );
 
+app.post(
+  '/api/watches/:id',
+  wrap(async (req) => {
+    const w = state.watches.find((w) => w.id === req.params.id);
+    if (!w) throw new Error('No such watch');
+    const b = req.body ?? {};
+    if (b.action === 'check') return { result: await checkWatch(w) };
+    if (b.action === 'pause' || b.action === 'resume') updateWatch(w, { status: b.action === 'pause' ? 'paused' : 'active' });
+    else throw new Error('action must be check, pause or resume');
+  }),
+);
+
+app.delete(
+  '/api/watches/:id',
+  wrap((req) => deleteWatch(req.params.id)),
+);
+
 // Removes the project from Chief. Its workspace directory on disk is left alone.
 app.delete(
   '/api/projects/:id',
@@ -484,6 +503,7 @@ app.delete(
     for (const a of state.agents.filter((a) => a.projectId === id)) deleteAgent(a.id);
     state.tasks = state.tasks.filter((t) => t.projectId !== id);
     state.schedules = state.schedules.filter((s) => s.projectId !== id);
+    state.watches = state.watches.filter((w) => w.projectId !== id);
     state.projects = state.projects.filter((p) => p.id !== id);
     refreshNotebooks();
     changed();

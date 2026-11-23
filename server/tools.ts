@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import type { Request, Response } from 'express';
-import { JOB_KINDS, type Access, type Provider, type TaskStatus, type RealProvider } from '../shared/types.ts';
+import { JOB_KINDS, type Access, type Provider, type TaskStatus, type RealProvider, type WatchSource } from '../shared/types.ts';
 import { WORKSPACES, addEvent, changed, evId, getAgent, slugify, state, uid } from './store.ts';
 import { agentBrief, awaitAgent, copyIntoThread, createWorker, currentProjectId, inBotTurn, messageAgent, pm, stopAgent, tellPM } from './agents.ts';
 import { rateAgent } from './outcomes.ts';
@@ -23,6 +23,7 @@ import { askUser, editedMessage } from './approvals.ts';
 import { buildEnabled, buildSlots, connected, findWorkflow, labelOf, runWorkflow, workflowDetails, workflowsForPM, type RunArgs, type RunResult } from './n8n.ts';
 import { claudeOnlyGrants, connectorName, grantProblem, normalizeAccess } from './connectorHub.ts';
 import { createSchedule, describeSchedule, parseRepeat, parseWhen, updateSchedule } from './schedules.ts';
+import { createWatch, deleteWatch, describeWatch, updateWatch } from './watches.ts';
 
 interface Tool {
   description: string;
@@ -55,6 +56,12 @@ function dueDate(v: unknown): string | undefined {
   if (!d) return '';
   if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || !Number.isFinite(new Date(`${d}T00:00`).getTime())) throw new Error(`Due date "${d}" must look like 2026-12-05.`);
   return d;
+}
+
+function needWatch(id: string) {
+  const w = state.watches.find((x) => x.id === id);
+  if (!w) throw new Error(`No watch with id ${id}. Call list_watches to see valid ids.`);
+  return w;
 }
 
 function needSchedule(id: string) {
@@ -451,6 +458,69 @@ export const tools: Record<string, Tool> = {
       needSchedule(schedule_id);
       state.schedules = state.schedules.filter((x) => x.id !== schedule_id);
       changed();
+      return { ok: true };
+    },
+  },
+  watch: {
+    description:
+      'Keep an eye on something for the user and tell them when a condition is met ("tell me if a client emails about an invoice", "when this page shows a price under $300"). Chief reads the source on a timer at no cost and only uses a model when it changed. Use this for conditions to notice; use schedule for things to do at a time. The source is either a web page or one of your connector read tools, called with fixed arguments (e.g. a narrow Gmail search query). It is read once now: if that fails, the watch is not made. Google Calendar and other Claude-only connectors can’t be watched yet: offer a scheduled task instead.',
+    schema: {
+      title: str('Short name shown in the Upcoming list, e.g. "Client invoice emails"'),
+      condition: str('What counts as a match, in plain language, as the user put it'),
+      url: str('A web page to watch (http or https). Give this or connector_tool.'),
+      connector_tool: str('A connector read tool exactly as you see it, e.g. "gmail__search_emails". Give this or url.'),
+      arguments: { type: 'object', description: 'Arguments for connector_tool, as you would call it. Keep them narrow (a search query, a table and filter) so each check reads little.' },
+      every_minutes: { type: 'number', enum: [15, 30, 60, 240, 1440], description: 'How often to check. Default 60.' },
+      action: { type: 'string', enum: ['tell', 'notify'], description: 'tell (default): a note and notification, and you are woken to suggest a next step. notify: only the note and notification.' },
+      project_id: str('Project it belongs to, if any'),
+    },
+    required: ['title', 'condition'],
+    run: async ({ title, condition, url, connector_tool, arguments: args, every_minutes, action, project_id }) => {
+      if (inBotTurn()) throw new Error('A bot asked for this; only the user can have Chief watch something.');
+      if (project_id) needProject(project_id);
+      if (!url === !connector_tool) throw new Error('Give either url or connector_tool.');
+      let source: WatchSource;
+      if (url) source = { kind: 'page', url: String(url) };
+      else {
+        const [connector, ...rest] = String(connector_tool).split('__');
+        if (!connector || !rest.length) throw new Error('connector_tool looks like "gmail__search_emails": the connector, two underscores, then the tool.');
+        source = { kind: 'connector', connector, tool: rest.join('__'), args: args && typeof args === 'object' ? args : {} };
+      }
+      const { watch: w, sample } = await createWatch({ title, condition, source, everyMin: every_minutes, action, projectId: project_id });
+      return { ...describeWatch(w), note: 'Watching. What is there now is the starting point; only new things are reported.', what_it_reads_now: sample };
+    },
+  },
+  list_watches: {
+    description: 'List what you are watching for the user, with how each last check went.',
+    schema: {},
+    run: () => ({ watches: state.watches.map(describeWatch) }),
+  },
+  update_watch: {
+    description: 'Change a watch: title, condition, how often it checks, what happens on a match, or pause / resume it.',
+    schema: {
+      watch_id: str('Watch id'),
+      title: str('New title'),
+      condition: str('New condition'),
+      every_minutes: { type: 'number', enum: [15, 30, 60, 240, 1440] },
+      action: { type: 'string', enum: ['tell', 'notify'] },
+      status: { type: 'string', enum: ['active', 'paused'] },
+    },
+    required: ['watch_id'],
+    run: ({ watch_id, title, condition, every_minutes, action, status }) => {
+      if (inBotTurn()) throw new Error('A bot asked for this; only the user can change what Chief watches.');
+      const w = needWatch(watch_id);
+      updateWatch(w, { title, condition, everyMin: every_minutes, action, status });
+      return describeWatch(w);
+    },
+  },
+  stop_watch: {
+    description: 'Stop watching something, for good.',
+    schema: { watch_id: str('Watch id') },
+    required: ['watch_id'],
+    run: ({ watch_id }) => {
+      if (inBotTurn()) throw new Error('A bot asked for this; only the user can change what Chief watches.');
+      needWatch(watch_id);
+      deleteWatch(watch_id);
       return { ok: true };
     },
   },

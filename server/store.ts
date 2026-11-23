@@ -157,6 +157,7 @@ function load(): AppState {
     tasks: saved.tasks ?? [],
     agents: saved.agents ?? [],
     schedules: saved.schedules ?? [],
+    watches: saved.watches ?? [],
     approvals: saved.approvals ?? [],
     settings: {
       ...defaultSettings,

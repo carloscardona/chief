@@ -3,14 +3,9 @@
 // on its own: each proposal waits for Keep or Skip in Settings › Memory, and the check-in mentions
 // them. The local model does it when it can (free, private); otherwise Claude's smallest model,
 // then Codex.
-import { execFile } from 'node:child_process';
-import os from 'node:os';
 import type { MemoryProposal, MemoryReviewRun } from '../shared/types.ts';
 import { changed, chatId, readArchivedEvents, readEvents, state, uid } from './store.ts';
-import { childEnv } from './providers.ts';
-import { ensureLocal, isLocalLmStudio } from './lmstudio.ts';
-import { localModel } from './agents.ts';
-import { isLimited } from './limits.ts';
+import { askCheapestJson, models, parseJson } from './oneShot.ts';
 import { looksSecret } from './notebook.ts';
 
 const DAY = 86_400_000;
@@ -21,7 +16,6 @@ const CHAT_CHARS = 30_000;
 /** Chief's replies are shortened to this: memories come mostly from what the user says. */
 const REPLY_CHARS = 160;
 const MAX_EACH = 5;
-const TIMEOUT_MS = 180_000;
 const KEEP_RUNS = 14;
 
 const PROMPT = `You keep the long-term memory of Chief, a personal assistant. Below are the current memories (numbered) and today's conversation between the user and Chief.
@@ -57,72 +51,8 @@ export function chatSince(since: number): { text: string; until: number } {
   return { text: out, until: events.length ? Math.max(...events.map((e) => e.ts)) : since };
 }
 
-// ---------------------------------------------------------------- asking a model
-
-/** Swappable in tests. */
-export const models = {
-  async local(prompt: string): Promise<string> {
-    const base = state.settings.localBaseUrl;
-    const h = state.health.local;
-    if (state.settings.paused?.local) throw new Error('the local model is paused');
-    if (!h.installed || !(h.models?.length ?? 0)) throw new Error('no local model is available');
-    let model = localModel();
-    if (isLocalLmStudio(base)) model = await ensureLocal(base, model);
-    const root = base.replace(/\/+$/, '').replace(/\/v1$/, '').replace('//localhost', '//127.0.0.1');
-    const body = { model, messages: [{ role: 'user', content: prompt }], max_tokens: 1200, temperature: 0.2, stream: false };
-    const res = await fetch(`${root}/v1/chat/completions`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer lm-studio' },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
-    if (!res.ok) throw new Error(`LM Studio answered HTTP ${res.status}`);
-    const j: any = await res.json();
-    return String(j?.choices?.[0]?.message?.content ?? '');
-  },
-  claude: (prompt: string) => cli('claude', ['-p', prompt, '--model=haiku', '--max-turns', '1', '--strict-mcp-config', '--setting-sources', '', '--tools', '']),
-  codex: (prompt: string) =>
-    cli('codex', ['exec', '--skip-git-repo-check', '--sandbox', 'read-only', '-C', os.tmpdir(), ...(state.settings.codexWorkerModel ? [`--model=${state.settings.codexWorkerModel}`] : []), prompt]),
-};
-
-function cli(cmd: string, args: string[]): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const child = execFile(cmd, args, { timeout: TIMEOUT_MS, env: childEnv, cwd: os.tmpdir(), maxBuffer: 4_000_000 }, (err, stdout, stderr) => {
-      if (err)
-        reject(
-          new Error(
-            String(stderr || err.message)
-              .split('\n')
-              .filter(Boolean)
-              .slice(-1)[0] || 'it failed',
-          ),
-        );
-      else resolve(String(stdout));
-    });
-    child.stdin?.end();
-  });
-}
-
-/** The providers to try, in order, with why any of them is skipped. */
-function plan(): { name: 'local' | 'claude' | 'codex'; skip?: string }[] {
-  const ready = (p: 'claude' | 'codex' | 'local') => {
-    const h = state.health[p];
-    if (state.settings.paused?.[p]) return 'paused';
-    if (isLimited(p)) return 'out of usage for now';
-    if (!h?.installed || !h.loggedIn) return 'not available';
-    return '';
-  };
-  return (['local', 'claude', 'codex'] as const).map((name) => ({ name, skip: ready(name) || undefined }));
-}
-
-/** The JSON object in a model's reply (it may wrap it in prose, fences or <think>). */
-export function parseJson(raw: string): any {
-  const clean = raw.replace(/<think>[\s\S]*?<\/think>/g, '').replace(/```(?:json)?/g, '');
-  const start = clean.indexOf('{');
-  const end = clean.lastIndexOf('}');
-  if (start < 0 || end <= start) throw new Error('no JSON in the reply');
-  return JSON.parse(clean.slice(start, end + 1));
-}
+// The models live in oneShot.ts; re-exported so tests can swap them here.
+export { models, parseJson };
 
 // ---------------------------------------------------------------- proposals
 
@@ -208,21 +138,14 @@ export async function runMemoryReview(now = Date.now(), lookBackDays = 0): Promi
     }
     const memory = [...state.memory];
     const prompt = `${PROMPT}\n\nCurrent memories:\n${memory.length ? memory.map((m, i) => `${i + 1}. ${m}`).join('\n') : '(none yet)'}\n\nToday's conversation:\n${chat}`;
-    for (const step of plan()) {
-      if (step.skip) {
-        run.skipped!.push(`${step.name}: ${step.skip}`);
-        continue;
-      }
-      try {
-        const j = parseJson(await models[step.name](prompt));
-        const props = toProposals(j, memory, step.name, now);
-        state.memoryProposals = [...state.memoryProposals, ...props].slice(-40);
-        run.by = step.name;
-        run.proposals = props.length;
-        return run;
-      } catch (e: any) {
-        run.skipped!.push(`${step.name}: ${String(e?.message ?? e).slice(0, 160)}`);
-      }
+    const { json, by, skipped } = await askCheapestJson(prompt);
+    run.skipped = skipped;
+    if (json && by) {
+      const props = toProposals(json, memory, by, now);
+      state.memoryProposals = [...state.memoryProposals, ...props].slice(-40);
+      run.by = by;
+      run.proposals = props.length;
+      return run;
     }
     run.error = 'No model could do the review';
     return run;

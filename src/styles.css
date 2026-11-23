@@ -1810,6 +1810,27 @@ li,
 .up-actions:focus-within {
   opacity: 1;
 }
+.up-group {
+  margin: 10px 4px 2px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.up-note {
+  font-size: 11.5px;
+  color: var(--text-3);
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.up-when.up-problem,
+.up-note.up-problem {
+  color: var(--red);
+}
 .due-soon .up-icon,
 .due-soon .up-when,
 .task-due.due-soon {
