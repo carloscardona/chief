@@ -130,6 +130,8 @@ export interface SkillReview {
   bytes: number;
   /** The SKILL.md, shown as text. */
   text: string;
+  /** Hidden files and folders that weren't taken (.git, .gitignore). */
+  leftOut?: string[];
   /** The cheapest model's read of what it does that needs care; advice only. */
   safety?: { concerns: string[]; summary: string; by?: string; problem?: string };
   /** Replacing a skill already added under this slug. */

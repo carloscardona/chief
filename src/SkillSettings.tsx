@@ -97,6 +97,7 @@ function ReviewCard({ r, projects, busy, act }: { r: SkillReview; projects: Proj
             </li>
           ))}
         </ul>
+        {r.leftOut && <p className="muted sk-left-out">Left out (hidden, not part of the skill): {r.leftOut.join(', ')}</p>}
       </details>
       <details className="sk-text">
         <summary>Read SKILL.md</summary>

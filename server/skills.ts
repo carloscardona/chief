@@ -22,7 +22,7 @@ export const MAX_BYTES = 2_000_000;
 const MAX_REVIEWS = 10;
 const RUNNABLE = /\.(sh|bash|zsh|fish|command|py|js|mjs|cjs|ts|rb|pl|php|swift|go|lua|applescript|scpt|exe|bin|jar)$/i;
 
-type Gathered = { files: Map<string, Buffer>; source: SkillInfo['source']; origin: string };
+type Gathered = { files: Map<string, Buffer>; source: SkillInfo['source']; origin: string; leftOut?: string[] };
 
 // ---------------------------------------------------------------- reading a skill
 
@@ -56,6 +56,9 @@ export function parseSkill(text: string, fallback: string): { name: string; desc
   return { name, description };
 }
 
+/** A plain hidden name (.git, .gitignore): left out. Names like ".." or "../x" are refused instead. */
+const hidden = (name: string) => /^\.[^/\\]+$/.test(name) && name !== '..';
+
 /** A path inside a skill must be plain: relative, no "..", no hidden or .git parts. */
 function safeRel(rel: string): string {
   const clean = rel.replace(/\\/g, '/').replace(/^\.\/+/, '');
@@ -84,10 +87,15 @@ export function gatherFromMac(dir: string): Gathered {
   const roots = MAC_DIRS.filter((d) => fs.existsSync(d)).map((d) => fs.realpathSync(d));
   if (!roots.some((r) => within(root, r) && root !== r)) throw new Error('Only skills in ~/.claude/skills or ~/.codex/skills can be added from this Mac.');
   const files = new Map<string, Buffer>();
+  const leftOut: string[] = [];
   const walk = (abs: string, rel: string) => {
     for (const ent of fs.readdirSync(abs, { withFileTypes: true })) {
       const r = rel ? `${rel}/${ent.name}` : ent.name;
-      if (ent.name === '.DS_Store') continue;
+      // Hidden files (.git, .gitignore, .DS_Store) aren't part of a skill: left out, and listed.
+      if (hidden(ent.name)) {
+        if (ent.name !== '.DS_Store') leftOut.push(r);
+        continue;
+      }
       safeRel(r);
       const p = path.join(abs, ent.name);
       if (ent.isSymbolicLink()) throw new Error(`${r} is a link to somewhere else, so the skill can’t be added.`);
@@ -100,7 +108,7 @@ export function gatherFromMac(dir: string): Gathered {
   };
   walk(root, '');
   checkLimits(files);
-  return { files, source: 'mac', origin: dir };
+  return { files, source: 'mac', origin: dir, leftOut };
 }
 
 /** GitHub, swappable in tests. */
@@ -148,13 +156,17 @@ export function parseGithubUrl(raw: string): { owner: string; repo: string; ref?
 export async function gatherFromGithub(url: string): Promise<Gathered> {
   const { owner, repo, ref, dir } = parseGithubUrl(url);
   const files = new Map<string, Buffer>();
+  const leftOut: string[] = [];
   const api = (p: string) => `https://api.github.com/repos/${owner}/${repo}/contents/${p}${ref ? `?ref=${encodeURIComponent(ref)}` : ''}`;
   const walk = async (p: string, rel: string, depth: number) => {
     const list = await net.json(api(p));
     if (!Array.isArray(list)) throw new Error('That GitHub address is a single file; link to the skill’s folder or its SKILL.md.');
     for (const item of list) {
       const r = rel ? `${rel}/${item.name}` : String(item.name);
-      if (item.name === '.DS_Store') continue;
+      if (hidden(String(item.name))) {
+        if (item.name !== '.DS_Store') leftOut.push(r);
+        continue;
+      }
       safeRel(r);
       if (item.type === 'dir') {
         if (depth >= 4) throw new Error('The skill’s folders go too deep.');
@@ -170,7 +182,7 @@ export async function gatherFromGithub(url: string): Promise<Gathered> {
   };
   await walk(dir, '', 0);
   checkLimits(files);
-  return { files, source: 'github', origin: `https://github.com/${owner}/${repo}${dir || ref ? `/tree/${ref ?? 'HEAD'}/${dir}` : ''}`.replace(/\/$/, '') };
+  return { files, leftOut, source: 'github', origin: `https://github.com/${owner}/${repo}${dir || ref ? `/tree/${ref ?? 'HEAD'}/${dir}` : ''}`.replace(/\/$/, '') };
 }
 
 export function gatherUpload(text: string, name = 'upload'): Gathered {
@@ -264,6 +276,7 @@ export async function startReview(g: Gathered, why?: string): Promise<SkillRevie
     files: fileList(g.files),
     bytes: [...g.files.values()].reduce((n, b) => n + b.length, 0),
     text: md.slice(0, 60_000),
+    leftOut: g.leftOut?.length ? g.leftOut.slice(0, 20) : undefined,
     replaces: state.skills.find((s) => s.origin === g.origin)?.slug,
     why: why?.slice(0, 300),
     createdAt: Date.now(),

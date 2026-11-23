@@ -3632,6 +3632,10 @@ li,
 .sk-safety.unknown svg {
   color: var(--text-3);
 }
+.sk-left-out {
+  font-size: 12px;
+  margin: 6px 0 0;
+}
 .sk-files ul {
   list-style: none;
   margin: 6px 0 0;

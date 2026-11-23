@@ -84,6 +84,13 @@ t(
 sk.dismissReview(twice.id);
 
 await refused(() => sk.gatherFromMac(tmp), /Only skills in/, 'folders outside the skills folders are refused');
+mk(path.join(macDir, 'cloned'), { 'SKILL.md': '# Cloned', '.gitignore': 'x', '.git/HEAD': 'ref', 'README.md': 'r' });
+const cloned = await sk.startReview(sk.gatherFromMac(path.join(macDir, 'cloned')));
+t('a skill cloned with git: hidden files are left out and listed, not refused', cloned.files.map((f) => f.path).join() === 'SKILL.md,README.md' && cloned.leftOut?.join() === '.git,.gitignore', {
+  files: cloned.files,
+  leftOut: cloned.leftOut,
+});
+sk.dismissReview(cloned.id);
 mk(path.join(macDir, 'linky'), { 'SKILL.md': '# Linky' });
 fs.symlinkSync('/etc/hosts', path.join(macDir, 'linky', 'hosts'));
 await refused(() => sk.gatherFromMac(path.join(macDir, 'linky')), /is a link/, 'a skill containing a link is refused');
