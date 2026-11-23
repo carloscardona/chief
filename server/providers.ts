@@ -9,7 +9,7 @@ import { claudeConnectorArgs, codexLockdownArgs } from './connectors.ts';
 import { secretDenyRules } from './policy.ts';
 import { validModelId } from '../shared/models.ts';
 import { runMockTurn } from './mock.ts';
-import { MIN_CONTEXT, downloadedModels, isLocalLmStudio, serverModels } from './lmstudio.ts';
+import { MIN_CONTEXT, downloadedModels, hasLms, isLocalLmStudio, serverModels } from './lmstudio.ts';
 import { runQuickTurn } from './quick.ts';
 import type { OpenRouterModel, Usage } from '../shared/openrouter.ts';
 
@@ -566,6 +566,8 @@ export async function localHealth(base: string): Promise<ProviderHealth> {
     const models = await downloadedModels();
     if (models.length) return { installed: true, loggedIn: true, version: 'LM Studio (server off)', models, loaded: [], detail: 'Server is off; Chief starts it when a local agent needs it' };
   }
+  // LM Studio is on this Mac but has no models yet.
+  if (isLocalLmStudio(base) && hasLms()) return { installed: true, loggedIn: false, version: 'LM Studio', models: [], detail: 'LM Studio has no models yet — open it and download one' };
   return {
     installed: false,
     loggedIn: false,

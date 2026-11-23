@@ -323,9 +323,19 @@ Settings › Models has a model picker with a tab for each provider: **Claude**,
 - **Refresh models** loads the Codex and LM Studio lists again.
 - **Switching off a model that's set as a default:** when you save, that default goes back to the CLI default (Auto, for local). Agents already running keep their model.
 
+## Getting a model ready
+
+Settings › Models lists Claude, Codex, local models and OpenRouter. One that isn't ready shows a
+button for its next step instead of a command to copy:
+- **Claude or Codex:** **Install**, **Update** or **Sign in** opens Terminal with the official
+  command, and the row turns green when it's done.
+- **Local models:** **Get LM Studio** opens lmstudio.ai. Once it's installed, the row says to
+  download a model in it; Chief finds it.
+- **OpenRouter:** **Add a key** jumps to the OpenRouter section below.
+
 ## Pausing a model
 
-Settings › Models has a **Pause** button on each provider (Claude, Codex, local). Pausing doesn't sign anything out. Chief just stops giving it new work:
+Settings › Models has a **Pause** button on each provider that's ready (Claude, Codex, local, OpenRouter). Pausing doesn't sign anything out. Chief just stops giving it new work:
 - **Agents already running on it** finish their current step.
 - **New work, and follow-ups** for its agents, go to the other cloud provider. This happens even if fallback is set to "wait", since a pause doesn't end by itself.
 - **If Chief itself runs on it,** Chief moves too, taking the recent chat.

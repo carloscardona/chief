@@ -13,6 +13,7 @@ import { N8nSettings } from './N8nSettings';
 import { ApprovalHistory } from './Approvals';
 import { ConnectorSettings } from './Connectors';
 import { ModelPicker } from './ModelPicker';
+import { ProviderRows } from './ProviderRows';
 import { ALL_PROVIDERS, enabledModels, modelState, catalog, isOn } from '../shared/models';
 import { OPENROUTER } from '../shared/openrouter';
 
@@ -33,12 +34,6 @@ const FALLBACK: { id: Settings['fallback']; title: string; body: string }[] = [
   { id: 'any', title: 'Also use the local model', body: 'Same, and if both are out, work moves to the local model (slower, and weaker on hard tasks).' },
   { id: 'off', title: 'Wait for the reset', body: 'Agents pause and carry on by themselves when the limit resets.' },
 ];
-
-const fmtTime = (t: number) => {
-  const d = new Date(t);
-  const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(':00', '').replace(' ', '').toLowerCase();
-  return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString([], { weekday: 'short' })} ${time}`;
-};
 
 export const AUTONOMY: { id: Settings['autonomy']; title: string; body: string }[] = [
   { id: 'edits', title: 'Careful', body: 'Agents can read and edit files in their workspace. Shell commands and anything else that needs approval is refused.' },
@@ -314,73 +309,15 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
                 </h3>
                 <p className="hint">
                   Chief runs agents through the Claude Code and Codex command-line tools, so usage counts against the subscription each one is signed in with. OpenRouter is the exception: it’s pay per
-                  use, from the credit on its key. Local models run on this computer through LM Studio and cost nothing. <b>Pause</b> stops Chief from giving one new work, without signing out: agents
-                  already running on it finish their step, new work goes to another (or waits, for the local model), and Resume picks it all up again.
+                  use, from the credit on its key. Local models run on this computer through LM Studio and cost nothing. One that isn’t ready has a button for the next step. <b>Pause</b> stops Chief
+                  from giving a ready one new work, without signing out: agents already running on it finish their step, new work goes to another (or waits, for the local model), and Resume picks it
+                  all up again.
                 </p>
-                <div className="providers">
-                  {(['claude', 'codex', 'local', 'openrouter'] as const).map((k) => {
-                    // A server older than this screen doesn't report every provider yet.
-                    const h = app.health[k] ?? { installed: false, loggedIn: false, version: '', detail: 'Restart Chief to use this' };
-                    const lim = app.limits?.[k];
-                    const limited = !!lim && lim.until > Date.now();
-                    const ok = h.installed && h.loggedIn;
-                    return (
-                      <div key={k} className="provider-row">
-                        <i className={`dot ${limited ? 'dot-warn' : ok ? 'dot-ok' : 'dot-off'}`} />
-                        <div className="grow">
-                          <b>
-                            {k === 'claude' ? 'Claude (Claude Code)' : k === 'codex' ? 'OpenAI (Codex)' : k === 'local' ? 'Local models (LM Studio)' : 'OpenRouter (pay per use)'}
-                            {s.paused?.[k] && <span className="paused-tag">{k === 'local' && !(h.loaded?.length ?? 0) ? 'Stopped' : 'Paused'}</span>}
-                          </b>
-                          <span>{h.version || '—'}</span>
-                        </div>
-                        <button
-                          className={`btn small ${s.paused?.[k] ? 'primary' : 'ghost'}`}
-                          title={s.paused?.[k] ? 'Let Chief use it again' : 'Stop giving it new work, without disconnecting it'}
-                          onClick={() => save({ paused: { ...s.paused, [k]: !s.paused?.[k] } })}
-                        >
-                          {s.paused?.[k] ? 'Resume' : 'Pause'}
-                        </button>
-                        {k === 'local' && (h.loaded?.length ?? 0) > 0 && (
-                          <button
-                            className="btn ghost small"
-                            title="Pause it, stop local agents, unload the model and stop LM Studio’s server to free memory"
-                            onClick={async () => {
-                              const running = app.agents.filter((a) => a.role === 'worker' && a.provider === 'local' && (a.status === 'running' || a.status === 'queued')).length;
-                              if (
-                                !confirm(
-                                  `Stop the local model? Chief pauses it, ${running ? `stops ${running} local agent${running > 1 ? 's' : ''}, ` : ''}unloads ${h.loaded!.join(', ')} from LM Studio and stops LM Studio’s server to free memory. Resume loads it again when it’s next needed.`,
-                                )
-                              )
-                                return;
-                              try {
-                                await api('POST', '/local/stop', {});
-                              } catch (e: any) {
-                                alert(e.message);
-                              }
-                            }}
-                          >
-                            Stop
-                          </button>
-                        )}
-                        {limited ? (
-                          <span className="provider-limit" title={lim.message}>
-                            Usage limit reached · {lim.known ? 'resets' : 'tries again'} {fmtTime(lim.until)}
-                            <button className="btn ghost small" onClick={() => api('POST', `/limits/${k}/clear`)}>
-                              Try now
-                            </button>
-                          </span>
-                        ) : (
-                          <Detail text={h.detail} ok={ok} />
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
+                <ProviderRows app={app} s={s} save={save} />
 
                 {!app.mock && (
                   <>
-                    <h3>OpenRouter</h3>
+                    <h3 id="openrouter-setup">OpenRouter</h3>
                     <OpenRouterSetup app={app} />
                   </>
                 )}
@@ -737,11 +674,6 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
       </section>
     </>
   );
-}
-
-function Detail({ text, ok }: { text: string; ok: boolean }) {
-  const parts = text.split('`');
-  return <span className={`provider-detail ${ok ? 'ok' : ''}`}>{parts.map((p, i) => (i % 2 ? <code key={i}>{p}</code> : p))}</span>;
 }
 
 /** The nightly memory review: on/off and time (saved with Save), its suggestions (Keep/Skip, right away). */

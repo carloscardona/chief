@@ -1570,6 +1570,19 @@ li,
   font-size: 13px;
   font-weight: 550;
 }
+.provider-row .grow {
+  min-width: 150px; /* the name never squeezes to a word per line */
+}
+.provider-next {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+a.btn {
+  text-decoration: none;
+}
 .provider-row .grow span {
   font-size: 11.5px;
   color: var(--text-3);
