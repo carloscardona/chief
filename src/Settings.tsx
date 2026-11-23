@@ -257,6 +257,7 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
     return () => window.removeEventListener('keydown', onKey);
   });
 
+  const ready = (k: 'local' | 'openrouter') => !!app.health[k]?.installed && !!app.health[k]?.loggedIn;
   const recheck = async () => {
     setChecking(true);
     try {
@@ -431,9 +432,10 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
                   </div>
                 )}
 
-                {!app.mock && <LocalSearch app={app} value={s.localSearch} onChange={(v) => save({ localSearch: v })} />}
+                {/* Only for models that use it: shown once local models or OpenRouter are ready. */}
+                {!app.mock && (ready('local') || ready('openrouter')) && <LocalSearch app={app} value={s.localSearch} onChange={(v) => save({ localSearch: v })} />}
 
-                {!app.mock && (
+                {!app.mock && ready('local') && (
                   <p className="hint local-hint">
                     When a local agent starts, Chief starts LM Studio’s server if it’s off and loads the model with a 32k context window if it isn’t already (Chief’s instructions and tools alone take
                     about 4k). Only one local agent runs at a time; others wait in the queue. Local agents read web pages with Chief’s own tools, and search through the choice above.
@@ -923,7 +925,11 @@ function LocalSearch({ app, value, onChange }: { app: AppState; value: Settings[
             className="btn ghost small"
             disabled={busy || value !== saved}
             title={value !== saved ? 'Save first, then test' : 'Run one search'}
-            onClick={() => run('/search/test', {}, (r) => (r.results.length ? `Works: ${r.results.map((x: any) => x.title).join(' · ')}` : 'No results.'))}
+            onClick={() =>
+              run('/search/test', {}, (r) =>
+                r.results.length ? `Search works. A test search for “${r.query}” found: ${r.results.map((x: any) => x.title).join(' · ')}` : `A test search for “${r.query}” found nothing.`,
+              )
+            }
           >
             Test search
           </button>

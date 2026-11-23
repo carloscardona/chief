@@ -259,7 +259,7 @@ Claude Code's own web search runs on Anthropic's servers, so a local model can't
 - **Brave** (recommended if local agents search often): reliable. Paste a free key from brave.com/search/api into Settings › Models. It's kept in `~/.chief/search.json` (mode 600), and Settings only shows its last 4 characters.
 - **Off:** local agents can only read pages they're given.
 
-Searches go to DuckDuckGo or Brave, so search queries leave this Mac. Chief allows 20 searches a minute and caches repeated queries for 10 minutes. **Test search** in Settings runs one search with the saved choice. Chief gives local agents simple lookups and short research. Open-ended research still goes to Claude or Codex.
+Searches go to DuckDuckGo or Brave, so search queries leave this Mac. Chief allows 20 searches a minute and caches repeated queries for 10 minutes. **Test search** in Settings runs one search for a sample question with the saved choice and says what it searched; it needs no model. The search setting only shows once local models or OpenRouter are ready, since only they use it. Chief gives local agents simple lookups and short research. Open-ended research still goes to Claude or Codex.
 
 ## Quick jobs on the local model
 
