@@ -1,3 +1,4 @@
+import { mainLine } from './mainLine.ts';
 import { enabledModels, modelState } from '../shared/models.ts';
 import { hasOpenRouter, openrouterRun, priceOf } from './openrouter.ts';
 import { costOf, type Usage } from '../shared/openrouter.ts';
@@ -588,11 +589,9 @@ export const reportThread = (a: Agent) => (a.askedIn === 'main' ? undefined : a.
 function notifyPM(text: string, label: string, links?: string[], projectId?: string) {
   const th = threadFor(projectId);
   addEvent(chatId(th), { kind: 'notice', text: label });
-  if (th !== 'main') {
-    addEvent('pm', { kind: 'notice', text: `${projectName(th)}: ${label}`, thread: th });
-    touchThread(th);
-  }
-  queuePM({ kind: 'update', text, links: links?.length ? links : undefined, thread: th === 'main' ? undefined : th });
+  // The main chat hears about it once Chief has replied in the project's conversation (one line).
+  if (th !== 'main') touchThread(th);
+  queuePM({ kind: 'update', text, label, links: links?.length ? links : undefined, thread: th === 'main' ? undefined : th });
   // Agents often finish in clusters; give them a moment so the PM handles them in one turn.
   if (!pmTimer)
     pmTimer = setTimeout(() => {
@@ -1115,6 +1114,19 @@ function startTurn(agent: Agent, message: string, retried = false) {
         // Chief's answer in the turn that created a project belongs to the project's conversation too.
         if (ok && agent.result.trim()) for (const id of madeThisTurn) addEvent(chatId(id), { kind: 'text', text: agent.result, imported: true });
         madeThisTurn = [];
+        // Work came back in a project's conversation: one line in the main chat with the gist.
+        const th = state.pmActiveThread || 'main';
+        const back = pmItems.filter((i) => i.kind === 'update');
+        if (th !== 'main' && back.length && !pmBotIds.length)
+          addEvent('pm', {
+            kind: 'notice',
+            text: mainLine(
+              projectName(th),
+              ok ? agent.result : '',
+              back.map((i) => i.label ?? ''),
+            ),
+            thread: th,
+          });
         // Chief speaking up on its own (not answering you) is what you'd want to hear about.
         if (ok && pmTrigger !== 'user' && agent.result.trim())
           notify({

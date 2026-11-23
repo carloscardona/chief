@@ -475,6 +475,8 @@ export interface PMQueued {
   links?: string[];
   /** The conversation it belongs to: a project id, or missing for the main chat. */
   thread?: string;
+  /** What came back, in a few words ("Researcher finished"), for the main chat's line about it. */
+  label?: string;
 }
 
 /** One of Chief's conversations other than the one it's in right now: its provider session, kept

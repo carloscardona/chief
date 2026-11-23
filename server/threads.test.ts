@@ -73,6 +73,17 @@ t(
   'Chief answered the reports in the project’s conversation',
   readEvents(chatId(denver.id)).some((e) => e.kind === 'text' && !e.imported),
 );
+{
+  const { gist } = await import('./mainLine.ts');
+  const replies = readEvents(chatId(denver.id)).filter((e) => e.kind === 'text' && !e.imported);
+  const lines = readEvents('pm').filter((e) => e.kind === 'notice' && e.thread === denver.id && !/own conversation/.test(e.text ?? ''));
+  t('one main-chat line per Chief reply to reports, not one per agent', lines.length >= 1 && lines.length <= replies.length, { lines: lines.length, replies: replies.length, agents: reports.length });
+  t(
+    '… and each line is the gist of Chief’s reply there',
+    lines.every((l) => replies.some((r) => l.text === `${denver.name}: ${gist(r.text ?? '')}`)),
+    lines.map((l) => l.text),
+  );
+}
 
 // ---- each conversation keeps its own session
 await until(idle);
