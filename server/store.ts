@@ -90,7 +90,8 @@ const defaultSettings: Settings = {
   autonomy: 'auto',
   notifications: 'scheduled',
   phoneNotifications: 'scheduled',
-  connectors: { email: true, calendar: true, airtable: true },
+  // The old on/off switches, read once into connectorPrefs. Off for new installs: every connector starts off.
+  connectors: { email: false, calendar: false, airtable: false },
   connectorPrefs: {},
   trustedDevices: [],
   approvals: 'risky',

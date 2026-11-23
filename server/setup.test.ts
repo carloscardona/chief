@@ -27,6 +27,64 @@ const setup = await import('./setup.ts');
   t('signing out isn’t', !setup.newlyReady({ claude: on, codex: on }, { claude: off, codex: on }));
 }
 
+// ---- a new install: every connector starts off (the old Gmail/Calendar/Airtable switches too)
+{
+  const { state } = await import('./store.ts');
+  const hub = await import('./connectorHub.ts');
+  t(
+    'new install: the old switches are off',
+    Object.values(state.settings.connectors).every((v) => v === false),
+    state.settings.connectors,
+  );
+  t(
+    '… so Gmail, Calendar and Airtable start off',
+    ['gmail', 'google_calendar', 'airtable'].every((id) => hub.prefOf(id).mode === 'off'),
+  );
+}
+
+// ---- the setup screen's steps: honest buttons and a summary of what's set
+{
+  const st = await import('../shared/setupSteps.ts');
+  t(
+    'only the AI account is required',
+    st.SETUP_STEPS.filter((x) => x.kind === 'required')
+      .map((x) => x.id)
+      .join() === 'accounts',
+  );
+  t(
+    'every step with choices says where they are in Settings',
+    st.SETUP_STEPS.filter((x) => ['required', 'preset', 'optional'].includes(x.kind)).every((x) => x.where?.startsWith('Settings ›')),
+  );
+  const lbl = (id: any, accountReady = true, phoneOn = false) => st.primaryLabel(id, { accountReady, phoneOn });
+  t(
+    'no "Skip" anywhere: Continue keeps what’s shown',
+    ['safety', 'connectors', 'extras'].every((id) => lbl(id) === 'Continue'),
+  );
+  t('no AI account: the button says so', lbl('accounts', false) === 'Continue without an AI account' && lbl('accounts', true) === 'Continue');
+  t('phone not set up: Set up later; once on: Continue', lbl('phone') === 'Set up later' && lbl('phone', true, true) === 'Continue');
+  t('first and last steps', lbl('welcome') === 'Get started' && lbl('done') === 'Open Chief');
+  const sum = st.setupSummary({
+    settings: { autonomy: 'auto', approvals: 'risky', checkins: { mode: 'morning', morning: '08:00', evening: '18:00', allClear: false } },
+    health: { claude: { installed: true, loggedIn: true }, codex: { installed: false, loggedIn: false }, local: undefined },
+    connectors: [
+      { name: 'Gmail', mode: 'read' },
+      { name: 'Airtable', mode: 'edit' },
+      { name: 'Notion', mode: 'off' },
+    ],
+    phoneOn: false,
+  });
+  const v = Object.fromEntries(sum.map((x) => [x.label, x.value]));
+  t('summary: accounts', v['AI accounts'] === 'Claude ✓ · Codex not set up', v['AI accounts']);
+  t('summary: safety', v.Safety === 'Balanced, asks you before risky steps', v.Safety);
+  t('summary: only connectors that are on', v.Connectors === 'Gmail (read), Airtable (read + changes)', v.Connectors);
+  t('summary: the default check-in is shown as set', v['Daily check-in'] === 'every morning at 8:00', v['Daily check-in']);
+  t('summary: local models and phone', v['Local models'] === 'not set up' && v.Phone === 'not set up');
+  t(
+    'every summary line leads back to its step',
+    sum.every((x) => st.SETUP_STEPS.some((s2) => s2.id === x.step)),
+  );
+}
+
 // ---- the commands
 t('only known steps are accepted', setup.isAction('claude-install') && setup.isAction('codex-login') && !setup.isAction('rm -rf ~') && !setup.isAction('toString') && !setup.isAction(undefined));
 t('Claude Code installs with its official installer', setup.ACTIONS['claude-install'].command === 'curl -fsSL https://claude.ai/install.sh | bash');

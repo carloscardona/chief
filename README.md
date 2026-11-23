@@ -51,8 +51,23 @@ sent. Turn it off, or check now, in **Settings › Phone & alerts › Updates**.
 - **Extras:** a daily check-in and local models.
 - **Your phone (optional):** a checklist for Tailscale: installed on the Mac, signed in, HTTPS on, phone access on, then a QR code for the phone. Each step has a link to the right page, and Chief notices when it's done. The same checklist is in **Settings › Phone & alerts**.
 
-Connectors, extras and the phone are optional: each says so at the top, and its button reads
-**Skip for now** until you change something there. Every choice is also in Settings. **Settings › Models › Run setup again** walks you through it again.
+How setup works:
+- **Only an AI account is required.** That step is marked *Required*; with neither ready, its
+  button reads **Continue without an AI account**.
+- **Every choice is saved the moment you make it** (a *Saved* check shows), and each step says
+  where the same choice is in Settings. **Continue** always keeps what's shown.
+- **Safety and Extras already have the recommended settings** (Balanced, ask before risky steps,
+  a check-in every morning at 8:00). They're marked as already chosen, and the chosen option says
+  *Current*.
+- **Connectors and the phone are optional** and start off. The phone step's button reads **Set up
+  later** until phone access is on.
+- **The step bar names each step**, and you can go back to any step you've seen.
+- **The last step is a summary** of what's set (accounts, safety, connectors, check-in, local
+  models, phone), each with **Change**.
+- **Use recommended settings** (top right) keeps all of that and opens Chief. If no AI account is
+  ready, it asks first.
+
+Every choice is also in Settings. **Settings › Models › Run setup again** walks you through it again.
 Chief keeps its data in `~/.chief` and doesn't change anything else on your Mac. It installs Codex
 into `~/.chief/tools`.
 
