@@ -262,6 +262,20 @@ hub.removeCustomServer(cat('company_wiki')!.customId!);
 t('removing it takes it out of the list', !cat('company_wiki'));
 fake.close();
 
+// ---- right after signing in: a look that suddenly finds no claude.ai connectors isn't trusted yet
+{
+  const had = { servers: ['claude_ai_Gmail', 'chief'] };
+  const none = { servers: ['chief'] };
+  t('a list that suddenly empties is kept', c.keepLast(had, none, false));
+  t('… until a second look finds none too', !c.keepLast(had, none, true));
+  t('a look that finds them is used', !c.keepLast(had, { servers: ['claude_ai_Gmail', 'claude_ai_Notion'] }, false));
+  t('the first look is used as it is', !c.keepLast(null, none, false));
+}
+
+// ---- Codex not installed is fine, not an error
+t('a missing Codex counts as not installed', hub.notInstalled("Couldn't start Codex: spawn codex ENOENT"));
+t('other Codex problems still show', !hub.notInstalled('Codex app server timed out'));
+
 appServer.stopAppServer();
 console.log(fails ? `\n${fails} failed` : '\nall passed');
 process.exit(fails ? 1 : 0);

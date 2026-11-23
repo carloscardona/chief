@@ -447,6 +447,8 @@ export async function refreshCatalog() {
     codexError = '';
   } catch (e: any) {
     codexError = String(e?.message ?? e);
+    // Codex isn't installed: nothing to read there, and nothing wrong.
+    if (notInstalled(codexError)) ((codexError = ''), (codexServers = []));
   }
   await Promise.all(
     customServers().map(async (c) => {
@@ -461,7 +463,12 @@ export async function refreshCatalog() {
 }
 /** Settings changed (e.g. the old on/off switches): recount and republish. */
 export const republish = () => publish();
-export const hubStatus = () => ({ codex: codexError || appServer.lastError || '', connectors: catalog.size });
+/** Codex isn't on this Mac (the error starting it says so), which is fine: it's optional. */
+export const notInstalled = (err: string) => /ENOENT|not found|no such file/i.test(err);
+export const hubStatus = () => {
+  const err = codexError || appServer.lastError || '';
+  return { codex: notInstalled(err) ? '' : err, connectors: catalog.size };
+};
 
 /** For tests: put sources in directly. */
 export function _setSources(s: { codex?: appServer.HubServer[]; claude?: { servers: string[]; tools: string[] }; custom?: Record<string, any[]> }) {

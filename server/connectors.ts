@@ -14,6 +14,17 @@ const norm = (name: string) => name.replace(/[^A-Za-z0-9_-]/g, '_');
 /** What Claude Code loads on this Mac: server names and their tools. Learned by starting it once. */
 let claude: { servers: string[]; tools: string[]; at: number } | null = null;
 
+/** The last look found claude.ai connectors and this one found none: true until a second look agrees. */
+let doubted = false;
+const claudeAi = (inv: { servers: string[] } | null) => (inv?.servers ?? []).some((x) => x.startsWith('claude_ai_'));
+
+/** Whether to keep the last list instead of this look's. Right after signing in, Claude Code can
+ *  start before your claude.ai connectors have loaded and report none; a list that suddenly empties
+ *  is kept until a second look (a minute later) finds none too. */
+export function keepLast(prev: { servers: string[] } | null, next: { servers: string[] }, alreadyDoubted: boolean): boolean {
+  return claudeAi(prev) && !claudeAi(next) && !alreadyDoubted;
+}
+
 /** Start `claude -p`, read its init event, and stop it before it ever calls a model. */
 export function probeClaude(env: NodeJS.ProcessEnv, cwd: string): Promise<void> {
   return new Promise((resolve) => {
@@ -38,12 +49,18 @@ export function probeClaude(env: NodeJS.ProcessEnv, cwd: string): Promise<void> 
         try {
           const j = JSON.parse(line);
           if (j.subtype !== 'init') continue;
-          claude = {
+          const next = {
             servers: (j.mcp_servers ?? []).map((s: any) => norm(String(s.name))),
             tools: (j.tools ?? []).filter((t: string) => t.startsWith('mcp__')),
             at: Date.now(),
           };
-          setClaudeInventory({ servers: claude.servers, tools: claude.tools });
+          const keep = keepLast(claude, next, doubted);
+          doubted = keep;
+          if (keep) setTimeout(() => void probeClaude(env, cwd), 60_000).unref();
+          else {
+            claude = next;
+            setClaudeInventory({ servers: claude.servers, tools: claude.tools });
+          }
         } catch {
           continue;
         }

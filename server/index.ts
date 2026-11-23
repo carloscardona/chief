@@ -123,12 +123,16 @@ forgetOldPlanKey();
 publishOpenRouter();
 
 // What the user's Claude account and Codex would load into an agent, so Chief can switch it off.
-async function refreshConnectors() {
-  if (state.mock) return;
+let looking: Promise<void> | null = null;
+function refreshConnectors(): Promise<void> {
+  if (state.mock) return Promise.resolve();
+  // One look at a time: asking while one runs (signing in and opening setup's step together) joins it.
   // Claude Code's claude.ai connectors (probeClaude feeds the catalog), Codex's own servers to
   // switch off, and the ChatGPT apps and custom servers Chief can call itself.
-  await Promise.all([probeClaude(childEnv, HOME), probeCodex(), refreshCatalog()]);
-  changed();
+  looking ??= Promise.all([probeClaude(childEnv, HOME), probeCodex(), refreshCatalog()])
+    .then(() => changed())
+    .finally(() => (looking = null));
+  return looking;
 }
 setAppServerEnv(childEnv);
 refreshConnectors();
