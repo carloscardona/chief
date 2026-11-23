@@ -47,13 +47,13 @@ sent. Turn it off, or check now, in **Settings › Phone & alerts › Updates**.
   The command on screen also works if you copy it into your own Terminal: it says where Chief's
   own Node.js and Codex are, since a new Mac doesn't have them.
 - **How careful agents should be,** and whether they ask before risky steps.
-- **Which connectors Chief may read** (everything starts off). The step looks for them when it opens, and Chief also looks as soon as you sign in to Claude Code or Codex, so the apps on your account show up without pressing Look again. If a look right after signing in finds none of the claude.ai connectors the last one found, Chief keeps the list and looks again a minute later. If Codex isn't installed, the step simply leaves out ChatGPT apps instead of showing an error.
+- **Which connectors Chief may read** (everything starts off). The step looks for them when it opens, and Chief also looks as soon as you sign in to Claude Code or Codex, so the apps on your account show up without pressing Look again. Claude Code fetches your claude.ai connectors as it starts, and on a slow or freshly signed-in Mac it can report none before they arrive. So when a look finds none, Chief looks again about every 45 seconds, up to 3 times, keeping the list it had until 3 looks in a row agree. An empty list says what the last look found. If Codex isn't installed, the step simply leaves out ChatGPT apps instead of showing an error.
 - **Extras:** a daily check-in and local models.
 - **Your phone (optional):** a checklist for Tailscale: installed on the Mac, signed in, HTTPS on, phone access on, then a QR code for the phone. Each step has a link to the right page, and Chief notices when it's done. The same checklist is in **Settings › Phone & alerts**.
 
 How setup works:
-- **Only an AI account is required.** That step is marked *Required*; with neither ready, its
-  button reads **Continue without an AI account**.
+- **Chief needs an AI account before it can answer,** but you can add it later. That step says
+  so at the top; with neither ready, its button reads **Continue without an AI account**.
 - **Every choice is saved the moment you make it** (a *Saved* check shows), and each step says
   where the same choice is in Settings. **Continue** always keeps what's shown.
 - **Safety and Extras already have the recommended settings** (Balanced, ask before risky steps,
@@ -242,7 +242,7 @@ Each project has a notebook, `NOTEBOOK.md` in its folder, so what a project know
 - **Chief records decisions** as you make them, with the reason. A changed decision keeps the old one, crossed out and marked as replaced.
 - **Agents file what they found.** A worker's report can end with `FACT: …`, `SHIPPED: <file> — <what>` and `FLAG (waiting on user|external): …` lines, and Chief files them automatically: at most 5 facts per report, no duplicates, and only shipped files that exist inside the project folder.
 - **Every agent on the project gets the notebook in its brief,** up to about 3,000 characters with open blockers first, and is told not to re-research facts listed there.
-- **Flags** are blockers with who they're waiting on (you, someone outside, or an agent). A flag on a task blocks the task, and resolving its last flag unblocks it. In the plan, a task blocked by a flag on you shows a hand and **Needs you**, with what's needed in two lines (**more** for the rest); one waiting on someone else says so instead. Open flags appear at the top of the project view, with **Resolved…**, and in every check-in until they're resolved. The resolution is kept.
+- **Flags** are blockers with who they're waiting on (you, someone outside, or an agent). A flag on a task blocks the task, and resolving its last flag unblocks it. In the plan, the agent working on a task is shown under it, so a long name isn't cut off. A task blocked by a flag on you shows a hand and **Needs you**, with what's needed in two lines (**more** for the rest); one waiting on someone else says so instead. Open flags appear at the top of the project view, with **Resolved…**, and in every check-in until they're resolved. The resolution is kept.
 - **The project view** has a Notebook section with tabs, adding, editing and deleting, and the file's path.
 - **Notebooks never hold secrets:** card numbers, passwords and API keys are refused, and Chief is told to write where to find them instead.
 - **Your old notes moved here:** a project's earlier free-text notes moved into its notebook's Notes section the first time the notebook was read.
@@ -498,6 +498,10 @@ make that automatic). Which notifications reach the phone is set separately from
 Push keys and the devices list live in `~/.chief/push.json`.
 
 ## Settings worth knowing
+
+**Saving.** Most sections save when you press Save: the footer lists each unsaved change, with
+**Save N changes** and **Discard changes** (these only appear once something has changed).
+Connectors, Skills, Bots and n8n save as you make each change, and their footer says so.
 
 - **How much agents may do on their own** — *Careful* (file edits only), *Balanced* (Claude Code's
   auto mode / Codex workspace sandbox; the default), *Unrestricted* (no permission checks).

@@ -1280,11 +1280,10 @@ li,
   background: var(--raised-2);
   padding: 2px 8px;
   border-radius: 99px;
-  flex: none;
-  max-width: 130px;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  align-self: flex-start;
+  max-width: 100%;
+  margin-top: 4px;
+  text-align: left;
 }
 .task-owner:hover {
   color: var(--text);
@@ -3105,6 +3104,11 @@ a.btn {
   padding: 10px 16px;
   border-top: 1px solid var(--line);
   font-size: 12.5px;
+}
+.settings-foot .instant {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
 }
 .settings-foot.dirty {
   background: var(--accent-soft);

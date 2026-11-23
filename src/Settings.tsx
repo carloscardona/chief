@@ -14,6 +14,7 @@ import { ApprovalHistory } from './Approvals';
 import { ConnectorSettings } from './Connectors';
 import { ModelPicker } from './ModelPicker';
 import { ProviderRows } from './ProviderRows';
+import { SettingsFooter } from './SettingsFooter';
 import { ALL_PROVIDERS, enabledModels, modelState, catalog, isOn } from '../shared/models';
 import { OPENROUTER } from '../shared/openrouter';
 
@@ -42,6 +43,9 @@ export const AUTONOMY: { id: Settings['autonomy']; title: string; body: string }
 ];
 
 type Section = 'models' | 'safety' | 'email' | 'skills' | 'phone' | 'bots' | 'n8n' | 'memory';
+/** Sections whose controls save right away (no Save button involved). */
+const INSTANT: Section[] = ['email', 'skills', 'bots', 'n8n'];
+
 const SECTIONS: { id: Section; title: string; icon: typeof Cpu }[] = [
   { id: 'models', title: 'Models', icon: Cpu },
   { id: 'safety', title: 'Safety', icon: ShieldCheck },
@@ -643,36 +647,16 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
           </div>
         </div>
 
-        <footer className={`settings-foot ${changes.length ? 'dirty' : ''}`}>
-          <div className="grow settings-changes">
-            {saveError ? (
-              <span className="err">{saveError}</span>
-            ) : changes.length ? (
-              <>
-                <b>
-                  {changes.length} unsaved change{changes.length === 1 ? '' : 's'}
-                </b>
-                <ul>
-                  {changes.map((c) => (
-                    <li key={c.key}>
-                      <button className="linkish" onClick={() => setSection(c.section)}>
-                        {c.text}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </>
-            ) : (
-              <span className="muted">{saved || (section === 'bots' || section === 'n8n' ? 'Buttons in this section take effect right away.' : 'Nothing changes until you press Save.')}</span>
-            )}
-          </div>
-          <button className="btn ghost" disabled={!changes.length || saving} onClick={() => (setDraft({}), setSaveError(''))}>
-            Discard
-          </button>
-          <button className="btn primary" disabled={!changes.length || saving} onClick={commit}>
-            {saving ? 'Saving…' : 'Save'}
-          </button>
-        </footer>
+        <SettingsFooter
+          changes={changes}
+          saveError={saveError}
+          saved={saved}
+          instant={INSTANT.includes(section)}
+          saving={saving}
+          onOpen={setSection}
+          onDiscard={() => (setDraft({}), setSaveError(''))}
+          onSave={commit}
+        />
       </section>
     </>
   );

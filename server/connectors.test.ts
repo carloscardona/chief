@@ -262,14 +262,15 @@ hub.removeCustomServer(cat('company_wiki')!.customId!);
 t('removing it takes it out of the list', !cat('company_wiki'));
 fake.close();
 
-// ---- right after signing in: a look that suddenly finds no claude.ai connectors isn't trusted yet
+// ---- right after signing in: a look that finds no claude.ai connectors isn't believed straight away
 {
   const had = { servers: ['claude_ai_Gmail', 'chief'] };
   const none = { servers: ['chief'] };
-  t('a list that suddenly empties is kept', c.keepLast(had, none, false));
-  t('… until a second look finds none too', !c.keepLast(had, none, true));
-  t('a look that finds them is used', !c.keepLast(had, { servers: ['claude_ai_Gmail', 'claude_ai_Notion'] }, false));
-  t('the first look is used as it is', !c.keepLast(null, none, false));
+  t('a list that suddenly empties is kept', c.keepLast(had, none, 0));
+  t('… and still on the next look', c.keepLast(had, none, c.EMPTY_LOOKS - 2));
+  t(`… until ${c.EMPTY_LOOKS} looks in a row find none`, !c.keepLast(had, none, c.EMPTY_LOOKS - 1));
+  t('a look that finds them is used', !c.keepLast(had, { servers: ['claude_ai_Gmail', 'claude_ai_Notion'] }, 0));
+  t('the first look is used as it is', !c.keepLast(null, none, 0));
 }
 
 // ---- Codex not installed is fine, not an error

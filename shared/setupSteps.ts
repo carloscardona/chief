@@ -25,7 +25,7 @@ export const SETUP_STEPS: SetupStep[] = [
 
 /** The tag at the top of a step. */
 export const KIND_TAG: Partial<Record<StepKind, string>> = {
-  required: 'Required',
+  required: 'Needed before Chief can answer · you can add it later',
   preset: 'Recommended settings already chosen',
   optional: 'Optional · starts off',
 };

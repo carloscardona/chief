@@ -8,21 +8,32 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Access } from '../shared/types.ts';
 import { claudeRoutePlan, setClaudeInventory } from './connectorHub.ts';
+import { changed, state } from './store.ts';
 
 const norm = (name: string) => name.replace(/[^A-Za-z0-9_-]/g, '_');
 
 /** What Claude Code loads on this Mac: server names and their tools. Learned by starting it once. */
 let claude: { servers: string[]; tools: string[]; at: number } | null = null;
 
-/** The last look found claude.ai connectors and this one found none: true until a second look agrees. */
-let doubted = false;
-const claudeAi = (inv: { servers: string[] } | null) => (inv?.servers ?? []).some((x) => x.startsWith('claude_ai_'));
+/** Looks in a row that found no claude.ai connectors. */
+let emptyLooks = 0;
+const claudeAi = (inv: { servers: string[] } | null) => (inv?.servers ?? []).filter((x) => x.startsWith('claude_ai_')).length;
+/** How many looks in a row must find none before Chief believes it (and stops looking again). */
+export const EMPTY_LOOKS = 3;
+const RETRY_MS = 45_000;
 
-/** Whether to keep the last list instead of this look's. Right after signing in, Claude Code can
- *  start before your claude.ai connectors have loaded and report none; a list that suddenly empties
- *  is kept until a second look (a minute later) finds none too. */
-export function keepLast(prev: { servers: string[] } | null, next: { servers: string[] }, alreadyDoubted: boolean): boolean {
-  return claudeAi(prev) && !claudeAi(next) && !alreadyDoubted;
+/** Whether to keep the last list instead of this look's. Claude Code fetches your claude.ai
+ *  connectors over the internet as it starts; on a slow or freshly signed-in Mac it can report in
+ *  before they arrive and list none. So a look that finds none doesn't clear the list until
+ *  EMPTY_LOOKS looks in a row (about 45 seconds apart) agree. `emptyBefore` is how many came before. */
+export function keepLast(prev: { servers: string[] } | null, next: { servers: string[] }, emptyBefore: number): boolean {
+  return claudeAi(prev) > 0 && claudeAi(next) === 0 && emptyBefore + 1 < EMPTY_LOOKS;
+}
+
+/** What the last look found, for Settings › Connectors (so an empty list can say why). */
+function noteLook(found: number, retrying: boolean) {
+  state.connectorLook = { at: Date.now(), claudeAi: found, retrying };
+  changed();
 }
 
 /** Start `claude -p`, read its init event, and stop it before it ever calls a model. */
@@ -54,12 +65,19 @@ export function probeClaude(env: NodeJS.ProcessEnv, cwd: string): Promise<void> 
             tools: (j.tools ?? []).filter((t: string) => t.startsWith('mcp__')),
             at: Date.now(),
           };
-          const keep = keepLast(claude, next, doubted);
-          doubted = keep;
-          if (keep) setTimeout(() => void probeClaude(env, cwd), 60_000).unref();
-          else {
+          const found = claudeAi(next);
+          if (!found) {
+            if (!keepLast(claude, next, emptyLooks)) ((claude = next), setClaudeInventory({ servers: next.servers, tools: next.tools }));
+            emptyLooks++;
+            // None yet: look again shortly, a few times, in case they were still loading.
+            const retrying = emptyLooks < EMPTY_LOOKS;
+            if (retrying) setTimeout(() => void probeClaude(env, cwd), RETRY_MS).unref();
+            noteLook(0, retrying);
+          } else {
+            emptyLooks = 0;
             claude = next;
-            setClaudeInventory({ servers: claude.servers, tools: claude.tools });
+            setClaudeInventory({ servers: next.servers, tools: next.tools });
+            noteLook(found, false);
           }
         } catch {
           continue;

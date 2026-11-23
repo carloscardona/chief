@@ -54,13 +54,7 @@ export function ConnectorSettings({ app, lookOnOpen }: { app: AppState; lookOnOp
       </div>
       {err && <p className="hint err">{err}</p>}
       {!list.length ? (
-        <p className="hint">
-          {app.mock
-            ? 'Demo mode has no connectors.'
-            : busy
-              ? 'Looking for the apps on your Claude and ChatGPT accounts…'
-              : 'No connectors found yet. Connect apps on claude.ai or in ChatGPT, then press Look again.'}
-        </p>
+        <p className="hint">{app.mock ? 'Demo mode has no connectors.' : busy ? 'Looking for the apps on your Claude and ChatGPT accounts…' : emptyNote(app)}</p>
       ) : (
         <div className="connectors">
           {shown.map((c) => (
@@ -229,4 +223,14 @@ function AddServer() {
       {err && <p className="hint err">{err}</p>}
     </div>
   );
+}
+
+/** Why the list is empty, from what the last look found. */
+function emptyNote(app: AppState): string {
+  const look = app.connectorLook;
+  const claudeReady = app.health.claude?.installed && app.health.claude?.loggedIn;
+  if (claudeReady && look?.retrying) return 'Claude Code hasn’t listed your claude.ai connectors yet. They can take a moment to load after you sign in, so Chief looks again shortly.';
+  if (claudeReady && look)
+    return `At ${new Date(look.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}, Claude Code listed no claude.ai connectors, after a few tries. Check they’re connected on claude.ai (Settings › Connectors), then press Look again.`;
+  return 'No connectors found yet. Connect apps on claude.ai or in ChatGPT, then press Look again.';
 }

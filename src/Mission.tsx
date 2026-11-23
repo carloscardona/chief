@@ -216,13 +216,14 @@ export function Mission({
                           {t.due && t.status !== 'done' && <span className={`task-due due-${dueLabel(t.due).tone}`}>{dueLabel(t.due).text}</span>}
                           {t.notes && <span className="task-notes">{t.notes}</span>}
                           {t.status === 'blocked' && flagOn(t.id) && <Waiting text={flagOn(t.id)!.text} onUser={flagOn(t.id)!.waitingOn !== 'external'} />}
+                          {/* Under the task, so a long agent name fits instead of being cut off. */}
+                          {owner && (
+                            <button className="task-owner" onClick={() => onOpenAgent(owner.id)} title={`Open ${owner.name}`}>
+                              <ProviderMark provider={owner.provider} />
+                              {owner.name}
+                            </button>
+                          )}
                         </div>
-                        {owner && (
-                          <button className="task-owner" onClick={() => onOpenAgent(owner.id)} title={`Open ${owner.name}`}>
-                            <ProviderMark provider={owner.provider} />
-                            {owner.name}
-                          </button>
-                        )}
                       </div>
                     );
                   })}
