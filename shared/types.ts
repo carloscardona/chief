@@ -211,6 +211,8 @@ export interface AgentEdits {
   /** Set once the user undid these changes; `snapshot` is the folder just before the undo, for redo. */
   undone?: { at: number; snapshot: string };
   error?: string;
+  /** No snapshot because this Mac has no git yet (Apple's command line tools): undo isn't available. */
+  noGit?: boolean;
 }
 
 export interface Agent {

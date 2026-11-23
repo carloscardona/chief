@@ -16,6 +16,7 @@ export function Edits({ agent }: { agent: Agent }) {
   const live = agent.status === 'running' || agent.status === 'queued';
 
   if (!ed) return null;
+  if (ed.noGit) return <NoGitNote />;
   if (ed.error) return <p className="edits-note warn">{ed.error.replace(/\n[\s\S]*/, '')}</p>;
   if (!ed.files.length) return live ? null : <p className="edits-note">No files changed.</p>;
 
@@ -125,4 +126,27 @@ function colour(text: string) {
         {l + '\n'}
       </span>
     ));
+}
+
+/** Undo needs git, which comes with Apple's command line tools. A fresh Mac doesn't have them. */
+function NoGitNote() {
+  const [note, setNote] = useState('');
+  const install = async () => {
+    try {
+      const r = await api('POST', '/setup/terminal', { action: 'devtools-install' });
+      setNote(r.error ?? (r.opened ? 'Follow the steps in the window that opens. Agents after that can be undone.' : `Run this in Terminal: ${r.command}`));
+    } catch (e: any) {
+      setNote(e.message);
+    }
+  };
+  return (
+    <p className="edits-note">
+      Undo isn’t available for this agent: it needs Apple’s command line tools, which this Mac doesn’t have yet.{' '}
+      {note || (
+        <button className="btn ghost small" onClick={install}>
+          Install them
+        </button>
+      )}
+    </p>
+  );
 }

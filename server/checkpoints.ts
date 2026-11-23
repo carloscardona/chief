@@ -15,7 +15,23 @@ const TIMEOUT_MS = 60_000;
 const EXCLUDE = ['node_modules/', '.venv/', 'venv/', '__pycache__/', '.DS_Store', '.next/', '.nuxt/', '.cache/', '.turbo/', 'target/', '.gradle/', '*.pyc'];
 const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 
-let gitOk: boolean | null = null;
+let gitOk = false;
+
+/** This Mac has no git yet (it comes with Apple's command line developer tools). */
+export class NoGit extends Error {
+  constructor() {
+    super('git is not installed');
+  }
+}
+
+const runs = (cmd: string, args: string[]) => new Promise<boolean>((r) => execFile(cmd, args, { timeout: 10_000 }, (e) => r(!e)));
+/** Whether git can run. On a Mac without the developer tools, /usr/bin/git only offers to install
+ *  them (a dialog), so ask xcode-select first. Only a yes is remembered: installing them later
+ *  works without restarting Chief. */
+export async function hasGit(): Promise<boolean> {
+  if (!gitOk) gitOk = (process.platform !== 'darwin' || (await runs('xcode-select', ['-p']))) && (await runs('git', ['--version']));
+  return gitOk;
+}
 
 function git(gitDir: string, workTree: string, args: string[], timeout = TIMEOUT_MS): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -46,8 +62,7 @@ function repoFor(workTree: string) {
 }
 
 async function ensure(gitDir: string, workTree: string) {
-  if (gitOk === null) gitOk = await new Promise((r) => execFile('git', ['--version'], (e) => r(!e)));
-  if (!gitOk) throw new Error('git is not installed');
+  if (!(await hasGit())) throw new NoGit();
   if (!fs.existsSync(path.join(gitDir, 'HEAD'))) {
     fs.mkdirSync(ROOT, { recursive: true });
     await git(gitDir, workTree, ['init', '-q']);

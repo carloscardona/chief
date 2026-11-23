@@ -28,6 +28,7 @@ export const ACTIONS = {
   'codex-install': { title: 'Install Codex', command: `npm install -g --prefix "${TOOLS_DIR}" @openai/codex@latest` },
   'codex-login': { title: 'Sign in to Codex', command: 'codex login' },
   'codex-update': { title: 'Update Codex', command: `npm install -g --prefix "${TOOLS_DIR}" @openai/codex@latest` },
+  'devtools-install': { title: 'Install Apple’s command line tools (they include git, for undoing agents’ changes)', command: 'xcode-select --install' },
 } as const;
 export type SetupAction = keyof typeof ACTIONS;
 export const isAction = (a: unknown): a is SetupAction => typeof a === 'string' && Object.hasOwn(ACTIONS, a);

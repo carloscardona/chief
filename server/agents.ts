@@ -17,7 +17,7 @@ import { HOME, WORKSPACES, addEvent, bus, changed, chatId, deleteArchivedEvents,
 import { isHosted, runTurn, type Norm, type TurnHandle } from './providers.ts';
 import { PM_SYSTEM, attachmentNote, pmPrompt, workerSystem } from './prompts.ts';
 import { notify } from './notify.ts';
-import { changes, restore, snapshot, summary } from './checkpoints.ts';
+import { NoGit, changes, restore, snapshot, summary } from './checkpoints.ts';
 import { ensureLocal, isLocalLmStudio } from './lmstudio.ts';
 import { localHealth } from './providers.ts';
 import { cancelFor, connectorsUrlFor, gateFor, n8nProxyFor, onPMNote } from './approvals.ts';
@@ -1224,7 +1224,8 @@ async function beforeSnapshot(agent: Agent) {
     if (!agent.edits || agent.edits.undone || agent.edits.error) agent.edits = { before: snap, after: snap, files: [], overlap: false };
     if (othersIn(agent)) agent.edits.overlap = true;
   } catch (e: any) {
-    agent.edits = { before: '', after: '', files: [], overlap: false, error: `Couldn't snapshot the folder: ${e?.message ?? e}` };
+    const noGit = e instanceof NoGit;
+    agent.edits = { before: '', after: '', files: [], overlap: false, noGit, error: noGit ? 'Undo isn’t available yet' : `Couldn't snapshot the folder: ${e?.message ?? e}` };
     console.error('[chief] snapshot failed for', agent.id, e?.message ?? e);
   }
   changed();
