@@ -48,9 +48,11 @@ The developer Mac app (`~/Applications/Chief.app`) runs the server from this fol
 ## Releasing (maintainers)
 
 1. `npm test`, then `npm version X.Y.Z --no-git-tag-version`.
-2. `npm run release`, which builds `mac/build/Chief-X.Y.Z.dmg`. Upload it as `Chief.dmg`, with its
-   SHA-256 in the notes.
+2. `npm run release`, which builds `mac/build/Chief-X.Y.Z.dmg`. Attach it twice: as `Chief-X.Y.Z.dmg`
+   (so the download shows its version) and as `Chief.dmg` (the README's "latest" link needs that
+   name). Put the SHA-256 in the notes, and start them with "Chief X.Y.Z".
 3. Commit "Version X.Y.Z", tag `vX.Y.Z`, push `main` and the tag.
-4. `gh release create vX.Y.Z Chief.dmg --latest`, then download it back and compare the SHA-256.
+4. `gh release create vX.Y.Z Chief-X.Y.Z.dmg Chief.dmg --title "Chief X.Y.Z" --latest`, then
+   download both back and compare the SHA-256.
 
 The app's update notice reads the latest GitHub release, so only publish finished, tested builds.

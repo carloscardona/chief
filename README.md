@@ -27,7 +27,7 @@ for automations.
 
 ## Install
 
-1. Download **[Chief.dmg](https://github.com/carloscardona/chief/releases/latest/download/Chief.dmg)** (Apple silicon), open it and drag Chief to Applications.
+1. Download **[Chief.dmg](https://github.com/carloscardona/chief/releases/latest/download/Chief.dmg)**, the latest version (Apple silicon; the [releases page](https://github.com/carloscardona/chief/releases/latest) has it with its version number, like `Chief-0.1.9.dmg`), open it and drag Chief to Applications.
 2. Open Chief. A short setup walks you through the rest (below).
 3. Tell Chief what you're working on.
 
