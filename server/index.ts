@@ -37,7 +37,7 @@ import { checkForUpdate, dismissUpdate, startUpdateChecks } from './updates.ts';
 import { rateAgent, resetOutcomes } from './outcomes.ts';
 import { filesRouter } from './files.ts';
 import { callTool, contextSize, mcpHandler, toolsVersion, warnIfLarge, workerMcpHandler } from './tools.ts';
-import { ACTIONS, isAction, openInTerminal } from './setup.ts';
+import { ACTIONS, isAction, newlyReady, openInTerminal } from './setup.ts';
 import { checkHealth, childEnv, killAll, testModel } from './providers.ts';
 import { forgetOldPlanKey, hasOpenRouter, openrouterModels, openrouterRun, publishOpenRouter, refreshCredit, refreshOpenRouterModels, removeOpenRouter, saveOpenRouterKey } from './openrouter.ts';
 import { publishSearch, saveBraveKey, searchWeb } from './search.ts';
@@ -107,7 +107,10 @@ async function refreshHealth(refreshModels = false) {
   // OpenRouter's model list is only loaded for someone using it (daily, or when asked to refresh).
   const openrouter = hasOpenRouter();
   if (openrouter) await Promise.all([refreshOpenRouterModels(refreshModels), refreshCredit(refreshModels)]);
+  const before = state.health;
   state.health = await checkHealth(state.settings.localBaseUrl, refreshModels, { hasKey: openrouter, models: openrouterModels() });
+  // Just signed in to Claude or Codex (e.g. during setup): find that account's connectors now.
+  if (before && newlyReady(before, state.health)) void refreshConnectors();
   // Remember what's loaded, so Chief reloads the same model if LM Studio is restarted.
   const loaded = state.health.local.loaded?.[0];
   if (loaded) state.settings.lastLocalModel = loaded;

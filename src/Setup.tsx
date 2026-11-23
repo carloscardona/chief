@@ -131,7 +131,7 @@ export function Setup({ app }: { app: AppState }) {
             <div className="setup-connectors">
               <h1>What may Chief read?</h1>
               <p>These are the apps connected to your Claude and ChatGPT accounts. They’re all off. Turn on what Chief should use; changes always wait for your OK.</p>
-              <ConnectorSettings app={app} />
+              <ConnectorSettings app={app} lookOnOpen />
             </div>
           )}
 

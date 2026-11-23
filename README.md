@@ -45,7 +45,7 @@ sent. Turn it off, or check now, in **Settings › Phone & alerts › Updates**.
   button opens Terminal with the official command (shown on screen first) to install it or sign in.
   The card turns green when it's ready. You need one of the two; Claude is recommended.
 - **How careful agents should be,** and whether they ask before risky steps.
-- **Which connectors Chief may read** (everything starts off).
+- **Which connectors Chief may read** (everything starts off). The step looks for them when it opens, and Chief also looks as soon as you sign in to Claude Code or Codex, so the apps on your account show up without pressing Look again.
 - **Extras:** a daily check-in and local models.
 - **Your phone (optional):** a checklist for Tailscale: installed on the Mac, signed in, HTTPS on, phone access on, then a QR code for the phone. Each step has a link to the right page, and Chief notices when it's done. The same checklist is in **Settings › Phone & alerts**.
 

@@ -32,6 +32,15 @@ export const ACTIONS = {
 export type SetupAction = keyof typeof ACTIONS;
 export const isAction = (a: unknown): a is SetupAction => typeof a === 'string' && Object.hasOwn(ACTIONS, a);
 
+/** Claude Code or Codex became ready (installed and signed in) since the last health check: the
+ *  connectors on that account are worth looking for right away, not at the next half-hourly look. */
+type Health = { installed?: boolean; loggedIn?: boolean; detail?: string };
+export function newlyReady(before: Record<string, Health | undefined>, after: Record<string, Health | undefined>): boolean {
+  const ready = (h?: Health) => !!h?.installed && !!h?.loggedIn;
+  // The first check after Chief starts isn't a sign-in: Chief already looks for connectors then.
+  return (['claude', 'codex'] as const).some((p) => before[p]?.detail !== 'checking…' && !ready(before[p]) && ready(after[p]));
+}
+
 /** What runs in Terminal: the command, with Chief's PATH so it finds the same tools Chief does. */
 export function terminalScript(action: SetupAction) {
   const p = extraPath()

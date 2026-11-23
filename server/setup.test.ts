@@ -16,6 +16,17 @@ const home = fs.mkdtempSync(path.join(os.tmpdir(), 'chief-setup-test-'));
 process.env.CHIEF_HOME = home;
 const setup = await import('./setup.ts');
 
+// ---- signing in finds connectors right away
+{
+  const off = { installed: true, loggedIn: false };
+  const on = { installed: true, loggedIn: true };
+  t('signing in to Claude counts as newly ready', setup.newlyReady({ claude: off, codex: off }, { claude: on, codex: off }));
+  t('installing and signing in to Codex too', setup.newlyReady({ claude: on, codex: undefined }, { claude: on, codex: on }));
+  t('already ready: not again', !setup.newlyReady({ claude: on, codex: off }, { claude: on, codex: off }));
+  t('the first check after Chief starts isn’t', !setup.newlyReady({ claude: { installed: false, loggedIn: false, detail: 'checking…' } }, { claude: on }));
+  t('signing out isn’t', !setup.newlyReady({ claude: on, codex: on }, { claude: off, codex: on }));
+}
+
 // ---- the commands
 t('only known steps are accepted', setup.isAction('claude-install') && setup.isAction('codex-login') && !setup.isAction('rm -rf ~') && !setup.isAction('toString') && !setup.isAction(undefined));
 t('Claude Code installs with its official installer', setup.ACTIONS['claude-install'].command === 'curl -fsSL https://claude.ai/install.sh | bash');

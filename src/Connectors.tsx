@@ -17,7 +17,7 @@ const CLS: [ToolClass, string][] = [
 
 /** Settings › Connectors: every connector Chief found on the user's Claude and ChatGPT accounts and
  *  their own MCP servers, each off, read-only, or read + changes (each change asks first). */
-export function ConnectorSettings({ app }: { app: AppState }) {
+export function ConnectorSettings({ app, lookOnOpen }: { app: AppState; lookOnOpen?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [filter, setFilter] = useState('');
@@ -34,6 +34,10 @@ export function ConnectorSettings({ app }: { app: AppState }) {
     }
     setBusy(false);
   };
+  // Setup's step looks again when it opens: you may have just signed in to Claude or Codex.
+  useEffect(() => {
+    if (lookOnOpen && !app.mock) void refresh();
+  }, []);
   return (
     <>
       <h3>Connectors</h3>
@@ -50,7 +54,13 @@ export function ConnectorSettings({ app }: { app: AppState }) {
       </div>
       {err && <p className="hint err">{err}</p>}
       {!list.length ? (
-        <p className="hint">{app.mock ? 'Demo mode has no connectors.' : 'No connectors found yet. Connect apps on claude.ai or in ChatGPT, then press Look again.'}</p>
+        <p className="hint">
+          {app.mock
+            ? 'Demo mode has no connectors.'
+            : busy
+              ? 'Looking for the apps on your Claude and ChatGPT accounts…'
+              : 'No connectors found yet. Connect apps on claude.ai or in ChatGPT, then press Look again.'}
+        </p>
       ) : (
         <div className="connectors">
           {shown.map((c) => (
