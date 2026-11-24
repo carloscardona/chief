@@ -53,6 +53,7 @@ export function ConnectorSettings({ app, lookOnOpen }: { app: AppState; lookOnOp
         </button>
       </div>
       {err && <p className="hint err">{err}</p>}
+      {!!list.length && !busy && keptNote(app) && <p className="hint">{keptNote(app)}</p>}
       {!list.length ? (
         <p className="hint">{app.mock ? 'Demo mode has no connectors.' : busy ? 'Looking for the apps on your Claude and ChatGPT accounts…' : emptyNote(app)}</p>
       ) : (
@@ -225,12 +226,22 @@ function AddServer() {
   );
 }
 
+const clock = (t: number) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+const day = (t: number) => (new Date(t).toDateString() === new Date().toDateString() ? clock(t) : `${new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric' })}, ${clock(t)}`);
+
+/** The last look listed no claude.ai connectors, so Chief shows the ones it listed before. */
+function keptNote(app: AppState): string {
+  const look = app.connectorLook;
+  if (!look?.keptFrom || look.claudeAi) return '';
+  return `At ${clock(look.at)}, Claude Code didn’t list your claude.ai connectors, so these are the ones it listed at ${day(look.keptFrom)}. If a Claude agent can’t use one, sign in to Claude again (Settings › Models), then press Look again.`;
+}
+
 /** Why the list is empty, from what the last look found. */
 function emptyNote(app: AppState): string {
   const look = app.connectorLook;
   const claudeReady = app.health.claude?.installed && app.health.claude?.loggedIn;
   if (claudeReady && look?.retrying) return 'Claude Code hasn’t listed your claude.ai connectors yet. They can take a moment to load after you sign in, so Chief looks again shortly.';
   if (claudeReady && look)
-    return `At ${new Date(look.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}, Claude Code listed no claude.ai connectors, after a few tries. Check they’re connected on claude.ai (Settings › Connectors), then press Look again.`;
+    return `At ${clock(look.at)}, Claude Code listed no claude.ai connectors, after a few tries. Check they’re connected on claude.ai (Settings › Connectors), then press Look again.`;
   return 'No connectors found yet. Connect apps on claude.ai or in ChatGPT, then press Look again.';
 }

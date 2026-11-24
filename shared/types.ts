@@ -793,8 +793,10 @@ export interface AppState {
   connectorsReady: string[];
   /** Every connector Chief found, for Settings. */
   connectorCatalog: ConnectorSummary[];
-  /** The last look at Claude Code's claude.ai connectors: how many it listed, and whether Chief will look again soon. */
-  connectorLook?: { at: number; claudeAi: number; retrying: boolean };
+  /** The last look at Claude Code's claude.ai connectors: how many it listed, whether Chief will look
+   *  again soon, and, when it listed none but the same account is signed in, when the list Chief kept
+   *  was listed. */
+  connectorLook?: { at: number; claudeAi: number; retrying: boolean; keptFrom?: number };
   /** Devices signed up for phone notifications. */
   pushDevices: { id: string; name: string; createdAt: number }[];
   mock: boolean;

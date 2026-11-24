@@ -31,6 +31,8 @@ const { workerSystem } = await import('./prompts.ts');
 // A stand-in for this Mac's skills folder, and for the models.
 const macDir = path.join(tmp, 'claude-skills');
 sk.MAC_DIRS.splice(0, sk.MAC_DIRS.length, macDir);
+const pluginDir = path.join(tmp, 'claude-plugins');
+sk.PLUGIN_DIRS.splice(0, sk.PLUGIN_DIRS.length, pluginDir);
 const mk = (dir: string, files: Record<string, string>) => {
   for (const [rel, text] of Object.entries(files)) {
     fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
@@ -62,6 +64,25 @@ t('without a header: the first heading and line', q.name === 'Trip planner' && q
 t('quoted values lose their quotes', sk.parseSkill('---\nname: "a b"\ndescription: \'c\'\n---\n', 'x').name === 'a b');
 
 // ---- this Mac
+// Skills from the Claude account and from plugins are found too (the only ones on a new Mac).
+mk(path.join(macDir, 'synced', 'org_acct', 'docx'), { 'SKILL.md': '---\nname: docx\ndescription: Word files\n---\n' });
+mk(path.join(pluginDir, 'synced', 'org_acct', 'operations~g2', 'skills', 'runbook'), { 'SKILL.md': '---\nname: runbook\ndescription: Runbooks\n---\n' });
+mk(path.join(pluginDir, 'cache', 'vercel', 'vercel-plugin', 'abc', 'skills', 'deploy'), { 'SKILL.md': '---\nname: deploy\ndescription: Deploys\n---\n' });
+mk(path.join(pluginDir, 'cache', 'vercel', 'vercel-plugin', 'old', 'skills', 'stale'), { 'SKILL.md': '---\nname: stale\n---\n' });
+fs.writeFileSync(
+  path.join(pluginDir, 'installed_plugins.json'),
+  JSON.stringify({ version: 2, plugins: { 'vercel-plugin@vercel': [{ installPath: path.join(pluginDir, 'cache', 'vercel', 'vercel-plugin', 'abc') }] } }),
+);
+const all = Object.fromEntries(sk.macSkills().map((m) => [m.name, m.from]));
+t('the Claude account’s skills are listed', all.docx === 'Your Claude account', all);
+t('… and plugins’ skills, with the plugin’s name', all.runbook === 'Claude plugin operations' && all.deploy === 'Claude plugin vercel-plugin', all);
+t('… only the installed version of a plugin', !('stale' in all));
+const fromPlugin = await sk.startReview(sk.gatherFromMac(sk.macSkills().find((m) => m.name === 'deploy')!.dir));
+t('a plugin’s skill can be looked over', fromPlugin.name === 'deploy', fromPlugin.name);
+sk.dismissReview(fromPlugin.id);
+fs.rmSync(path.join(macDir, 'synced'), { recursive: true });
+fs.rmSync(pluginDir, { recursive: true });
+
 const mac = sk.macSkills();
 t('skills on this Mac are listed with their header', mac.length === 1 && mac[0].name === 'pdf-tools' && !mac[0].added, mac);
 const r = await sk.startReview(sk.gatherFromMac(mac[0].dir));
@@ -83,7 +104,7 @@ t(
 );
 sk.dismissReview(twice.id);
 
-await refused(() => sk.gatherFromMac(tmp), /Only skills in/, 'folders outside the skills folders are refused');
+await refused(() => sk.gatherFromMac(tmp), /Only skills Claude Code or Codex has/, 'folders outside the skills folders are refused');
 mk(path.join(macDir, 'cloned'), { 'SKILL.md': '# Cloned', '.gitignore': 'x', '.git/HEAD': 'ref', 'README.md': 'r' });
 const cloned = await sk.startReview(sk.gatherFromMac(path.join(macDir, 'cloned')));
 t('a skill cloned with git: hidden files are left out and listed, not refused', cloned.files.map((f) => f.path).join() === 'SKILL.md,README.md' && cloned.leftOut?.join() === '.git,.gitignore', {

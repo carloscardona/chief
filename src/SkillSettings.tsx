@@ -219,7 +219,7 @@ function AddSkill({ busy, act }: { busy: string; act: Act }) {
       {how === 'mac' && (
         <ul className="sk-mac">
           {mac === null && <li className="muted">Looking…</li>}
-          {mac?.length === 0 && <li className="muted">No skills found in ~/.claude/skills or ~/.codex/skills.</li>}
+          {mac?.length === 0 && <li className="muted">Claude Code and Codex have no skills on this Mac yet: none of your own, from your Claude account, or from Claude plugins.</li>}
           {mac?.map((m) => (
             <li key={m.dir}>
               <div className="grow">

@@ -47,7 +47,7 @@ sent. Turn it off, or check now, in **Settings › Phone & alerts › Updates**.
   The command on screen also works if you copy it into your own Terminal: it says where Chief's
   own Node.js and Codex are, since a new Mac doesn't have them.
 - **How careful agents should be,** and whether they ask before risky steps.
-- **Which connectors Chief may read** (everything starts off). The step looks for them when it opens, and Chief also looks as soon as you sign in to Claude Code or Codex, so the apps on your account show up without pressing Look again. Claude Code fetches your claude.ai connectors as it starts, and on a slow or freshly signed-in Mac it can report none before they arrive. So when a look finds none, Chief looks again about every 45 seconds, up to 3 times, keeping the list it had until 3 looks in a row agree. An empty list says what the last look found. If Codex isn't installed, the step simply leaves out ChatGPT apps instead of showing an error.
+- **Which connectors Chief may read** (everything starts off). The step looks for them when it opens, and Chief also looks as soon as you sign in to Claude Code or Codex, so the apps on your account show up without pressing Look again. Claude Code fetches your claude.ai connectors as it starts, and on a slow or freshly signed-in Mac it can report none before they arrive. So when a look finds none, Chief looks again about every 45 seconds, up to 3 times. A list Claude Code gave before stays (and is kept across restarts of Chief) while the same account is signed in, with a note saying when it was listed; signing out of Claude or in to another account clears it. An empty list says what the last look found. If Codex isn't installed, the step simply leaves out ChatGPT apps instead of showing an error.
 - **Extras:** a daily check-in and local models.
 - **Your phone (optional):** a checklist for Tailscale: installed on the Mac, signed in, HTTPS on, phone access on, then a QR code for the phone. Each step has a link to the right page, and Chief notices when it's done. The same checklist is in **Settings › Phone & alerts**.
 
@@ -446,7 +446,7 @@ Settings › Notifications › Script Editor.
 A skill is a set of instructions for a kind of work (a `SKILL.md`, sometimes with helper files), like the ones Claude Code and Codex use. In Chief, agents on any model can use them: Claude, Codex, local models and OpenRouter. Each agent's instructions list the skills it may use, and it reads one when a job fits.
 
 **You choose every skill.** Chief never adds one by itself. In **Settings › Skills**, add one:
-- **From this Mac:** the skills in `~/.claude/skills` and `~/.codex/skills`.
+- **From this Mac:** the skills Claude Code and Codex have here: your own (`~/.claude/skills`, `~/.codex/skills`), the ones from your Claude account (Claude Code keeps them in `~/.claude/skills/synced`), and the ones Claude plugins bring. Each shows where it came from.
 - **From GitHub:** a link to a skill's folder or its `SKILL.md` (public repositories).
 - **Upload a `SKILL.md`.**
 

@@ -2,6 +2,7 @@
 // Connectors without code per connector: the catalog from ChatGPT apps (through a stand-in Codex
 // app-server), claude.ai connectors (a stand-in Claude) and the user's own MCP server (a fake one);
 // sorting tools; settings; grants; and the proxy every agent uses, approvals included.
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -262,15 +263,40 @@ hub.removeCustomServer(cat('company_wiki')!.customId!);
 t('removing it takes it out of the list', !cat('company_wiki'));
 fake.close();
 
-// ---- right after signing in: a look that finds no claude.ai connectors isn't believed straight away
+// ---- a look that finds no claude.ai connectors doesn't take away a list the same account had
 {
-  const had = { servers: ['claude_ai_Gmail', 'chief'] };
+  const had = { servers: ['claude_ai_Gmail', 'chief'], tools: [], at: 1, account: 'org:alex@example.com' };
   const none = { servers: ['chief'] };
-  t('a list that suddenly empties is kept', c.keepLast(had, none, 0));
-  t('… and still on the next look', c.keepLast(had, none, c.EMPTY_LOOKS - 2));
-  t(`… until ${c.EMPTY_LOOKS} looks in a row find none`, !c.keepLast(had, none, c.EMPTY_LOOKS - 1));
-  t('a look that finds them is used', !c.keepLast(had, { servers: ['claude_ai_Gmail', 'claude_ai_Notion'] }, 0));
-  t('the first look is used as it is', !c.keepLast(null, none, 0));
+  t('a list that suddenly empties is kept', c.keepLast(had, none, 'org:alex@example.com'));
+  t('… however many looks find none', c.keepLast(had, none, 'org:alex@example.com'));
+  t('… and when Claude Code can’t say who’s signed in', c.keepLast(had, none, null));
+  t('signing out takes it away', !c.keepLast(had, none, ''));
+  t('another account takes it away', !c.keepLast(had, none, 'org:sam@example.com'));
+  t('a look that finds them is used', !c.keepLast(had, { servers: ['claude_ai_Gmail', 'claude_ai_Notion'] }, 'org:alex@example.com'));
+  t('the first look is used as it is', !c.keepLast(null, none, 'org:alex@example.com'));
+
+  // takeLook keeps the list in a file, so a restart of Chief (a new version, say) doesn't lose it.
+  const r1 = c.takeLook({ servers: ['claude_ai_Gmail'], tools: ['mcp__claude_ai_Gmail__search'] }, 'org:alex@example.com');
+  const r2 = c.takeLook({ servers: [], tools: [] }, 'org:alex@example.com');
+  t('a look that finds them, then one that finds none: kept', r1.found === 1 && !r1.kept && r2.found === 0 && r2.kept);
+  const saved = JSON.parse(fs.readFileSync(path.join(process.env.CHIEF_HOME!, 'claude-connectors.json'), 'utf8'));
+  t('the list is saved', saved.servers.join() === 'claude_ai_Gmail' && saved.account === 'org:alex@example.com', saved);
+  const after = execFileSync(
+    process.execPath,
+    [
+      '--import',
+      'tsx',
+      '-e',
+      "import('./server/connectors.ts').then(async () => { console.log('CAT=' + JSON.stringify((await import('./server/store.ts')).state.connectorCatalog.map((x) => x.name))); process.exit(0); })",
+    ],
+    {
+      env: { ...process.env, CHIEF_MOCK: '' },
+      encoding: 'utf8',
+    },
+  );
+  t('after a restart, Settings lists it again before any look', /Gmail/.test(/CAT=(.*)/.exec(after)?.[1] ?? ''), after.trim().slice(-200));
+  const r3 = c.takeLook({ servers: [], tools: [] }, '');
+  t('after signing out, the list goes', !r3.kept && !JSON.parse(fs.readFileSync(path.join(process.env.CHIEF_HOME!, 'claude-connectors.json'), 'utf8')).servers.length);
 }
 
 // ---- Codex not installed is fine, not an error

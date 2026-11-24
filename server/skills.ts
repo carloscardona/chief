@@ -14,8 +14,11 @@ import { askCheapestJson } from './oneShot.ts';
 
 export const SKILLS_DIR = path.join(HOME, 'skills');
 const REVIEWS_DIR = path.join(HOME, 'skill-reviews');
-/** Where skills already on this Mac live (Claude Code's and Codex's). Swappable in tests. */
+/** Where skills already on this Mac live (Claude Code's and Codex's). Swappable in tests. Claude
+ *  Code's folder also holds the skills from your claude.ai account, in `synced/<account>/`. */
 export const MAC_DIRS = [path.join(os.homedir(), '.claude', 'skills'), path.join(os.homedir(), '.codex', 'skills')];
+/** Claude Code's plugins, which can bring skills too (`…/skills/<name>/SKILL.md`). Swappable in tests. */
+export const PLUGIN_DIRS = [path.join(os.homedir(), '.claude', 'plugins')];
 
 export const MAX_FILES = 50;
 export const MAX_BYTES = 2_000_000;
@@ -84,8 +87,8 @@ const within = (p: string, dir: string) => {
 /** A skill folder already on this Mac (in Claude Code's or Codex's skills folder). */
 export function gatherFromMac(dir: string): Gathered {
   const root = fs.realpathSync(path.resolve(dir));
-  const roots = MAC_DIRS.filter((d) => fs.existsSync(d)).map((d) => fs.realpathSync(d));
-  if (!roots.some((r) => within(root, r) && root !== r)) throw new Error('Only skills in ~/.claude/skills or ~/.codex/skills can be added from this Mac.');
+  const roots = [...MAC_DIRS, ...PLUGIN_DIRS].filter((d) => fs.existsSync(d)).map((d) => fs.realpathSync(d));
+  if (!roots.some((r) => within(root, r) && root !== r)) throw new Error('Only skills Claude Code or Codex has on this Mac (in ~/.claude or ~/.codex) can be added from this Mac.');
   const files = new Map<string, Buffer>();
   const leftOut: string[] = [];
   const walk = (abs: string, rel: string) => {
@@ -368,27 +371,69 @@ export function forgetProject(id: string) {
 // ---------------------------------------------------------------- finding and using
 
 /** Skills already on this Mac, for "Add from this Mac". */
+/** Folders right under `parent` that hold a SKILL.md. */
+function skillDirs(parent: string): string[] {
+  try {
+    return fs
+      .readdirSync(parent, { withFileTypes: true })
+      .filter((e) => !e.name.startsWith('.') && (e.isDirectory() || e.isSymbolicLink()) && fs.existsSync(path.join(parent, e.name, 'SKILL.md')))
+      .map((e) => path.join(parent, e.name));
+  } catch {
+    return [];
+  }
+}
+const subdirs = (parent: string) => {
+  try {
+    return fs
+      .readdirSync(parent, { withFileTypes: true })
+      .filter((e) => e.isDirectory() && !e.name.startsWith('.'))
+      .map((e) => path.join(parent, e.name));
+  } catch {
+    return [];
+  }
+};
+
+/** Every skill Claude Code and Codex have on this Mac, and where each came from. */
+function macSkillDirs(): { dir: string; from: string }[] {
+  const out: { dir: string; from: string }[] = [];
+  for (const root of MAC_DIRS) {
+    const codex = root.includes('.codex');
+    for (const dir of skillDirs(root)) out.push({ dir, from: codex ? 'Codex' : 'Claude Code' });
+    // Skills from your claude.ai account, which Claude Code keeps in step with it.
+    if (!codex) for (const acct of subdirs(path.join(root, 'synced'))) for (const dir of skillDirs(acct)) out.push({ dir, from: 'Your Claude account' });
+  }
+  for (const root of PLUGIN_DIRS) {
+    const plugin = (dir: string) => `Claude plugin ${path.basename(dir).replace(/~.*$/, '')}`;
+    // Plugins your claude.ai account or organization provides…
+    for (const acct of subdirs(path.join(root, 'synced'))) for (const p of subdirs(acct)) for (const dir of skillDirs(path.join(p, 'skills'))) out.push({ dir, from: plugin(p) });
+    // …and ones installed in Claude Code (only the installed version of each).
+    let installed: Record<string, { installPath?: string }[]> = {};
+    try {
+      installed = JSON.parse(fs.readFileSync(path.join(root, 'installed_plugins.json'), 'utf8')).plugins ?? {};
+    } catch {
+      /* none */
+    }
+    for (const [id, copies] of Object.entries(installed))
+      for (const c of Array.isArray(copies) ? copies : [])
+        if (c.installPath) for (const dir of skillDirs(path.join(c.installPath, 'skills'))) out.push({ dir, from: `Claude plugin ${id.split('@')[0]}` });
+  }
+  return out;
+}
+
 export function macSkills(): { dir: string; name: string; description: string; from: string; added: boolean }[] {
   const out: ReturnType<typeof macSkills> = [];
-  for (const root of MAC_DIRS) {
-    let names: fs.Dirent[] = [];
+  const seen = new Set<string>();
+  for (const { dir, from } of macSkillDirs()) {
+    if (seen.has(dir)) continue;
+    seen.add(dir);
+    let md = '';
     try {
-      names = fs.readdirSync(root, { withFileTypes: true });
+      md = fs.readFileSync(path.join(dir, 'SKILL.md'), 'utf8');
     } catch {
       continue;
     }
-    for (const ent of names) {
-      if (ent.name.startsWith('.') || !(ent.isDirectory() || ent.isSymbolicLink())) continue;
-      const dir = path.join(root, ent.name);
-      let md = '';
-      try {
-        md = fs.readFileSync(path.join(dir, 'SKILL.md'), 'utf8');
-      } catch {
-        continue;
-      }
-      const { name, description } = parseSkill(md, ent.name);
-      out.push({ dir, name, description: description.slice(0, 240), from: root.includes('.codex') ? 'Codex' : 'Claude Code', added: state.skills.some((s) => s.origin === dir) });
-    }
+    const { name, description } = parseSkill(md, path.basename(dir));
+    out.push({ dir, name, description: description.slice(0, 240), from, added: state.skills.some((s) => s.origin === dir) });
   }
   return out.sort((a, b) => a.name.localeCompare(b.name));
 }
