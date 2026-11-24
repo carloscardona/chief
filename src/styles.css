@@ -3448,6 +3448,20 @@ a.btn {
   border-color: color-mix(in srgb, var(--accent) 40%, transparent);
   background: var(--accent-soft);
 }
+.flag-resolve {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+.flag-resolve label {
+  font-size: 12px;
+  font-weight: 500;
+}
+.flag-resolve-actions {
+  display: flex;
+  gap: 6px;
+}
 .flags .flag-row svg {
   margin-top: 3px;
   flex: none;

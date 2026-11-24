@@ -196,5 +196,26 @@ t('Claude workers don’t load the Mac’s own skills (only the ones chosen in C
 t('Chief itself is unchanged', !pmArgs.includes('--disable-slash-commands'));
 t('Chief itself can’t read them either', pmArgs.filter((a) => a === '--disallowedTools').length === 1 && flag(pmArgs, '--disallowedTools').includes('Read(**/.env)'));
 
+// ---- the Mac app's window shows alert() and confirm(), but has no typed-answer pop-up: prompt()
+// silently returns nothing there, so the interface must never use it.
+{
+  const srcDir = path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'src');
+  const uses = fs
+    .readdirSync(srcDir)
+    .filter((f) => /\.tsx?$/.test(f))
+    .flatMap((f) =>
+      fs
+        .readFileSync(path.join(srcDir, f), 'utf8')
+        .split('\n')
+        .map((line, i) => ({ f, i: i + 1, line: line.replace(/\/\/.*$|\/\*.*?\*\/|^\s*\*.*$/g, '') }))
+        .filter((x) => /(^|[^\w.])(window\.)?prompt\(/.test(x.line)),
+    );
+  t(
+    'the interface never uses prompt() (it does nothing in the Mac app)',
+    uses.length === 0,
+    uses.map((u) => `${u.f}:${u.i}`),
+  );
+}
+
 console.log(fails ? `\n${fails} failed` : '\nall passed');
 process.exit(fails ? 1 : 0);

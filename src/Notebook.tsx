@@ -22,20 +22,28 @@ const PLACEHOLDER: Record<NoteKind, string> = {
 const send = (projectId: string, body: object) => api('POST', `/notebook/${projectId}`, body);
 const sourceLabel = (s?: string) => (!s ? '' : s === 'user' ? 'you' : s === 'chief' ? 'Chief' : s.startsWith('agent ') ? 'an agent' : s);
 
-/** Open blockers at the top of a project view, each with "Resolved…". */
+/** Open blockers at the top of a project view, each with "Resolved…", which asks how in place
+ *  (the Mac app's window has no typed-answer pop-up, so no prompt()). */
 export function OpenFlags({ app, project }: { app: AppState; project: Project }) {
   const nb = app.notebooks?.[project.id];
   const open = nb?.entries.filter((e) => e.kind === 'flag' && e.status === 'open') ?? [];
   const [err, setErr] = useState('');
+  const [resolving, setResolving] = useState<string | null>(null);
+  const [how, setHow] = useState('');
+  const [busy, setBusy] = useState(false);
   if (!open.length) return null;
   const resolve = async (f: NotebookEntry) => {
-    const r = prompt(`How was this resolved?\n\n${f.text}`);
-    if (!r?.trim()) return;
+    if (!how.trim()) return;
     setErr('');
+    setBusy(true);
     try {
-      await send(project.id, { action: 'resolve', id: f.id, resolution: r });
+      await send(project.id, { action: 'resolve', id: f.id, resolution: how.trim() });
+      setResolving(null);
+      setHow('');
     } catch (e: any) {
       setErr(e.message);
+    } finally {
+      setBusy(false);
     }
   };
   return (
@@ -52,10 +60,32 @@ export function OpenFlags({ app, project }: { app: AppState; project: Project })
               Waiting on {f.waitingOn === 'external' ? 'someone outside' : f.waitingOn === 'agent' ? 'an agent' : 'you'} · since {f.date}
               {f.task ? ` · ${app.tasks.find((t) => t.id === f.task)?.title ?? f.task}` : ''}
             </small>
+            {resolving === f.id && (
+              <form
+                className="flag-resolve"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void resolve(f);
+                }}
+              >
+                <label>How was it resolved?</label>
+                <input autoFocus value={how} onChange={(e) => setHow(e.target.value)} placeholder="e.g. Checked the cart: the top is included, $499.99" />
+                <div className="flag-resolve-actions">
+                  <button type="submit" className="btn small primary" disabled={busy || !how.trim()}>
+                    {busy ? 'Saving…' : 'Mark resolved'}
+                  </button>
+                  <button type="button" className="btn ghost small" onClick={() => (setResolving(null), setHow(''))}>
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            )}
           </div>
-          <button className="btn ghost small" onClick={() => resolve(f)}>
-            Resolved…
-          </button>
+          {resolving !== f.id && (
+            <button className="btn ghost small" onClick={() => (setResolving(f.id), setHow(''), setErr(''))}>
+              Resolved…
+            </button>
+          )}
         </div>
       ))}
       {err && <p className="hint warn">{err}</p>}
