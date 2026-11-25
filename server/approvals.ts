@@ -39,6 +39,12 @@ export function n8nProxyFor(agent: Agent): string | null {
   return `${base}/mcp/n8n/${tokenFor(agent.id)}`;
 }
 
+/** The browser for a worker Chief gave it to (served through Chief, see browser.ts). */
+export function browserProxyFor(agent: Agent): string | null {
+  if (!agent.browser || agent.role !== 'worker' || agent.provider === 'codex' || !base || state.settings.approvals === 'off') return null;
+  return `${base}/mcp/browser/${tokenFor(agent.id)}`;
+}
+
 /** Chief's connector proxy for this agent (connectorHub.ts): the tools it was granted, on any provider. */
 export function connectorsUrlFor(agent: Agent): string | null {
   return base ? `${base}/mcp/connectors/${tokenFor(agent.id)}` : null;
@@ -269,6 +275,7 @@ export function decide(id: string, decision: 'approve' | 'deny', always = false,
   }
   if (decision === 'approve' && always && (a.tool.startsWith('mcp__claude_ai_') || a.tool.startsWith('connector:')))
     throw new Error('Each change through a connector needs its own OK; “always allow” isn’t available for them.');
+  if (decision === 'approve' && always && (a.tool === 'browser:upload' || a.tool === 'browser:secret')) throw new Error('Uploads and password or card fields need your OK each time.');
   if (decision === 'approve' && always && a.tool.startsWith('n8n-build:')) throw new Error('Building and changing n8n workflows needs your OK each time.');
   if (decision === 'approve' && always && a.tool.startsWith('n8n:')) {
     // For an n8n workflow, "always" means: this workflow runs without asking from now on.

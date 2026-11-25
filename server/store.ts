@@ -107,6 +107,7 @@ const defaultSettings: Settings = {
   memoryReview: { on: true, at: '06:30' },
   resumeAfterRestart: true,
   checkUpdates: true,
+  browser: { mode: 'off', headed: false },
   quietHours: { on: false, from: '22:00', to: '07:00', approvals: 'through' },
   setupDoneAt: 0,
 };
@@ -176,6 +177,7 @@ function load(): AppState {
       agentLimits: { ...defaultSettings.agentLimits, ...(saved.settings?.agentLimits ?? {}) },
       memoryReview: { ...defaultSettings.memoryReview, ...(saved.settings?.memoryReview ?? {}) },
       quietHours: { ...defaultSettings.quietHours, ...(saved.settings?.quietHours ?? {}) },
+      browser: { ...defaultSettings.browser, ...(saved.settings?.browser ?? {}) },
     },
     limits: saved.limits ?? {},
     bot: { enabled: false },

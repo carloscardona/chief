@@ -1,0 +1,255 @@
+// Run with: npx tsx server/browser.test.ts
+// The browser for agents (browser.ts) against a stand-in for Playwright MCP: no real browser, no network.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+process.env.CHIEF_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'chief-browser-test-'));
+process.env.CHIEF_FAKE_SECRET = 'tok';
+const home = process.env.CHIEF_HOME;
+
+let fails = 0;
+const t = (label: string, good: boolean, got?: unknown) => {
+  if (!good) fails++;
+  console.log(good ? 'ok  ' : 'FAIL', label, got === undefined ? '' : `→ ${typeof got === 'string' ? got : JSON.stringify(got)}`);
+};
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+// ---- the stand-in: answers like Playwright MCP over stdio and logs every call to calls.jsonl
+const fake = path.join(home, 'fake-playwright-mcp.mjs');
+fs.writeFileSync(
+  fake,
+  `import fs from 'node:fs';
+fs.writeFileSync('started.json', JSON.stringify({ argv: process.argv.slice(2), env: Object.keys(process.env), pid: process.pid }));
+const tabs = [{ url: 'about:blank', title: '' }];
+let cur = 0;
+const log = (name, args) => fs.appendFileSync('calls.jsonl', JSON.stringify({ name, args }) + '\\n');
+const tabList = () => tabs.map((x, i) => '- ' + i + ': ' + (i === cur ? '(current) ' : '') + '[' + x.title + '](' + x.url + ')').join('\\n');
+const text = (s, isError) => ({ content: [{ type: 'text', text: s }], ...(isError ? { isError: true } : {}) });
+const NAMES = ['browser_navigate','browser_navigate_back','browser_snapshot','browser_click','browser_type','browser_fill_form','browser_file_upload','browser_drop','browser_tabs','browser_take_screenshot','browser_evaluate','browser_run_code_unsafe','browser_network_requests','browser_cookie_list','browser_pdf_save'];
+function call(name, a) {
+  log(name, a);
+  if (name === 'browser_navigate') {
+    const url = a.url.endsWith('/to-local') ? 'http://127.0.0.1:4477/' : a.url;
+    tabs[cur] = { url, title: 'Page' };
+    fs.mkdirSync('.browser', { recursive: true });
+    fs.writeFileSync('.browser/page-1.yml', '- heading "Hi" [ref=e1]\\n- textbox "Search" [ref=e2]');
+    return text('### Page\\n- Page URL: ' + url + '\\n### Snapshot\\n- [Snapshot](.browser/page-1.yml)');
+  }
+  if (name === 'browser_tabs') {
+    if (a.action === 'close') { tabs.splice(a.index ?? cur, 1); if (!tabs.length) tabs.push({ url: 'about:blank', title: '' }); cur = 0; }
+    if (a.action === 'new') { tabs.push({ url: a.url || 'about:blank', title: 'New' }); cur = tabs.length - 1; }
+    return text('### Result\\n' + tabList());
+  }
+  if (name === 'browser_evaluate') return text('### Result\\n"' + (a.target === 'pw' ? 'password ' : a.target === 'cc' ? 'text cc-number' : 'text ') + '"');
+  if (name === 'browser_click' && a.target === 'jump') { tabs[cur] = { url: 'http://localhost:4477/approvals', title: 'Chief' }; }
+  return text('### Ran ' + name);
+}
+let buf = '';
+process.stdin.on('data', (d) => {
+  buf += d;
+  let i;
+  while ((i = buf.indexOf('\\n')) >= 0) {
+    const line = buf.slice(0, i); buf = buf.slice(i + 1);
+    if (!line.trim()) continue;
+    const m = JSON.parse(line);
+    if (m.id === undefined) continue;
+    let result;
+    if (m.method === 'initialize') result = { protocolVersion: '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'fake' } };
+    else if (m.method === 'tools/list') result = { tools: NAMES.map((name) => ({ name, description: 'd', inputSchema: { type: 'object', properties: {} } })) };
+    else if (m.method === 'tools/call') result = call(m.params.name, m.params.arguments ?? {});
+    process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: m.id, result }) + '\\n');
+  }
+});
+`,
+);
+const chromeFile = path.join(home, 'Google Chrome');
+fs.writeFileSync(chromeFile, '');
+
+const { state } = await import('./store.ts');
+const b = await import('./browser.ts');
+const { decide } = await import('./approvals.ts');
+const { browserCheck, browserUrlProblem, check } = await import('./policy.ts');
+b.setBrowserCommand([process.execPath, fake], chromeFile);
+
+const cwd = path.join(home, 'proj');
+fs.mkdirSync(cwd, { recursive: true });
+fs.writeFileSync(path.join(cwd, 'notes.txt'), 'hi');
+state.projects.push({ id: 'pr_1', name: 'Trip', path: cwd } as any);
+const agent: any = { id: 'ag_web', role: 'worker', name: 'Web helper', provider: 'claude', browser: true, projectId: 'pr_1', cwd, activity: '' };
+const plain: any = { ...agent, id: 'ag_plain', browser: false };
+const rpc = (a: any, method: string, params?: any) => b.browserRpc(a, { jsonrpc: '2.0', id: 1, method, params }) as Promise<any>;
+const call = (name: string, args: any = {}, a = agent) => rpc(a, 'tools/call', { name, arguments: args }).then((r) => r.result);
+const txt = (r: any) => String(r?.content?.[0]?.text ?? '');
+const calls = () =>
+  fs.existsSync(path.join(cwd, 'calls.jsonl'))
+    ? fs
+        .readFileSync(path.join(cwd, 'calls.jsonl'), 'utf8')
+        .trim()
+        .split('\n')
+        .filter(Boolean)
+        .map((l) => JSON.parse(l))
+    : [];
+const pending = () => state.approvals.filter((x) => x.status === 'pending');
+/** Run a call, answering the approval it raises (if any) with `d`. */
+async function answered(p: Promise<any>, d: 'approve' | 'deny', always = false) {
+  let asked: any;
+  for (let i = 0; i < 200 && !asked; i++) {
+    asked = pending()[0];
+    if (!asked) {
+      const done = await Promise.race([p.then(() => true), sleep(10).then(() => false)]);
+      if (done) break;
+    }
+  }
+  if (asked) decide(asked.id, d, always);
+  return { r: await p, asked };
+}
+
+// ---- rules
+t('reading tools are free', browserCheck('browser_navigate', {}).need === 'free' && browserCheck('browser_snapshot', {}).need === 'free');
+t(
+  'code, network, cookies and PDFs are blocked',
+  ['browser_evaluate', 'browser_run_code_unsafe', 'browser_network_requests', 'browser_cookie_list', 'browser_pdf_save'].every((n) => browserCheck(n, {}).need === 'block'),
+);
+t(
+  'typing asks once per site; clicks are free (Careful: per site)',
+  browserCheck('browser_type', {}).need === 'site' && browserCheck('browser_click', {}).need === 'free' && browserCheck('browser_click', {}, true).need === 'site',
+);
+t('uploads and dropped files ask each time', browserCheck('browser_file_upload', {}).need === 'each' && browserCheck('browser_drop', { paths: ['/x'] }).need === 'each');
+t('dropping text counts as typing', browserCheck('browser_drop', { data: { 'text/plain': 'hi' } }).need === 'site');
+t('extra browser contexts are blocked', browserCheck('browser_tabs', { action: 'new', isolatedContext: 'x' }).need === 'block');
+t(
+  'file:, chrome: and localhost are refused by the address rule',
+  !!browserUrlProblem('file:///etc/passwd') && !!browserUrlProblem('chrome://settings') && !!browserUrlProblem('http://localhost:4477/'),
+);
+t('browser calls don’t go to the general approval rule', !check('mcp__browser__browser_click', {}, cwd).ask);
+
+// ---- off by default
+t('off by default: the proxy says so', /off/.test(txt(await call('browser_navigate', { url: 'http://93.184.215.14/' }))));
+t('off: no tools offered', (await rpc(agent, 'tools/list')).result.tools.length === 0);
+state.settings.browser = { mode: 'fresh', headed: false };
+state.settings.approvals = 'off';
+t('with approvals off it stays unavailable', /approvals/.test(b.browserProblem() ?? ''));
+state.settings.approvals = 'risky';
+t('on: no problem', b.browserProblem() === null, b.browserProblem());
+
+// ---- tools/list
+const listed = (await rpc(agent, 'tools/list')).result.tools.map((x: any) => x.name);
+t(
+  'tools/list leaves out code, network, cookie and PDF tools',
+  listed.includes('browser_navigate') && listed.includes('browser_type') && !listed.some((n: string) => /evaluate|run_code|network|cookie|pdf/.test(n)),
+  listed,
+);
+t('an agent without the browser gets no tools', (await rpc(plain, 'tools/list')).result.tools.length === 0);
+t('…and its calls are refused', /wasn’t given/.test(txt(await call('browser_navigate', { url: 'http://93.184.215.14/' }, plain))));
+
+// ---- where it may go
+for (const url of ['http://127.0.0.1:4477/api/approvals', 'http://localhost:4477/', 'http://[::1]:4477/', 'http://10.0.0.5/', 'http://192.168.1.1/', 'file:///etc/passwd', 'chrome://settings'])
+  t(`refused before it reaches the browser: ${url}`, (await call('browser_navigate', { url })).isError && !calls().some((c) => c.name === 'browser_navigate'));
+const opened = await call('browser_navigate', { url: 'http://93.184.215.14/' });
+t('a public page opens', !opened.isError && calls().some((c) => c.name === 'browser_navigate'), txt(opened));
+t('the page snapshot comes back in the result', txt(opened).includes('heading "Hi"') && !txt(opened).includes('[Snapshot]('), txt(opened));
+const started = JSON.parse(fs.readFileSync(path.join(cwd, 'started.json'), 'utf8'));
+t(
+  'started isolated, headless, without page tools, with Chief’s window blocked',
+  ['--isolated', '--headless', '--no-webmcp', '--blocked-origins'].every((f) => started.argv.includes(f)),
+  started.argv,
+);
+t('none of Chief’s environment reaches it', !started.env.includes('CHIEF_FAKE_SECRET') && !started.env.includes('CHIEF_HOME'), started.env);
+t('a new tab can’t open a local page either', (await call('browser_tabs', { action: 'new', url: 'http://127.0.0.1:4477/' })).isError);
+const redirected = await call('browser_navigate', { url: 'http://93.184.215.14/to-local' });
+t(
+  'a page that lands on Chief’s window is closed',
+  redirected.isError && /Chief closed http:\/\/127\.0\.0\.1:4477/.test(txt(redirected)) && calls().some((c) => c.name === 'browser_tabs' && c.args.action === 'close'),
+  txt(redirected),
+);
+await call('browser_navigate', { url: 'http://93.184.215.14/' });
+const jumped = await call('browser_click', { element: 'Link', target: 'jump' });
+t('a click that lands on localhost is closed too', jumped.isError && /Chief closed http:\/\/localhost:4477/.test(txt(jumped)), txt(jumped));
+
+// ---- files
+t('a screenshot file outside the project is refused', (await call('browser_take_screenshot', { filename: '../../x.png' })).isError);
+t('uploading a file outside the project is refused', /outside the project/.test(txt(await call('browser_file_upload', { paths: ['/etc/hosts'] }))));
+
+// ---- what asks
+await call('browser_navigate', { url: 'http://93.184.215.14/' });
+const before = state.approvals.length;
+const clicked = await call('browser_click', { element: 'Button', target: 'e1' });
+t('clicking doesn’t ask', !clicked.isError && state.approvals.length === before);
+const typed = await answered(call('browser_type', { element: 'Search', target: 'q', text: 'flights' }), 'approve');
+t('typing asks the first time on a site', !!typed.asked && typed.asked.tool === 'browser:type' && /93\.184\.215\.14/.test(typed.asked.summary) && !typed.r.isError, typed.asked?.summary);
+const n = state.approvals.length;
+const again = await call('browser_type', { element: 'Search', target: 'q', text: 'hotels' });
+t('…then not again on that site this turn', !again.isError && state.approvals.length === n);
+const pw = await answered(call('browser_type', { element: 'Password', target: 'pw', text: 'x' }), 'deny');
+t('a password field asks even on an allowed site', pw.asked?.tool === 'browser:secret' && pw.r.isError && !calls().some((c) => c.name === 'browser_type' && c.args.target === 'pw'), pw.asked?.tool);
+let threw = '';
+const card = call('browser_fill_form', { fields: [{ target: 'cc', name: 'Card', type: 'textbox', value: '4' }] });
+for (let i = 0; i < 100 && !pending().length; i++) await sleep(10);
+try {
+  decide(pending()[0].id, 'approve', true);
+} catch (e: any) {
+  threw = e.message;
+}
+t('a card field asks, and “always allow” isn’t offered for it', /each time/.test(threw), threw);
+decide(pending()[0].id, 'deny');
+await card;
+const up = await answered(call('browser_file_upload', { paths: [path.join(cwd, 'notes.txt')] }), 'approve');
+t('an upload from the project asks', up.asked?.tool === 'browser:upload' && /notes\.txt/.test(up.asked.summary) && !up.r.isError);
+const up2 = await answered(call('browser_file_upload', { paths: [path.join(cwd, 'notes.txt')] }), 'deny');
+t('…every time', up2.asked?.tool === 'browser:upload' && up2.r.isError);
+state.settings.autonomy = 'edits';
+const carefulClick = await answered(call('browser_click', { element: 'Button', target: 'e1' }), 'approve');
+t('Careful mode: clicking asks (a yes to typing isn’t a yes to clicking)', carefulClick.asked?.tool === 'browser:act' && /Click/.test(carefulClick.asked.summary), carefulClick.asked?.summary);
+state.settings.autonomy = 'auto';
+
+// ---- always allow typing on a site (in the project)
+b.stopBrowser(agent.id);
+fs.rmSync(path.join(cwd, 'calls.jsonl'), { force: true });
+await call('browser_navigate', { url: 'http://93.184.215.14/' });
+const al = await answered(call('browser_type', { element: 'Search', target: 'q', text: 'x' }), 'approve', true);
+t('after the turn ends, typing asks again', !!al.asked);
+b.stopBrowser(agent.id);
+await call('browser_navigate', { url: 'http://93.184.215.14/' });
+const m = state.approvals.length;
+t('“always allow” for typing on a site holds in the project', !(await call('browser_type', { element: 'Search', target: 'q', text: 'y' })).isError && state.approvals.length === m);
+
+// ---- the turn ends: the browser goes
+const pid = JSON.parse(fs.readFileSync(path.join(cwd, 'started.json'), 'utf8')).pid;
+b.stopBrowser(agent.id);
+await sleep(200);
+let alive = true;
+try {
+  process.kill(pid, 0);
+} catch {
+  alive = false;
+}
+t('stopping the agent closes its browser process', !alive);
+
+// ---- what agents are started with
+const { claudeArgs } = await import('./providers.ts');
+const base: any = { role: 'worker', prompt: 'x', systemPrompt: 'x', cwd, sessionId: 's', resume: false, autonomy: 'auto', onEvent: () => {}, gate: null };
+const cfg = (args: string[]) => (args.includes('--mcp-config') ? args[args.indexOf('--mcp-config') + 1] : '');
+const withB = claudeArgs({ ...base, provider: 'claude', browserUrl: 'http://127.0.0.1:1/mcp/browser/x' });
+t('a Claude worker given the browser gets it, allowed', cfg(withB).includes('/mcp/browser/') && withB.join(' ').includes('mcp__browser'));
+const localB = claudeArgs({ ...base, provider: 'local', localBaseUrl: 'http://localhost:1234', browserUrl: 'http://127.0.0.1:1/mcp/browser/x' });
+t('a local worker given the browser gets it too', cfg(localB).includes('/mcp/browser/') && localB.join(' ').includes('mcp__browser'));
+t('a worker without it has no browser entry', !cfg(claudeArgs({ ...base, provider: 'claude' })).includes('browser'));
+const { browserProxyFor, setBase } = await import('./approvals.ts');
+setBase('http://127.0.0.1:4477');
+t('Codex agents never get a browser address', browserProxyFor({ ...agent, provider: 'codex' }) === null && !!browserProxyFor(agent));
+
+// ---- Chief's tool: who may give it out
+const agents = await import('./agents.ts');
+const { callTool } = await import('./tools.ts');
+(state.health as any).codex = { installed: true, loggedIn: true, version: '1', detail: '' };
+let err = '';
+try {
+  await callTool('spawn_agent', { name: 'x', prompt: 'x', why_model: 'x', provider: 'codex', browser: true });
+} catch (e: any) {
+  err = e.message;
+}
+t('Chief can’t give the browser to a Codex agent', /Codex/.test(err), err);
+void agents;
+
+console.log(fails ? `\n${fails} failed` : '\nall passed');
+process.exit(fails ? 1 : 0);

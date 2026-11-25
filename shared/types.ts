@@ -271,6 +271,8 @@ export interface Agent {
   /** May build, change and fix n8n workflows (through Chief's n8n proxy). */
   /** May build, change and fix workflows on this n8n. `true` is from before there were two (read as the one with building on). */
   n8n?: N8nSlot | true;
+  /** May use a web browser (a fresh, signed-out one; see server/browser.ts). */
+  browser?: boolean;
   access?: Access[];
   createdAt: number;
   updatedAt: number;
@@ -580,6 +582,9 @@ export interface Settings {
   resumeAfterRestart: boolean;
   /** Look for a newer Chief on GitHub once a day (the downloaded app only). */
   checkUpdates: boolean;
+  /** A web browser Chief may give agents. fresh: a new, signed-out Chrome for each job, thrown away
+   *  after it. `headed` shows its window instead of running it hidden. */
+  browser: { mode: 'off' | 'fresh'; headed: boolean };
   /** Quiet hours: notifications (except reminders, and approvals if allowed) wait and arrive as one summary. Times are HH:MM, local. */
   quietHours: { on: boolean; from: string; to: string; approvals: 'through' | 'hold' };
   /** When the user finished (or skipped) the setup screen; 0 shows it. Installs from before it existed count as done. */

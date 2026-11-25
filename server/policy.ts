@@ -238,6 +238,8 @@ export function describeAction(tool: string, input: any): string {
 /** Normalized key for "always allow this in this project". */
 export function ruleKey(tool: string, input: any): string {
   if (tool === 'Bash') return `Bash:${oneLine(String(input?.command ?? ''), 2000)}`;
+  // Typing in the browser: allowed per website.
+  if (tool.startsWith('browser:')) return `${tool}:${String(input?.site ?? '')}`;
   if (input?.file_path || input?.notebook_path) return `${tool}:${path.resolve(String(input.file_path ?? input.notebook_path))}`;
   return tool;
 }
@@ -271,6 +273,8 @@ export function check(tool: string, input: any, cwd: string, careful = false): V
   }
   if (['Glob', 'LS', 'WebSearch', 'WebFetch', 'TodoWrite', 'TaskCreate', 'TaskUpdate', 'Task', 'Agent'].includes(tool)) return no;
   if (tool === 'mcp__web__fetch_url' || tool === 'mcp__web__search_web') return no;
+  // The browser: Chief's proxy (browser.ts) applies browserCheck below to every call itself.
+  if (tool.startsWith('mcp__browser__')) return no;
   const c = connectorAction(tool, input);
   if (c) return { ask: true, reason: c.reason, summary: c.summary };
   // Reading email, calendar and Airtable was granted for the task (the tools that change things
@@ -303,4 +307,64 @@ export function check(tool: string, input: any, cwd: string, careful = false): V
 
   // Anything else that reached the approval step (an unfamiliar tool): ask.
   return { ask: true, reason: 'An action Chief doesn’t recognise', summary };
+}
+
+// ── The browser (server/browser.ts) ──────────────────────────────────────────
+// Every browser call an agent makes passes through Chief's proxy, which asks this what it needs.
+// Anything not listed is never offered: running code in the page, network logs (headers, tokens),
+// cookies and storage, PDFs and the mouse-by-coordinates tools.
+
+/** free: runs. site: needs the user's OK once per site per job ("always" allowed). each: asks every
+ *  time. block: never. */
+export type BrowserNeed = 'free' | 'site' | 'each' | 'block';
+
+const BROWSER_READ = [
+  'browser_navigate',
+  'browser_navigate_back',
+  'browser_snapshot',
+  'browser_find',
+  'browser_take_screenshot',
+  'browser_wait_for',
+  'browser_tabs',
+  'browser_close',
+  'browser_resize',
+  'browser_console_messages',
+];
+const BROWSER_ACT = ['browser_click', 'browser_hover', 'browser_select_option', 'browser_press_key', 'browser_drag', 'browser_handle_dialog'];
+const BROWSER_TYPE = ['browser_type', 'browser_fill_form'];
+const BROWSER_UPLOAD = ['browser_file_upload', 'browser_drop'];
+/** The browser tools agents are offered. */
+export const BROWSER_TOOLS = new Set([...BROWSER_READ, ...BROWSER_ACT, ...BROWSER_TYPE, ...BROWSER_UPLOAD]);
+
+/** What a browser call needs. `careful` is Careful mode, where clicking also asks once per site. */
+export function browserCheck(tool: string, args: any, careful = false): { need: BrowserNeed; reason: string } {
+  if (!BROWSER_TOOLS.has(tool)) return { need: 'block', reason: `${tool} isn’t available to Chief’s agents` };
+  if (tool === 'browser_tabs' && !['list', 'new', 'close', 'select'].includes(String(args?.action ?? ''))) return { need: 'block', reason: 'Unknown tab action' };
+  if (tool === 'browser_tabs' && args?.isolatedContext) return { need: 'block', reason: 'Extra browser contexts aren’t available' };
+  if (BROWSER_READ.includes(tool)) return { need: 'free', reason: '' };
+  if (tool === 'browser_file_upload' || (tool === 'browser_drop' && Array.isArray(args?.paths) && args.paths.length)) return { need: 'each', reason: 'Sends a file from this Mac to the website' };
+  if (tool === 'browser_drop' || BROWSER_TYPE.includes(tool)) return { need: 'site', reason: 'What the agent types can be sent to that website' };
+  return careful ? { need: 'site', reason: 'Careful mode: clicking on a website needs a yes' } : { need: 'free', reason: '' };
+}
+
+/** Why the browser may not open this address, or null. Only checks what the text says: browser.ts
+ *  also looks the name up, so a public-looking name pointing at this network is caught too. */
+export function browserUrlProblem(raw: string, allowBlank = false): string | null {
+  if (allowBlank && (raw === 'about:blank' || raw === '')) return null;
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    return `“${raw}” isn’t a web address`;
+  }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') return `Only http and https pages can be opened (not ${u.protocol})`;
+  const host = u.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host === '0.0.0.0') return 'Pages on this Mac or the local network can’t be opened';
+  return null;
+}
+
+/** A file the browser reads or writes must be inside the project folder. */
+export function browserFileProblem(file: string, cwd: string): string | null {
+  if (!file) return null;
+  return within(path.resolve(cwd, file), cwd) ? null : `${file} is outside the project folder`;
 }

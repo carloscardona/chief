@@ -38,6 +38,11 @@ if (( RELEASE )); then
   echo "Building the interface and packing the server…"
   RES="$APP/Contents/Resources"
   (cd "$DIR" && npx vite build --outDir "$RES/app/dist" --emptyOutDir >/dev/null && node scripts/bundle-server.mjs "$RES/app" >/dev/null)
+  # The browser for agents (server/browser.ts) runs Playwright MCP as its own process, so it ships
+  # as packages next to the server rather than inside the bundle.
+  mkdir -p "$RES/app/node_modules/@playwright"
+  cp -R "$DIR/node_modules/@playwright/mcp" "$RES/app/node_modules/@playwright/mcp"
+  cp -R "$DIR/node_modules/playwright" "$DIR/node_modules/playwright-core" "$RES/app/node_modules/"
   echo "Adding Node $NODE_VERSION…"
   CACHE="$OUT/cache"; TGZ="$CACHE/node-v$NODE_VERSION-darwin-arm64.tar.gz"
   mkdir -p "$CACHE"

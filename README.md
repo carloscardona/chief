@@ -464,6 +464,25 @@ Each skill goes to **all agents** (the default), **some projects**, or is **off*
 - **Where they're kept:** skills are saved in `~/.chief/skills`, which agents may read but not change without your OK.
 - **Chief and bots:** Chief can suggest a skill from GitHub (`suggest_skill`); it waits in Settings › Skills for you. Bots can't. Tests: `server/skills.test.ts`.
 
+## Browser for agents
+
+Agents normally read web pages as text. With **Settings › Browser** on (**Fresh browser**), Chief can also give an agent a real browser, for pages that need it: ones that only work with JavaScript, take several steps, or have a form to fill in. It's off by default, and turning it on asks for a yes on the Mac's screen.
+
+- **A fresh browser each time.** Each agent gets its own Google Chrome, signed in to nothing, and it's thrown away with everything in it when the agent's turn ends. It never uses your Chrome, your sign-ins or your cookies. It runs hidden unless you choose **Show its window**.
+- **Who gets it:** Chief decides per job (`spawn_agent` with `browser: true`), for Claude, local and OpenRouter agents. Codex agents and anything a bot asked for don't get it, and it needs approvals on. At most two agents use it at once; others wait their turn.
+- **What asks:**
+  - **Reading pages and clicking:** no. In Careful mode, clicking asks once per site.
+  - **Typing into a website:** the first time on each site in a job, because what's typed can be sent to it. **Always allow here** covers that site in the project.
+  - **Uploads, and password or card fields:** every time. Chief checks the field itself, since the page outline shows both as a plain text box.
+- **Never:**
+  - Pages on this Mac or the home network, Chief's own window among them. Chief checks the address before a page opens (looking the name up, so a public-looking name pointing at your network is caught too). After every step it checks where every tab ended up, and closes any that a redirect, click or script took there.
+  - `file:` and `chrome:` pages.
+  - Running code in the page, network logs, cookies and storage.
+  - Tools a page offers the agent itself.
+  - Files outside the project folder.
+  - Agents are also told never to sign in, pay or solve a CAPTCHA.
+- **How it's built:** Microsoft's Playwright MCP (`@playwright/mcp`, pinned to an exact version) runs one process per agent with an isolated profile. Agents only reach it through Chief's proxy at `/mcp/browser/<agent token>`, and none of Chief's environment (keys, tokens) is passed to it. Page outlines come back in the result, trimmed (shorter for local models), and screenshots are saved under the project's `.browser` folder. Tests: `server/browser.test.ts`.
+
 ## Watch list
 
 Ask Chief to keep an eye on something: "tell me if a client emails about an invoice", "let me know when the Leads table in Airtable gets a row from Las Vegas", "watch this page and tell me when it's under $300". It shows under **Upcoming › Watching**, where you can check it now, pause it or stop it.
@@ -591,6 +610,7 @@ Project folders themselves aren't copied. `README.txt` in each backup says how t
 | `server/lmstudio.ts` | Starts LM Studio's server and loads the model before local agents run |
 | `server/n8n.ts` | n8n: running workflows over its MCP server, and Chief's events to a Webhook node |
 | `server/n8nproxy.ts` | The n8n tools agents get for building and fixing workflows, with the OK rules |
+| `server/browser.ts` | The browser for agents: one Playwright MCP per agent behind Chief's proxy, address checks and what asks (rules in `policy.ts`) |
 | `shared/models.ts` | Each provider's model list and which models are switched on (with `server/models.test.ts`) |
 | `server/search.ts` | Web search for local agents (DuckDuckGo or Brave), with `search.test.ts` |
 | `server/notebook.ts` | Project notebooks (NOTEBOOK.md): decisions, facts, shipped, flags; with `notebook.test.ts` |

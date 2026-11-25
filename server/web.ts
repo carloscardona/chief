@@ -12,7 +12,7 @@ const MAX_REDIRECTS = 5;
 
 /** Private, loopback and link-local addresses. Pages must not be able to steer an agent into
  *  Chief's own API on localhost or anything else on the home network. */
-function isPrivate(ip: string): boolean {
+export function isPrivate(ip: string): boolean {
   if (net.isIPv4(ip)) {
     const [a, b] = ip.split('.').map(Number);
     return (

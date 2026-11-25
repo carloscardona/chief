@@ -56,6 +56,8 @@ export interface TurnOpts {
   connectorsUrl?: string | null;
   /** Chief's n8n tools, for a worker allowed to build or fix workflows. */
   n8nUrl?: string | null;
+  /** Chief's browser proxy for this worker (browser.ts), when it was given the browser. */
+  browserUrl?: string | null;
   /** How long Claude Code waits on Chief's approval tool before giving up. */
   approvalWaitMs?: number;
   /** A quick job: straight to the local model's chat API, no agent. */
@@ -144,9 +146,9 @@ export function claudeArgs(o: TurnOpts): string[] {
   // get them: they don't use the Claude login.
   if (other && o.role === 'worker') {
     args.push('--tools', LOCAL_WORKER_TOOLS);
-    const own = { ...(o.webMcpUrl ? { web: { type: 'http', url: o.webMcpUrl } } : {}), ...gateServer, ...conn };
+    const own = { ...(o.webMcpUrl ? { web: { type: 'http', url: o.webMcpUrl } } : {}), ...(o.browserUrl ? { browser: { type: 'http', url: o.browserUrl } } : {}), ...gateServer, ...conn };
     args.push('--strict-mcp-config', '--mcp-config', JSON.stringify({ mcpServers: own }));
-    const allowed = [...(o.webMcpUrl ? ['mcp__web__fetch_url', 'mcp__web__search_web'] : []), ...(o.connectorsUrl ? ['mcp__connectors'] : [])];
+    const allowed = [...(o.webMcpUrl ? ['mcp__web__fetch_url', 'mcp__web__search_web'] : []), ...(o.browserUrl ? ['mcp__browser'] : []), ...(o.connectorsUrl ? ['mcp__connectors'] : [])];
     if (allowed.length) args.push('--allowedTools', allowed.join(','));
   }
   if (o.role === 'pm') {
@@ -167,12 +169,12 @@ export function claudeArgs(o: TurnOpts): string[] {
       ['mcp__chief', ...(o.connectorsUrl ? ['mcp__connectors'] : []), pmTools, ...c.allowed].join(','),
     );
   } else if (!other) {
-    const own = { ...gateServer, ...(o.n8nUrl ? { n8n: { type: 'http', url: o.n8nUrl } } : {}), ...conn };
+    const own = { ...gateServer, ...(o.n8nUrl ? { n8n: { type: 'http', url: o.n8nUrl } } : {}), ...(o.browserUrl ? { browser: { type: 'http', url: o.browserUrl } } : {}), ...conn };
     const c = claudeConnectorArgs(own, o.access ?? []);
     // Only the skills the user chose in Chief (listed in the instructions), not every skill and
     // plugin command on this Mac.
     args.push(...c.args, '--disable-slash-commands');
-    const allowed = [...c.allowed, ...(o.n8nUrl ? ['mcp__n8n'] : []), ...(o.connectorsUrl ? ['mcp__connectors'] : [])];
+    const allowed = [...c.allowed, ...(o.n8nUrl ? ['mcp__n8n'] : []), ...(o.browserUrl ? ['mcp__browser'] : []), ...(o.connectorsUrl ? ['mcp__connectors'] : [])];
     if (allowed.length) args.push('--allowedTools', allowed.join(','));
   }
   if (o.role === 'pm') {

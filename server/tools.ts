@@ -20,6 +20,7 @@ import { PM_SYSTEM, snapshot } from './prompts.ts';
 const AUTO_REPEAT_MS = 30 * 60_000;
 import { addNote, notebookFor, raiseFlag, refreshNotebooks, resolveFlag, reviseNote, setNotes } from './notebook.ts';
 import { askUser, editedMessage } from './approvals.ts';
+import { browserProblem } from './browser.ts';
 import { buildEnabled, buildSlots, connected, findWorkflow, labelOf, runWorkflow, workflowDetails, workflowsForPM, type RunArgs, type RunResult } from './n8n.ts';
 import { claudeOnlyGrants, connectorName, grantProblem, normalizeAccess } from './connectorHub.ts';
 import { createSchedule, describeSchedule, parseRepeat, parseWhen, updateSchedule } from './schedules.ts';
@@ -246,9 +247,14 @@ export const tools: Record<string, Tool> = {
         description:
           'Give the agent n8n tools to build, change, test or fix the user’s n8n workflows on that instance: "local" (this Mac) or "cloud" (hosted). Claude agents only. It can create new workflows as unpublished drafts freely; changing the user’s workflows, test runs and publishing each wait for the user’s yes. It only reaches that one instance.',
       },
+      browser: {
+        type: 'boolean',
+        description:
+          'Give the agent a web browser (a fresh Chrome, signed in to nothing, thrown away after its turn), only when reading pages as text isn’t enough: pages that need JavaScript, several steps, or a form. Not for Codex agents. Typing into a website waits for the user’s yes once per site; uploads every time.',
+      },
     },
     required: ['name', 'prompt', 'why_model'],
-    run: ({ project_id, task_id, name, prompt, provider, model, why_model, kind, access, n8n }) => {
+    run: ({ project_id, task_id, name, prompt, provider, model, why_model, kind, access, n8n, browser }) => {
       if (project_id) needProject(project_id);
       const task = task_id ? state.tasks.find((t) => t.id === task_id) : undefined;
       if (task_id && !task) throw new Error(`No task with id ${task_id}`);
@@ -287,6 +293,13 @@ export const tools: Record<string, Tool> = {
         if (state.settings.approvals === 'off') throw new Error('n8n access needs approvals on (publishing and changing workflows wait for the user’s yes), and they are off in Settings.');
         if (p !== 'claude' && p !== 'mock') throw new Error('Only Claude agents can be given n8n access. Use provider "claude".');
       }
+      const useBrowser = browser === true || browser === 'true';
+      if (useBrowser) {
+        if (inBotTurn()) throw new Error('A bot asked for this, so the agent can’t get the browser. Ask the user if it should.');
+        const why = browserProblem();
+        if (why) throw new Error(why);
+        if (p === 'codex') throw new Error('Codex agents can’t use Chief’s browser. Use provider "claude", "local" or "openrouter".');
+      }
       if (model && !validModelId(String(model))) throw new Error(`"${model}" isn't a valid model name.`);
       if (model && p !== 'mock') {
         const real = p as RealProvider;
@@ -297,8 +310,16 @@ export const tools: Record<string, Tool> = {
             `Model "${model}" isn’t switched on for ${PROVIDER_LABEL[real]} in Settings › Models. On: ${on.join(', ') || 'none'}. Omit model for the default, or ask the user to switch it on.`,
           );
       }
-      const a = createWorker({ projectId: project_id, taskId: task_id, name, prompt, provider: p, model, modelWhy: why_model, kind, access: want, n8n: slot });
-      return { agent_id: a.id, status: a.status, provider: a.provider, access: want.length ? want : undefined, n8n: slot, note: 'Running in the background. You will get an update when it finishes.' };
+      const a = createWorker({ projectId: project_id, taskId: task_id, name, prompt, provider: p, model, modelWhy: why_model, kind, access: want, n8n: slot, browser: useBrowser });
+      return {
+        agent_id: a.id,
+        status: a.status,
+        provider: a.provider,
+        access: want.length ? want : undefined,
+        n8n: slot,
+        browser: useBrowser || undefined,
+        note: 'Running in the background. You will get an update when it finishes.',
+      };
     },
   },
   run_quick: {

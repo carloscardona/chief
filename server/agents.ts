@@ -20,7 +20,8 @@ import { notify } from './notify.ts';
 import { NoGit, changes, restore, snapshot, summary } from './checkpoints.ts';
 import { ensureLocal, isLocalLmStudio } from './lmstudio.ts';
 import { localHealth } from './providers.ts';
-import { cancelFor, connectorsUrlFor, gateFor, n8nProxyFor, onPMNote } from './approvals.ts';
+import { browserProxyFor, cancelFor, connectorsUrlFor, gateFor, n8nProxyFor, onPMNote } from './approvals.ts';
+import { stopBrowser } from './browser.ts';
 import { grantProblem, hubGrants, pmAccess } from './connectorHub.ts';
 import { answerBot, onBotBusy, onBotMessage } from './bot.ts';
 import { PROVIDER_NAME, clearLimit, fallbackFor, fmtTime, isLimitText, isLimited, limitFor, markLimited, resumesWhen, usedUp, waitingFor, whenReset } from './limits.ts';
@@ -411,6 +412,8 @@ export function createWorker(opts: {
   access?: Access[];
   /** May build, change and fix n8n workflows. */
   n8n?: 'local' | 'cloud';
+  /** May use the browser (browser.ts). */
+  browser?: boolean;
   /** A quick job; `prompt` already holds its inputs, `shown` is what the transcript shows instead. */
   quick?: { json: boolean; inputs: string[]; shown: string };
 }): Agent {
@@ -430,6 +433,7 @@ export function createWorker(opts: {
     kind: opts.quick ? undefined : asKind(opts.kind),
     access: opts.access?.length ? opts.access : undefined,
     n8n: opts.n8n || undefined,
+    browser: opts.browser || undefined,
     quick: opts.quick ? { json: opts.quick.json, inputs: opts.quick.inputs } : undefined,
     // Started while Chief works for a bot message (its own turn, or handling a linked agent's report).
     botMessageIds: pmLinks.length ? [...pmLinks] : undefined,
@@ -499,6 +503,7 @@ export function stopAgent(id: string) {
   if (!agent) throw new Error(`No agent with id ${id}`);
   inbox.delete(id);
   cancelFor(id);
+  stopBrowser(id);
   const h = handles.get(id);
   if (h) {
     stopping.add(id);
@@ -976,6 +981,7 @@ function startTurn(agent: Agent, message: string, retried = false) {
       // Chief reads email and calendar itself; a worker only gets what it was granted, and only on Claude.
       gate: agent.provider === 'codex' || agent.quick ? null : gateFor(agent),
       n8nUrl: agent.provider === 'claude' ? n8nProxyFor(agent) : null,
+      browserUrl: agent.quick ? null : browserProxyFor(agent),
       quick: agent.quick ? { json: agent.quick.json } : undefined,
       // Claude Code gives up on a tool call after a minute unless told otherwise; approvals wait longer.
       approvalWaitMs: (Math.max(1, state.settings.approvalTimeoutMin) + 5) * 60_000,
@@ -1011,6 +1017,8 @@ function startTurn(agent: Agent, message: string, retried = false) {
       // Its turn is over, so nothing is waiting on an answer any more: clear its open approvals
       // (e.g. a tool call that gave up waiting) instead of leaving them in the user's inbox.
       if (agent.role === 'worker') cancelFor(agent.id);
+      // Its browser (and everything signed in or typed there) is thrown away with the turn.
+      stopBrowser(agent.id);
       if (agent.role === 'worker' && !agent.quick) void afterSnapshot(agent);
       const stoppedByUser = stopping.delete(agent.id);
       const res = result as Extract<Norm, { kind: 'result' }> | null;

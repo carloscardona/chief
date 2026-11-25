@@ -4710,3 +4710,11 @@ a.md-file:hover code {
 a.btn {
   text-decoration: none;
 }
+
+/* Settings › Browser */
+.browser-rules {
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
