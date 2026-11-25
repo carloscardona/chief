@@ -250,7 +250,7 @@ export const tools: Record<string, Tool> = {
       browser: {
         type: 'boolean',
         description:
-          'Give the agent a web browser (a fresh Chrome, signed in to nothing, thrown away after its turn), only when reading pages as text isn’t enough: pages that need JavaScript, several steps, or a form. Not for Codex agents. Typing into a website waits for the user’s yes once per site; uploads every time.',
+          'Give the agent a web browser, only when reading pages as text isn’t enough: pages that need JavaScript, several steps, or a form, or (when your status says the browser is the user’s own Chrome) their signed-in pages. Your status says which browser it is. Not for Codex agents. What needs the user’s yes is decided per site by Chief.',
       },
     },
     required: ['name', 'prompt', 'why_model'],

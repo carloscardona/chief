@@ -11,7 +11,7 @@ import { removeWebhook, saveWebhook, testWebhook } from './webhook.ts';
 import { deletePlaybook, markReviewed, playbookFile, writePlaybookFile } from './playbooks.ts';
 import { nextCheckin, runCheckin, startCheckins } from './checkins.ts';
 import { proxyRpc } from './n8nproxy.ts';
-import { mountBrowser } from './browser.ts';
+import { cleanProfile, mountBrowser } from './browser.ts';
 import { emit as emitN8n, setBuild, refreshN8n, removeEvents, removeN8n, saveEvents, saveN8n, setChiefUrl, setMode, startN8n, testEvents } from './n8n.ts';
 import { setMacAppCheck } from './notify.ts';
 import { stopLocal } from './lmstudio.ts';
@@ -517,7 +517,8 @@ app.post(
     const weakens = [
       b.approvals === 'off' && s.approvals !== 'off' && 'turn off approvals (agents would no longer ask before risky steps)',
       b.autonomy === 'full' && s.autonomy !== 'full' && 'set agents to Unrestricted (no permission checks or sandbox)',
-      b.browser?.mode === 'fresh' && s.browser.mode !== 'fresh' && 'let agents use a web browser',
+      b.browser?.mode === 'fresh' && s.browser.mode === 'off' && 'let agents use a web browser',
+      b.browser?.mode === 'chrome' && s.browser.mode !== 'chrome' && 'let agents use your own Chrome, signed in as you',
     ].filter(Boolean) as string[];
     if (weakens.length && !(await confirmOnMac(`Allow Chief to ${weakens.join(' and ')}?\n\nOnly do this if you just changed it yourself.`, 'Allow'))) {
       throw new Error(`Not saved: ${weakens.length > 1 ? 'these need' : 'this needs'} a yes on the Mac’s screen. Chief asks there because programs on the Mac can call its settings too.`);
@@ -538,8 +539,10 @@ app.post(
     if (typeof b.resumeAfterRestart === 'boolean') s.resumeAfterRestart = b.resumeAfterRestart;
     if (typeof b.checkUpdates === 'boolean') s.checkUpdates = b.checkUpdates;
     if (b.browser && typeof b.browser === 'object') {
-      if (b.browser.mode === 'off' || b.browser.mode === 'fresh') s.browser.mode = b.browser.mode;
+      if (['off', 'fresh', 'chrome'].includes(b.browser.mode)) s.browser.mode = b.browser.mode;
       if (typeof b.browser.headed === 'boolean') s.browser.headed = b.browser.headed;
+      if (b.browser.connect === 'ask' || b.browser.connect === 'token') s.browser.connect = b.browser.connect;
+      if (typeof b.browser.profile === 'string') s.browser.profile = cleanProfile(b.browser.profile);
     }
     if (b.quietHours && typeof b.quietHours === 'object') {
       const q = b.quietHours;

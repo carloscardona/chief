@@ -97,16 +97,22 @@ function Card({ a, app, now, showAgent, onOpenAgent }: { a: Approval; app: AppSt
           <button className="btn small" disabled={busy} onClick={() => answer('deny')}>
             <X size={12} /> Decline
           </button>
-          {project && !a.tool.startsWith('mcp__claude_ai_') && !a.tool.startsWith('connector:') && !a.tool.startsWith('n8n') && a.tool !== 'browser:upload' && a.tool !== 'browser:secret' && (
-            <button
-              className="btn ghost small"
-              disabled={busy}
-              title={`Approve, and never ask again for exactly this in ${project.name}`}
-              onClick={() => confirm(`Approve now and always allow exactly this in “${project.name}”?\n\n${a.summary}`) && answer('approve', true)}
-            >
-              Always allow here
-            </button>
-          )}
+          {project &&
+            !a.tool.startsWith('mcp__claude_ai_') &&
+            !a.tool.startsWith('connector:') &&
+            !a.tool.startsWith('n8n') &&
+            a.tool !== 'browser:upload' &&
+            a.tool !== 'browser:secret' &&
+            !a.tool.startsWith('browser:chrome-') && (
+              <button
+                className="btn ghost small"
+                disabled={busy}
+                title={`Approve, and never ask again for exactly this in ${project.name}`}
+                onClick={() => confirm(`Approve now and always allow exactly this in “${project.name}”?\n\n${a.summary}`) && answer('approve', true)}
+              >
+                Always allow here
+              </button>
+            )}
           {a.tool.startsWith('n8n:') && (
             <button
               className="btn ghost small"

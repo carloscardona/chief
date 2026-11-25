@@ -10,7 +10,7 @@ import { HOME, flush, state } from './store.ts';
 
 export const BACKUPS = process.env.CHIEF_BACKUPS || path.join(os.homedir(), '.chief-backups');
 const KEEP = 7;
-const CONFIGS = ['state.json', 'n8n.json', 'bot.json', 'bot-webhook.json', 'push.json', 'search.json'];
+const CONFIGS = ['state.json', 'n8n.json', 'bot.json', 'bot-webhook.json', 'browser.json', 'push.json', 'search.json'];
 const day = (t = Date.now()) => new Date(t).toLocaleDateString('en-CA');
 
 function copyFile(from: string, to: string) {

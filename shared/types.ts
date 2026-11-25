@@ -583,8 +583,11 @@ export interface Settings {
   /** Look for a newer Chief on GitHub once a day (the downloaded app only). */
   checkUpdates: boolean;
   /** A web browser Chief may give agents. fresh: a new, signed-out Chrome for each job, thrown away
-   *  after it. `headed` shows its window instead of running it hidden. */
-  browser: { mode: 'off' | 'fresh'; headed: boolean };
+   *  after it (`headed` shows its window instead of running it hidden). chrome: the user's own Chrome,
+   *  signed in as them, through Microsoft's Playwright Extension in `profile` (a folder name like
+   *  "Profile 12"); `connect` token: with the extension's token (kept in ~/.chief/browser.json, not
+   *  here), ask: the user approves each connection in Chrome. */
+  browser: { mode: 'off' | 'fresh' | 'chrome'; headed: boolean; profile: string; connect: 'ask' | 'token' };
   /** Quiet hours: notifications (except reminders, and approvals if allowed) wait and arrive as one summary. Times are HH:MM, local. */
   quietHours: { on: boolean; from: string; to: string; approvals: 'through' | 'hold' };
   /** When the user finished (or skipped) the setup screen; 0 shows it. Installs from before it existed count as done. */

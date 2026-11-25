@@ -276,6 +276,7 @@ export function decide(id: string, decision: 'approve' | 'deny', always = false,
   if (decision === 'approve' && always && (a.tool.startsWith('mcp__claude_ai_') || a.tool.startsWith('connector:')))
     throw new Error('Each change through a connector needs its own OK; “always allow” isn’t available for them.');
   if (decision === 'approve' && always && (a.tool === 'browser:upload' || a.tool === 'browser:secret')) throw new Error('Uploads and password or card fields need your OK each time.');
+  if (decision === 'approve' && always && a.tool.startsWith('browser:chrome-')) throw new Error('In your own Chrome, each website needs your OK in each job.');
   if (decision === 'approve' && always && a.tool.startsWith('n8n-build:')) throw new Error('Building and changing n8n workflows needs your OK each time.');
   if (decision === 'approve' && always && a.tool.startsWith('n8n:')) {
     // For an n8n workflow, "always" means: this workflow runs without asking from now on.

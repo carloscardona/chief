@@ -42,6 +42,7 @@ function call(name, a) {
   }
   if (name === 'browser_evaluate') return text('### Result\\n"' + (a.target === 'pw' ? 'password ' : a.target === 'cc' ? 'text cc-number' : 'text ') + '"');
   if (name === 'browser_click' && a.target === 'jump') { tabs[cur] = { url: 'http://localhost:4477/approvals', title: 'Chief' }; }
+  if (name === 'browser_click' && a.target === 'other') { tabs[cur] = { url: 'http://93.184.216.34/', title: 'Other' }; }
   return text('### Ran ' + name);
 }
 let buf = '';
@@ -56,6 +57,7 @@ process.stdin.on('data', (d) => {
     let result;
     if (m.method === 'initialize') result = { protocolVersion: '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'fake' } };
     else if (m.method === 'tools/list') result = { tools: NAMES.map((name) => ({ name, description: 'd', inputSchema: { type: 'object', properties: {} } })) };
+    else if (m.method === 'tools/call' && process.argv.includes('Gone')) continue; // a profile without the extension: never connects
     else if (m.method === 'tools/call') result = call(m.params.name, m.params.arguments ?? {});
     process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: m.id, result }) + '\\n');
   }
@@ -126,7 +128,7 @@ t('browser calls don’t go to the general approval rule', !check('mcp__browser_
 // ---- off by default
 t('off by default: the proxy says so', /off/.test(txt(await call('browser_navigate', { url: 'http://93.184.215.14/' }))));
 t('off: no tools offered', (await rpc(agent, 'tools/list')).result.tools.length === 0);
-state.settings.browser = { mode: 'fresh', headed: false };
+state.settings.browser = { mode: 'fresh', headed: false, profile: '', connect: 'token' };
 state.settings.approvals = 'off';
 t('with approvals off it stays unavailable', /approvals/.test(b.browserProblem() ?? ''));
 state.settings.approvals = 'risky';
@@ -250,6 +252,90 @@ try {
 }
 t('Chief can’t give the browser to a Codex agent', /Codex/.test(err), err);
 void agents;
+
+// ---- your Chrome (the Playwright Extension)
+const tokenFile = path.join(home, 'browser.json');
+let bad = '';
+try {
+  b.saveToken('not a token > /tmp/x');
+} catch (e: any) {
+  bad = e.message;
+}
+t('something that isn’t a token is refused', /doesn’t look like/.test(bad) && !fs.existsSync(tokenFile));
+b.saveToken('PLAYWRIGHT_MCP_EXTENSION_TOKEN=abcDEF123_-abcDEF123_-xyz');
+t('a pasted token line is saved, private to the user', b.readToken() === 'abcDEF123_-abcDEF123_-xyz' && (fs.statSync(tokenFile).mode & 0o777) === 0o600);
+t('a pasted Profile Path becomes the folder name', b.cleanProfile('/Users/alex/Library/Application Support/Google/Chrome/Profile 12') === 'Profile 12');
+state.settings.browser = { mode: 'chrome', headed: false, profile: '', connect: 'token' };
+t('your-Chrome mode needs the profile', /profile/.test(b.browserProblem() ?? ''));
+state.settings.browser.profile = 'Profile 12';
+t('…and then it’s ready', b.browserProblem() === null, b.browserProblem());
+const me: any = { ...agent, id: 'ag_chrome', name: 'Shopper' };
+fs.rmSync(path.join(cwd, 'calls.jsonl'), { force: true });
+const look = await answered(call('browser_navigate', { url: 'http://93.184.215.14/' }, me), 'deny');
+t(
+  'the first visit to a site asks, and a no means it never opens',
+  look.asked?.tool === 'browser:chrome-look' && /Open 93\.184\.215\.14 in your Chrome/.test(look.asked.summary) && look.r.isError && !calls().some((c) => c.name === 'browser_navigate'),
+  look.asked?.summary,
+);
+const look2 = await answered(call('browser_navigate', { url: 'http://93.184.215.14/' }, me), 'approve');
+t('with a yes it opens', look2.asked?.tool === 'browser:chrome-look' && !look2.r.isError);
+const st = JSON.parse(fs.readFileSync(path.join(cwd, 'started.json'), 'utf8'));
+t(
+  'it connects through the extension, to the chosen profile, in a named tab group',
+  ['--extension', '--profile-dir-name', 'Profile 12', '--session-name'].every((f) => st.argv.includes(f)) && !st.argv.includes('--isolated') && !st.argv.includes('--background'),
+  st.argv,
+);
+t(
+  'the token and Chrome’s location go in its environment only',
+  st.env.includes('PLAYWRIGHT_MCP_EXTENSION_TOKEN') && st.env.includes('PLAYWRIGHT_MCP_EXECUTABLE_PATH') && !st.argv.join(' ').includes('abcDEF123'),
+);
+let lookAlways = '';
+const look3 = call('browser_navigate', { url: 'http://93.184.215.15/' }, me);
+for (let i = 0; i < 100 && !pending().length; i++) await sleep(10);
+try {
+  decide(pending()[0].id, 'approve', true);
+} catch (e: any) {
+  lookAlways = e.message;
+}
+t('“always allow” isn’t offered in your Chrome', /each job/.test(lookAlways), lookAlways);
+decide(pending()[0].id, 'deny');
+await look3;
+await call('browser_navigate', { url: 'http://93.184.215.14/' }, me);
+const k = state.approvals.length;
+t('reading a site it may see doesn’t ask again', !(await call('browser_snapshot', {}, me)).isError && state.approvals.length === k);
+const act = await answered(call('browser_click', { element: 'Add to cart', target: 'e1' }, me), 'approve');
+t('the first click on a site asks “click and type”', act.asked?.tool === 'browser:chrome-act' && /Add to cart/.test(act.asked.summary) && !act.r.isError, act.asked?.summary);
+const k2 = state.approvals.length;
+t('…then typing there doesn’t ask again', !(await call('browser_type', { element: 'Search', target: 'q', text: 'shoes' }, me)).isError && state.approvals.length === k2);
+const pw2 = await answered(call('browser_type', { element: 'Password', target: 'pw', text: 'x' }, me), 'deny');
+t('a password field still asks every time', pw2.asked?.tool === 'browser:secret' && pw2.r.isError);
+const moved = await answered(call('browser_click', { element: 'Partner link', target: 'other' }, me), 'deny');
+t(
+  'a click that lands on a new site asks to see it; a no closes it and holds back the page',
+  moved.asked?.tool === 'browser:chrome-look' &&
+    /93\.184\.216\.34/.test(moved.asked.summary) &&
+    moved.r.isError &&
+    !/Other/.test(txt(moved.r)) &&
+    calls().some((c) => c.name === 'browser_tabs' && c.args.action === 'close'),
+  txt(moved.r),
+);
+b.stopBrowser(me.id);
+await sleep(300);
+t('at the end of the turn its tabs are closed in your Chrome', calls().filter((c) => c.name === 'browser_tabs' && c.args.action === 'close').length >= 2);
+const fresh2 = await answered(call('browser_navigate', { url: 'http://93.184.215.14/' }, me), 'approve');
+t('a new turn asks again', fresh2.asked?.tool === 'browser:chrome-look');
+b.stopBrowser(me.id);
+state.settings.browser = { mode: 'chrome', headed: false, profile: 'Profile 12', connect: 'ask' };
+b.clearToken();
+t('“ask in Chrome each time” needs no token', b.browserProblem() === null && !fs.existsSync(tokenFile));
+state.settings.browser = { mode: 'chrome', headed: false, profile: 'Profile 12', connect: 'token' };
+t('“without asking” does', /token/.test(b.browserProblem() ?? ''));
+b.saveToken('abcDEF123_-abcDEF123_-xyz');
+state.settings.browser.profile = 'Gone';
+b.setBrowserCommand([process.execPath, fake], chromeFile, 1500);
+const gone = await answered(call('browser_navigate', { url: 'http://93.184.215.14/' }, me), 'approve');
+t('a profile that never connects says what to check, not just “no answer”', gone.r.isError && /“Gone” profile .* still exists .*Playwright Extension/.test(txt(gone.r)), txt(gone.r));
+b.stopBrowser(me.id);
 
 console.log(fails ? `\n${fails} failed` : '\nall passed');
 process.exit(fails ? 1 : 0);

@@ -4718,3 +4718,21 @@ a.btn {
   flex-direction: column;
   gap: 6px;
 }
+.browser-chrome {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.browser-steps {
+  padding-left: 18px;
+}
+.browser-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.browser-row input {
+  flex: 1;
+  min-width: 160px;
+}

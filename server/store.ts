@@ -107,7 +107,7 @@ const defaultSettings: Settings = {
   memoryReview: { on: true, at: '06:30' },
   resumeAfterRestart: true,
   checkUpdates: true,
-  browser: { mode: 'off', headed: false },
+  browser: { mode: 'off', headed: false, profile: '', connect: 'token' },
   quietHours: { on: false, from: '22:00', to: '07:00', approvals: 'through' },
   setupDoneAt: 0,
 };

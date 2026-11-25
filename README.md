@@ -481,7 +481,22 @@ Agents normally read web pages as text. With **Settings › Browser** on (**Fres
   - Tools a page offers the agent itself.
   - Files outside the project folder.
   - Agents are also told never to sign in, pay or solve a CAPTCHA.
-- **How it's built:** Microsoft's Playwright MCP (`@playwright/mcp`, pinned to an exact version) runs one process per agent with an isolated profile. Agents only reach it through Chief's proxy at `/mcp/browser/<agent token>`, and none of Chief's environment (keys, tokens) is passed to it. Page outlines come back in the result, trimmed (shorter for local models), and screenshots are saved under the project's `.browser` folder. Tests: `server/browser.test.ts`.
+### Your Chrome
+
+**Your Chrome** gives agents your own Google Chrome instead, signed in as you, for jobs that need an account you're logged in to. What an agent clicks or sends there is really done, so it asks more:
+
+- **Setup:** use a separate Chrome profile with only the sites you want agents to use signed in. In that profile install Microsoft's [Playwright Extension](https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm) (look-alikes such as "Playwright CRX" won't work), then put the last part of its Profile Path from `chrome://version` (for example "Profile 12") in Settings › Browser. **Test** checks it connects.
+- **Connecting:** **Without asking** uses the extension's token (from its Manage clients page; Chief keeps it in `~/.chief/browser.json`, readable only by you). **Ask in Chrome each time** shows a page in Chrome to allow each connection.
+- **What asks:**
+  - **Seeing a website:** before an agent first opens it in a job. A link or redirect to a new site asks too; a no closes that tab and the agent never gets the page.
+  - **Clicking and typing:** before the first on each site in a job.
+  - **Uploads, and password or card fields:** every time.
+  - There's no "always allow" in your Chrome: each job asks again.
+- **Tabs:** each agent's tabs sit in their own tab group ("Chief · agent name") and close when its turn ends. It can't see your other tabs.
+- The same **Never** list applies, and agents are told never to send, post, buy, delete or change settings unless the job asked for exactly that.
+- If the profile name is wrong or the profile was deleted, Chrome opens an empty profile without the extension and nothing connects; Chief then says to check the profile and the extension.
+
+**How it's built:** Microsoft's Playwright MCP (`@playwright/mcp`, pinned to an exact version) runs one process per agent, with an isolated profile or (in Your Chrome) through the extension. Agents only reach it through Chief's proxy at `/mcp/browser/<agent token>`, and none of Chief's environment (keys, tokens) is passed to it. Page outlines come back in the result, trimmed (shorter for local models), and screenshots are saved under the project's `.browser` folder. Tests: `server/browser.test.ts`.
 
 ## Watch list
 
