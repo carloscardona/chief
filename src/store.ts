@@ -7,9 +7,12 @@ interface Store {
   /** Text the agent is typing right now, before the full message lands. */
   streaming: Record<string, string>;
   connected: boolean;
+  /** The server won't answer this page without its key (server/uiKey.ts). pair: a device that can
+   *  pair with a code from the Mac. */
+  locked: { pair: boolean } | null;
 }
 
-let store: Store = { app: null, events: {}, streaming: {}, connected: false };
+let store: Store = { app: null, events: {}, streaming: {}, connected: false, locked: null };
 const subs = new Set<() => void>();
 const set = (patch: Partial<Store>) => {
   store = { ...store, ...patch };
@@ -46,7 +49,11 @@ export function connect() {
     // Anything we were showing may have moved on while disconnected.
     for (const id of new Set(['pm', ...Object.keys(store.events)])) loadEvents(id);
   };
-  es.onerror = () => set({ connected: false });
+  es.onerror = () => {
+    set({ connected: false });
+    void checkLocked();
+  };
+  void checkLocked();
   es.addEventListener('state', (m) => set({ app: JSON.parse((m as MessageEvent).data) }));
   es.addEventListener('event', (m) => {
     const ev: AgentEvent = JSON.parse((m as MessageEvent).data);
@@ -64,6 +71,21 @@ export function connect() {
     const { agentId } = JSON.parse((m as MessageEvent).data);
     set({ events: { ...store.events, [agentId]: [] }, streaming: { ...store.streaming, [agentId]: '' } });
   });
+}
+
+/** Whether the server turned this page away for want of a key (after a restart, say). */
+async function checkLocked() {
+  try {
+    const res = await fetch('/api/state', { method: 'HEAD' });
+    if (res.status === 401) {
+      const why = await fetch('/api/state')
+        .then((r) => r.json())
+        .catch(() => ({}));
+      set({ locked: { pair: !!why.pair } });
+    } else if (res.ok && store.locked) set({ locked: null });
+  } catch {
+    /* Chief is restarting */
+  }
 }
 
 export async function api(method: 'POST' | 'DELETE', path: string, body?: unknown) {

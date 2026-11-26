@@ -138,6 +138,47 @@ li,
   place-items: center;
   color: var(--text-3);
 }
+.locked {
+  height: 100%;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 16px;
+  padding: 24px 16px;
+  max-width: 26em;
+  margin: 0 auto;
+  text-align: center;
+}
+.locked h2 {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 17px;
+  margin: 0 0 6px;
+}
+.locked p {
+  color: var(--text-2);
+  margin: 0 0 12px;
+}
+.locked form {
+  display: grid;
+  gap: 10px;
+}
+.locked input {
+  text-align: center;
+  font-size: 20px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.pair-code {
+  display: block;
+  color: var(--accent);
+}
+.pair-code b {
+  font-family: var(--mono, ui-monospace, monospace);
+  letter-spacing: 0.08em;
+}
 .offline {
   position: fixed;
   top: 12px;

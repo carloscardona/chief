@@ -79,8 +79,12 @@ You'll need Node.js and the [Claude Code](https://docs.claude.com/en/docs/claude
 npm install
 claude auth login                 # once, if `claude auth status` says you're not signed in
 npm i -g @openai/codex && codex login   # optional: enables Codex agents
-npm run dev                       # http://localhost:4477
+npm run dev                       # prints a link to open: http://localhost:4477/?key=…
 ```
+
+Open the link it prints, not plain `localhost:4477`: the key in it is how Chief knows the page is
+yours (see *Who can reach Chief* below). A new key is made each time Chief starts, so after a
+restart open the new link. The Mac app does this for you.
 
 `npm run demo` starts it with simulated agents (no subscription usage) on port 4487, which is handy
 for trying the interface. Demo mode never asks your real Tailscale: it shows a made-up address
@@ -518,6 +522,13 @@ Tailscale account the Mac is signed in with, and only from devices you've allowe
 your account (a server, a bot) are refused and listed under **Settings › Phone › Devices**, where
 you can allow them. Its internal agent controls are refused over that address.
 
+Each device is **paired** once. Allowing a device (or pressing **Pair** next to it) shows a code
+such as `K7QM-3XPA` on the Mac for 10 minutes. The device shows **Pair this device**: type the code
+there and it keeps its own key from then on. Five wrong tries drop the code. Pairing is needed
+because the headers a phone's requests arrive with could be faked by a program on the Mac; the code
+proves you're holding the device. Devices allowed before pairing existed are listed as *not paired
+yet*: press **Pair** once for each.
+
 1. Turn on HTTPS for your tailnet (Tailscale admin console › DNS › HTTPS Certificates).
 2. In Chief: **Settings › Phone › Turn on phone access** (runs `tailscale serve --bg`; it stays on
    across restarts).
@@ -591,7 +602,8 @@ Chief keeps a log of past jobs on this Mac (`~/.chief/jobs.jsonl`), so what a jo
 
 ## Security notes
 
-- **Who can reach Chief:** Chief listens on 127.0.0.1 only. It refuses requests from other websites (it checks the Host and Origin headers, and writes must be JSON). From other devices, only your Tailscale account on devices you've allowed gets in.
+- **Who can reach Chief:** Chief listens on 127.0.0.1 only. It refuses requests from other websites (it checks the Host and Origin headers, and writes must be JSON). From other devices, only your Tailscale account on devices you've allowed and paired gets in.
+- **Other programs on this Mac can't use Chief:** being on this Mac isn't enough, because a script an agent runs (an npm script, a test) is on this Mac too and could otherwise approve its own blocked step. Every API call needs a key made fresh each time Chief starts. The Mac app makes it and hands it to the server on its input, never in arguments, the environment, a file or the log, which other programs could read. The page gets it once and keeps it as a cookie only the browser holds; the app's own calls send it as a header, and files you open from Chief are fetched by the app with it. A server started by hand (`npm run dev`) makes its own and prints a link with it. Without the key the page says to open Chief from the Mac app. The only call open without it is `/api/idle`, which says how many agents are running or queued and how many approvals wait, with no details. Tests: `server/uiKey.test.ts`.
 - **Programs on this Mac, Chief's own agents included, run as you and could call Chief's API too.** Two guards cover that:
   - **Agents ask first:** an agent's command, or code it writes, that mentions Chief's address or port waits for your OK, whatever language it's in. It's a tripwire: code that builds the address in pieces could get past it.
   - **Turning safety off needs a yes on the Mac's screen:** setting approvals to off, or agents to Unrestricted, opens a dialog there, from the app or the phone. Agents can't answer it, because driving other apps (osascript) always asks you first.
@@ -632,6 +644,7 @@ Project folders themselves aren't copied. `README.txt` in each backup says how t
 | `server/notify.ts` | Desktop notifications (and a `notify` bus event other channels can use) |
 | `scripts/autostart.sh` | Run Chief at login with launchd |
 | `server/tailnet.ts` | Tailscale address, owner check, `tailscale serve` on/off |
+| `server/uiKey.ts` | Who may use the API: this launch's key on this Mac, a paired key on each device; with `uiKey.test.ts` |
 | `server/push.ts` | Phone notifications (Web Push) |
 | `server/approvals.ts` | The approval inbox: hook decisions, the approval tool, your answers |
 | `server/policy.ts` | Which steps need your yes (with `policy.test.ts`) |

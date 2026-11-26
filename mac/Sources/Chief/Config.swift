@@ -14,15 +14,24 @@ enum Config {
     static var base: URL { URL(string: "http://127.0.0.1:\(port)")! }
     static let home: String = ProcessInfo.processInfo.environment["CHIEF_HOME"] ?? (NSHomeDirectory() + "/.chief")
     static var logFile: String { home + "/logs/chief.log" }
+    /// This launch's key for Chief's API: made when the app starts the server and handed to it on
+    /// its input. Anything else on this Mac (a script an agent runs) doesn't have it.
+    static var key = ""
     /// The old start-at-login service the app replaces.
     static let launchdLabel = "local.chief"
     static var launchdPlist: String { NSHomeDirectory() + "/Library/LaunchAgents/\(launchdLabel).plist" }
 }
 
-/// Small calls to Chief's own API (it only accepts JSON from this Mac).
+/// Small calls to Chief's own API (it only accepts JSON from this Mac, with this launch's key).
 enum API {
-    static func post(_ path: String, _ body: [String: Any] = [:], done: ((Data?, Int) -> Void)? = nil) {
+    static func request(_ path: String) -> URLRequest {
         var req = URLRequest(url: Config.base.appendingPathComponent("api").appendingPathComponent(path))
+        req.setValue(Config.key, forHTTPHeaderField: "X-Chief-Key")
+        return req
+    }
+
+    static func post(_ path: String, _ body: [String: Any] = [:], done: ((Data?, Int) -> Void)? = nil) {
+        var req = request(path)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)
@@ -33,10 +42,20 @@ enum API {
         }.resume()
     }
 
-    /// Whether something answers on Chief's port right now.
+    /// Whether something answers on Chief's port right now (no key needed).
     static func isUp(_ done: @escaping (Bool) -> Void) {
-        var req = URLRequest(url: Config.base.appendingPathComponent("api/state"))
+        var req = URLRequest(url: Config.base.appendingPathComponent("api/idle"))
         req.timeoutInterval = 1.5
+        URLSession.shared.dataTask(with: req) { _, res, _ in
+            let ok = ((res as? HTTPURLResponse)?.statusCode ?? 0) == 200
+            DispatchQueue.main.async { done(ok) }
+        }.resume()
+    }
+
+    /// Whether the server answering takes this launch's key (one the app didn't start doesn't).
+    static func keyWorks(_ done: @escaping (Bool) -> Void) {
+        var req = request("state")
+        req.timeoutInterval = 3
         URLSession.shared.dataTask(with: req) { _, res, _ in
             let ok = ((res as? HTTPURLResponse)?.statusCode ?? 0) == 200
             DispatchQueue.main.async { done(ok) }

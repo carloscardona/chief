@@ -182,7 +182,7 @@ export function PhoneSettings({
 /** Which devices on your Tailscale account may open Chief. */
 function Devices({ app }: { app: AppState }) {
   const s = app.settings;
-  const act = (id: string, action: 'allow' | 'remove' | 'dismiss') => api('POST', `/devices/${encodeURIComponent(id)}`, { action });
+  const act = (id: string, action: 'allow' | 'pair' | 'remove' | 'dismiss') => api('POST', `/devices/${encodeURIComponent(id)}`, { action });
   const ago = (t?: number) => (t ? new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'never');
   return (
     <div className="devices-box">
@@ -200,9 +200,19 @@ function Devices({ app }: { app: AppState }) {
             <span>
               {d.name}{' '}
               <small>
-                {d.os} · last used {ago(d.lastSeen)}
+                {d.os} · {d.keyHash ? `last used ${ago(d.lastSeen)}` : 'not paired yet'}
               </small>
+              {app.pairCodes?.[d.id] && (
+                <small className="pair-code">
+                  On {d.name}, type <b>{app.pairCodes[d.id]}</b> (for 10 minutes)
+                </small>
+              )}
             </span>
+            {!app.pairCodes?.[d.id] && (
+              <button className="btn ghost small" onClick={() => act(d.id, 'pair')} title="Show a code to type on this device">
+                {d.keyHash ? 'Pair again' : 'Pair'}
+              </button>
+            )}
             <button className="icon-btn ghost" title="Remove access" onClick={() => confirm(`Stop ${d.name} from opening Chief?`) && act(d.id, 'remove')}>
               <Trash2 size={13} />
             </button>
@@ -233,7 +243,10 @@ function Devices({ app }: { app: AppState }) {
           </ul>
         </>
       )}
-      <p className="hint">Other devices on your Tailscale account, such as servers or bots, are refused until you allow them here.</p>
+      <p className="hint">
+        Other devices on your Tailscale account, such as servers or bots, are refused until you allow them here. Each device is paired once: allowing it shows a code to type on it, so a program on
+        this Mac can’t pretend to be your phone.
+      </p>
     </div>
   );
 }

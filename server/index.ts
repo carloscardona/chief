@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes } from 'node:crypto';
 import express from 'express';
-import type { AgentEvent, RealProvider } from '../shared/types.ts';
+import type { AgentEvent, Device, RealProvider } from '../shared/types.ts';
 import { ALL_PROVIDERS, cleanModelPrefs, resetOffDefaults, validModelId } from '../shared/models.ts';
 import { addEvent, bus, changed, flush, loadProblem, readEvents, state, HOME } from './store.ts';
 import { botRoutes, newKey, turnOff } from './bot.ts';
@@ -57,6 +57,7 @@ import { skillRouter, watchRouter } from './listRoutes.ts';
 import { fromOwner, isOwner, refreshTailnet, selfId, setServing, tailnet, whois, type Who } from './tailnet.ts';
 import { notify } from './notify.ts';
 import { addDevice, publicKey, pushTest, removeDevice, startPush } from './push.ts';
+import { cancelPairing, deviceCookie, keyGate, newKey as newUiKey, pair, pairCodes, readKeyFromInput, setUiKey, startPairing, uiKey } from './uiKey.ts';
 import { agentForToken, decide, gateRpc, hookDecision, onApprovalAsked, prepareEdit, setBase } from './approvals.ts';
 
 const PORT = Number(process.env.PORT) || 4477;
@@ -196,6 +197,7 @@ app.use(async (req, res, next) => {
   const host = (req.headers.host ?? '').toLowerCase();
   const proxied = PROXY_HEADERS.some((h) => req.headers[h] != null);
   let remote = false;
+  let device: Device | undefined;
   if (proxied) {
     const d = await deviceAllowed(req).catch(() => ({ ok: false as const, who: undefined }));
     if (!d.ok) {
@@ -203,6 +205,8 @@ app.use(async (req, res, next) => {
       return void res.status(403).end();
     }
     remote = true;
+    device = state.settings.trustedDevices.find((x) => x.id === d.who?.id);
+    res.locals.device = device;
   } else if (!LOCAL_HOST.test(host)) return void res.status(403).end();
   if (remote && (req.path.startsWith('/mcp/') || req.path.startsWith('/hook/'))) return void res.status(403).end();
   res.locals.remote = remote;
@@ -216,6 +220,9 @@ app.use(async (req, res, next) => {
     }
     if (o !== host && !(remote && o === tailnet.host.toLowerCase())) return void res.status(403).end();
   }
+  // Being on this Mac isn't enough (an agent's script is too): the API needs this launch's key,
+  // or on a device, the key it got when it was paired (uiKey.ts).
+  if (keyGate(req, res, remote, device)) return;
   // A page on another site can post forms and plain text here, but not JSON and not a custom
   // header (both need a preflight, which this server never answers). Changes must carry one.
   const forgeable = !req.is('application/json') && req.headers['x-chief-upload'] !== '1';
@@ -269,6 +276,24 @@ const wrap = (fn: (req: express.Request, res: express.Response) => unknown) => a
 };
 
 app.get('/api/state', (_req, res) => void res.json(state));
+// Whether Chief is busy, with no details: open without a key, for scripts that restart it.
+app.get('/api/idle', (_req, res) => {
+  const n = (s: string) => state.agents.filter((a) => a.status === s).length;
+  res.json({ running: n('running'), queued: n('queued'), approvals: state.approvals.filter((a) => a.status === 'pending').length });
+});
+// A device types the code shown on the Mac and gets its own key, kept as a cookie.
+app.post(
+  '/api/pair',
+  wrap((req, res) => {
+    const device = res.locals.device as Device | undefined;
+    if (!res.locals.remote) throw new Error('This Mac doesn’t need pairing: open Chief from the Mac app.');
+    if (!device) throw new Error('Allow this device on your Mac first, in Settings › Phone › Devices.');
+    const key = pair(device, String(req.body?.code ?? ''));
+    res.setHeader('Set-Cookie', deviceCookie(key));
+    state.pairCodes = pairCodes();
+    changed();
+  }),
+);
 
 /** Mac app windows listening right now (that show notifications themselves). */
 let macClients = 0;
@@ -830,16 +855,27 @@ app.post(
     const id = req.params.id;
     const s = state.settings;
     const action = req.body?.action;
+    // Allowing a device (or pairing it again) shows a code to type on it; it's in until then.
+    const code = () => {
+      startPairing(id);
+      setTimeout(() => ((state.pairCodes = pairCodes()), changed()), 10 * 60_000 + 1000).unref();
+    };
     if (action === 'allow') {
       const r = state.deviceRequests.find((d) => d.id === id);
       if (!r) throw new Error('No such device request');
       if (!s.trustedDevices.some((d) => d.id === id)) s.trustedDevices.push({ id, name: r.name, os: r.os, at: Date.now() });
       state.deviceRequests = state.deviceRequests.filter((d) => d.id !== id);
+      code();
+    } else if (action === 'pair') {
+      if (!s.trustedDevices.some((d) => d.id === id)) throw new Error('No such device');
+      code();
     } else if (action === 'remove') {
       s.trustedDevices = s.trustedDevices.filter((d) => d.id !== id);
+      cancelPairing(id);
     } else if (action === 'dismiss') {
       state.deviceRequests = state.deviceRequests.filter((d) => d.id !== id);
-    } else throw new Error('action must be allow, remove or dismiss');
+    } else throw new Error('action must be allow, pair, remove or dismiss');
+    state.pairCodes = pairCodes();
     changed();
   }),
 );
@@ -978,6 +1014,10 @@ if (prod) {
   app.use(vite.middlewares);
 }
 
+// This launch's key: from the Mac app, on the server's input, or made here and shown as a link.
+const keyFromApp = process.env.CHIEF_MAC_APP === '1' && !process.stdin.isTTY ? await readKeyFromInput(process.stdin) : '';
+setUiKey(keyFromApp || newUiKey());
+
 server.listen(PORT, HOST, () => {
   if (loadProblem) {
     addEvent('pm', { kind: 'notice', text: loadProblem });
@@ -994,7 +1034,13 @@ server.listen(PORT, HOST, () => {
   setTimeout(resumePM, 3000).unref();
   // Agents a restart interrupted carry on (Settings › Models › Resume agents after a restart).
   setTimeout(() => resumeInterrupted(), 4000).unref();
-  console.log(`\n  Chief is running at http://localhost:${PORT}${state.mock ? '  (mock providers)' : ''}\n  Data: ${HOME}\n`);
+  // The Mac app's output goes to a log file anyone on this Mac can read, so its key is never printed.
+  const open = keyFromApp
+    ? `http://localhost:${PORT} (in the Chief app)`
+    : process.env.CHIEF_MAC_APP === '1'
+      ? `http://localhost:${PORT}, but the Mac app didn’t send its key: update the app`
+      : `http://localhost:${PORT}/?key=${uiKey()}\n  Open that link: the key in it is how Chief knows it's you.`;
+  console.log(`\n  Chief is running${state.mock ? ' (mock providers)' : ''} at ${open}\n  Data: ${HOME}\n`);
 });
 
 server.on('error', (e: NodeJS.ErrnoException) => {

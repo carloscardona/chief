@@ -38,8 +38,10 @@ version, plus what tends to go wrong.
 
 The developer Mac app (`~/Applications/Chief.app`) runs the server from this folder on port 4477.
 
-- First check it's idle: `curl -s localhost:4477/api/state` shows no running or queued agents and
-  no pending approvals.
+- First check it's idle: `curl -s localhost:4477/api/idle` shows `running`, `queued` and
+  `approvals` all 0. (The rest of the API needs the app's key, so `/api/state` answers 401.)
+- Manual checks of the UI: `npm run demo` and `npm run dev` print a link with a key; open that,
+  not the bare address.
 - Server-only change: `kill -TERM` the process listening on 4477; the app starts it again.
 - Swift change: quit the app (`kill -TERM $(pgrep -x Chief)`; wait with `pgrep -x Chief`, not
   `pgrep -f`, which matches the waiting command itself), then `npm run mac` and

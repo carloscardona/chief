@@ -10,6 +10,7 @@ import { AgentDrawer } from './AgentDrawer';
 import { SettingsModal } from './Settings';
 import { PlaybooksModal } from './Playbooks';
 import { Resizer, usePanels, useWindowDrag } from './layout';
+import { Locked } from './Locked';
 
 /** When each project's conversation was last looked at, on this device. */
 const SEEN = 'chief.threadSeen';
@@ -32,6 +33,7 @@ function markSeen(id: string) {
 export function App() {
   const app = useStore((s) => s.app);
   const connected = useStore((s) => s.connected);
+  const locked = useStore((s) => s.locked);
   const [projectId, setProjectId] = useState<string | null>(null);
   const [agentId, setAgentId] = useState<string | null>(null);
   const [settings, setSettings] = useState(false);
@@ -74,6 +76,7 @@ export function App() {
     if (app && agentId && !app.agents.some((a) => a.id === agentId)) setAgentId(null);
   }, [app, projectId, agentId]);
 
+  if (locked) return <Locked pair={locked.pair} />;
   if (!app) return <div className="boot">Connecting to Chief…</div>;
 
   // A new install starts with the setup screen (Settings › Run setup again brings it back).

@@ -668,6 +668,8 @@ export interface Device {
   /** Trusted: when it was allowed. Asking: when it first tried. */
   at: number;
   lastSeen?: number;
+  /** Set once the device is paired with a code from the Mac: the hash of the key it keeps. */
+  keyHash?: string;
 }
 
 /** Chief on this Mac's Tailscale address, for the phone. */
@@ -798,6 +800,8 @@ export interface AppState {
   remote: RemoteInfo;
   /** Devices on the user's tailnet that tried to open Chief but aren't allowed (yet). */
   deviceRequests: Device[];
+  /** Pairing codes waiting to be typed on a device, by device id. Never saved. */
+  pairCodes: Record<string, string>;
   /** This Mac's own Tailscale device id; it is always allowed. */
   thisDevice: string;
   /** Connectors that are switched on and were found connected in the user's Claude account. */

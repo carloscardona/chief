@@ -1,4 +1,5 @@
 import Foundation
+import Security
 
 /// Runs Chief's server (the app's own Node and `app/server/index.mjs`, or for a developer build
 /// `node … tsx server/index.ts` in the project folder), restarts it if it stops on its own, and
@@ -86,8 +87,15 @@ final class ServerProcess {
             guard let self else { return }
             if up && !waitForPortFree {
                 self.adoptedPid = self.listenerPid()
-                self.mode = self.adoptedPid != nil ? .running : .adopted
-                self.watchAdopted()
+                // A server the app didn't start has a key the app doesn't know: start it again.
+                API.keyWorks { works in
+                    if works || self.adoptedPid == nil {
+                        self.mode = self.adoptedPid != nil ? .running : .adopted
+                        self.watchAdopted()
+                    } else {
+                        self.stop { self.mode = .stopped; self.launch() }
+                    }
+                }
                 return
             }
             if up {
@@ -141,6 +149,11 @@ final class ServerProcess {
         p.environment = env
         p.standardOutput = log
         p.standardError = log
+        // This launch's key, on the server's input: not in its arguments or environment, which
+        // other programs on this Mac can read, and not in the log.
+        Config.key = Self.makeKey()
+        let input = Pipe()
+        p.standardInput = input
         p.terminationHandler = { [weak self] proc in
             DispatchQueue.main.async { self?.ended(proc) }
         }
@@ -150,6 +163,8 @@ final class ServerProcess {
             mode = .failed("Couldn’t start Chief: \(error.localizedDescription)")
             return
         }
+        input.fileHandleForWriting.write(Data((Config.key + "\n").utf8))
+        try? input.fileHandleForWriting.close()
         process = p
         startedAt = Date()
         stopping = false
@@ -263,6 +278,12 @@ final class ServerProcess {
             self?.mode = .stopped
             self?.ensureRunning()
         }
+    }
+
+    private static func makeKey() -> String {
+        var bytes = [UInt8](repeating: 0, count: 32)
+        _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        return Data(bytes).base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
     }
 
     var isOurs: Bool { process?.isRunning == true || adoptedPid != nil }

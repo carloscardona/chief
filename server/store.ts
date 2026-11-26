@@ -211,6 +211,7 @@ function load(): AppState {
     connectorsReady: [],
     connectorCatalog: [],
     deviceRequests: [],
+    pairCodes: {},
     thisDevice: '',
     mock: MOCK,
   };
@@ -261,6 +262,7 @@ function writeState() {
     connectorsReady: _c,
     connectorCatalog: _cc,
     deviceRequests: _d,
+    pairCodes: _pc,
     thisDevice: _t,
     bot: _b,
     botWebhook: _w,

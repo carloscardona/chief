@@ -26,6 +26,7 @@ final class ChiefWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUID
     private let messages = PageMessages()
     var onClose: (() -> Void)?
     private var loadedOnce = false
+    private var loadedKey = ""
 
     override init() {
         let cfg = WKWebViewConfiguration()
@@ -60,12 +61,17 @@ final class ChiefWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUID
     func load(_ path: String? = nil) {
         var url = Config.base
         if let p = path, let u = URL(string: p, relativeTo: Config.base) { url = u.absoluteURL }
-        web.load(URLRequest(url: url))
+        // The key goes in once; the server keeps it as this page's cookie and takes it out of the address.
+        var comps = URLComponents(url: url, resolvingAgainstBaseURL: false)!
+        comps.queryItems = (comps.queryItems ?? []) + [URLQueryItem(name: "key", value: Config.key)]
+        web.load(URLRequest(url: comps.url ?? url))
         loadedOnce = true
+        loadedKey = Config.key
     }
 
     func reloadIfNeeded() {
-        if !loadedOnce || web.url == nil || web.url?.host != "127.0.0.1" { load() }
+        // After a restart the server has a new key, so the page needs it again.
+        if !loadedOnce || web.url == nil || web.url?.host != "127.0.0.1" || loadedKey != Config.key { load() }
     }
 
     func show(_ path: String? = nil) {
@@ -94,16 +100,32 @@ final class ChiefWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUID
         // Files (an agent's PDF, an attachment) open in the browser, which can show or save them: in
         // this window there would be no way back to the chat.
         if ours && !Self.isFile(url) { return decisionHandler(.allow) }
-        NSWorkspace.shared.open(url)
+        if Self.isFile(url) { openFile(url) } else { NSWorkspace.shared.open(url) }
         decisionHandler(.cancel)
     }
 
     // target="_blank" links: open in the browser, or in this window if they're Chief's own.
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         if let url = action.request.url {
-            if url.host == "127.0.0.1" && !Self.isFile(url) { web.load(URLRequest(url: url)) } else { NSWorkspace.shared.open(url) }
+            if Self.isFile(url) { openFile(url) } else if url.host == "127.0.0.1" { web.load(URLRequest(url: url)) } else { NSWorkspace.shared.open(url) }
         }
         return nil
+    }
+
+    /// The browser doesn't have Chief's key, so the app fetches the file itself (with the key) and
+    /// opens the copy with whatever app shows that kind of file.
+    private func openFile(_ url: URL) {
+        var req = URLRequest(url: url)
+        req.setValue(Config.key, forHTTPHeaderField: "X-Chief-Key")
+        URLSession.shared.downloadTask(with: req) { tmp, res, _ in
+            guard let tmp, (res as? HTTPURLResponse)?.statusCode == 200 else { return }
+            let name = res?.suggestedFilename ?? url.lastPathComponent
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("Chief-\(UUID().uuidString)")
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let dest = dir.appendingPathComponent(name)
+            try? FileManager.default.moveItem(at: tmp, to: dest)
+            DispatchQueue.main.async { NSWorkspace.shared.open(dest) }
+        }.resume()
     }
 
     /** A file Chief serves (`/api/files?path=…`), not a page of the app. */

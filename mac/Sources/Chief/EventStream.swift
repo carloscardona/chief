@@ -50,6 +50,7 @@ final class EventStream: NSObject, URLSessionDataDelegate {
         comps.queryItems = [URLQueryItem(name: "client", value: "mac"), URLQueryItem(name: "notify", value: notifies ? "1" : "0")]
         var req = URLRequest(url: comps.url!)
         req.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+        req.setValue(Config.key, forHTTPHeaderField: "X-Chief-Key")
         task = session.dataTask(with: req)
         task?.resume()
     }
