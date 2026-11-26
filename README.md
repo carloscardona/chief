@@ -169,7 +169,7 @@ the agent's drawer, and as a notification on your Mac and phone. Approve, declin
 commands) *always allow here* for that exact command in that project. If nobody answers in time
 (30 minutes by default), the step is skipped; the agent says so and Chief is told. Everything
 else is still decided by the autonomy level (Balanced: Claude Code's own judgement). Codex agents
-never ask: see *How much agents may do on their own* under Settings.
+ask by having a blocked step retried: see *How much agents may do on their own* under Settings.
 
 Agents are told to make PDFs without installing anything: they write the page as HTML and print
 it with Chrome (or turn plain text into a PDF with macOS's own `cupsfilter`), so a PDF request
@@ -178,7 +178,9 @@ doesn't end in an approval to install a library.
 How: each Claude agent runs with a pre-command check (a Claude Code hook) that asks Chief's rules
 (`server/policy.ts`, tests in `server/policy.test.ts`), and its permission requests go to Chief's
 approval tool, which holds the request until you answer. This also applies on Unrestricted.
-Codex agents can't pause to ask, so Chief prefers Claude agents for risky work.
+Codex agents get the same rules through a Codex hook, except on Unrestricted; since Codex can't
+pause, a step that needs your OK is blocked until you answer and Codex tries it again (see
+*How much agents may do on their own*). Chief prefers Claude agents for work with several risky steps.
 
 **Changes through connectors** (sending email, changing events, adding records, posting…) work
 the same way: Chief starts an agent with `<connector>:edit` access, and each change waits for
@@ -558,13 +560,16 @@ Connectors, Skills, Bots and n8n save as you make each change, and their footer 
   (`2>/dev/null`, `2>&1`) doesn't. When unsure, it asks. Changing anything inside `.git` (its
   config or hooks) always asks, since that can make a plain `git status` run another program.
   Tests: `server/policy.test.ts`.
-  Chief's approvals don't cover **Codex** agents: `codex exec` has nobody to ask, and Chief can't
-  check Codex's commands. So on *Careful* a Codex agent can only read (a read-only sandbox: it
-  can't change any file, and is told to put the changes it would make in its report), and on
-  *Balanced* it edits and runs commands inside its workspace without asking. A writable sandbox
-  limits where Codex writes, not what it does there: `git reset --hard` or `rm -rf src` would run
-  unasked, which Careful promises can't happen. Chief gives jobs that change files on Careful to
-  Claude. Tests: `server/guards.test.ts`.
+  **Codex** agents ask too, in their own way. Codex can't hold a step while you decide (it gives
+  up on a call after about a minute), so Chief adds a hook to every Codex run that checks each
+  shell command and file edit with the same rules as Claude agents. A step that needs your OK is
+  put in **Waiting for you** and blocked at once; Codex is told to carry on (or wait a minute)
+  and try the same step again, and that retry gets your answer: it runs once if you approved (as
+  you changed it, if you did), and is refused if you declined. "Always allow here" works as for
+  Claude. If the hook can't reach Chief, the step is refused, and Codex's own sandbox stays on
+  as a second line (OpenAI calls hooks a guardrail, not a complete boundary). With **Don't ask**,
+  nothing can check Codex's commands, so on *Careful* a Codex agent can only read. Tests:
+  `server/codexGate.test.ts`.
 - **Agents working at once** — extra agents wait in a queue.
 - **Desktop notifications** — *Scheduled* (reminders and scheduled runs; the default), *Everything*
   (also when Chief reports on finished agents), or *Off*.
@@ -662,6 +667,7 @@ Project folders themselves aren't copied. `README.txt` in each backup says how t
 | `server/notify.ts` | Desktop notifications (and a `notify` bus event other channels can use) |
 | `scripts/autostart.sh` | Run Chief at login with launchd |
 | `server/tailnet.ts` | Tailscale address, owner check, `tailscale serve` on/off |
+| `server/codexGate.ts` | Approvals for Codex agents: blocked steps get your answer when Codex retries them |
 | `server/procTree.ts` | What Stop must reach: an agent's process groups, and programs it left behind without a parent in its folder |
 | `server/stop.test.ts` | Stop kills an agent's leftover programs, and turns end even when one holds the output |
 | `server/workerEnv.ts` | What an agent's process sees of Chief's environment (an allowlist); with `workerEnv.test.ts` |

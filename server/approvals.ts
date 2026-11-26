@@ -58,13 +58,15 @@ export function connectorsUrlFor(agent: Agent): string | null {
 }
 
 /** What a worker needs to route permission requests to Chief. Empty when approvals are off. */
-export function gateFor(agent: Agent): { gateUrl: string; hookCommand: string } | null {
+export function gateFor(agent: Agent): { gateUrl: string; hookCommand: string; codexHookUrl: string } | null {
   if (state.settings.approvals === 'off' || !base || agent.role !== 'worker') return null;
   const t = tokenFor(agent.id);
   return {
     gateUrl: `${base}/mcp/gate/${t}`,
     // Fast and dependency-free: Claude Code pipes the tool call in, Chief answers with a hook decision.
     hookCommand: `curl -s --max-time 10 -X POST -H 'Content-Type: application/json' --data-binary @- ${base}/hook/${t}`,
+    // Codex's hook (codexGate.ts): blocked steps wait for a retry instead of the user.
+    codexHookUrl: `${base}/hook/codex/${t}`,
   };
 }
 

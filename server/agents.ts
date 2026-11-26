@@ -980,7 +980,7 @@ function startTurn(agent: Agent, message: string, retried = false) {
       localBaseUrl: state.settings.localBaseUrl,
       hosted: agent.provider === 'openrouter' ? openrouterRun() : undefined,
       // Chief reads email and calendar itself; a worker only gets what it was granted, and only on Claude.
-      gate: agent.provider === 'codex' || agent.quick ? null : gateFor(agent),
+      gate: agent.quick ? null : gateFor(agent),
       n8nUrl: agent.provider === 'claude' ? n8nProxyFor(agent) : null,
       browserUrl: agent.quick ? null : browserProxyFor(agent),
       quick: agent.quick ? { json: agent.quick.json } : undefined,

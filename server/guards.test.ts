@@ -227,10 +227,17 @@ t('Careful and Balanced differ for Codex', flag(codex('edits'), '--sandbox') !==
 t('Unrestricted Codex: no sandbox, as the setting says', codex('full').includes('--dangerously-bypass-approvals-and-sandbox'));
 t('Chief itself on Codex stays read-only', flag(codex('edits', 'pm'), '--sandbox') === 'read-only' && flag(codex('auto', 'pm'), '--sandbox') === 'read-only');
 state.settings.autonomy = 'edits';
+state.settings.approvals = 'off';
 const { workerSystem } = await import('./prompts.ts');
 const careful = workerSystem({ id: 'ag_c', role: 'worker', provider: 'codex', name: 'x', prompt: 'x' } as any);
-t('a Careful Codex worker is told it can’t change files', /can.t change any file/.test(careful));
+t('with approvals off, a Careful Codex worker is told it can’t change files', /can.t change any file/.test(careful));
 t('…a Claude worker isn’t', !/can.t change any file/.test(workerSystem({ id: 'ag_d', role: 'worker', provider: 'claude', name: 'x', prompt: 'x' } as any)));
+state.settings.approvals = 'risky';
+t(
+  'with approvals on, a Careful Codex worker is told how a blocked step works instead',
+  /Needs the user's OK/.test(workerSystem({ id: 'ag_e', role: 'worker', provider: 'codex', name: 'x', prompt: 'x' } as any)) &&
+    !/can.t change any file/.test(workerSystem({ id: 'ag_e', role: 'worker', provider: 'codex', name: 'x', prompt: 'x' } as any)),
+);
 state.settings.autonomy = 'auto';
 
 // ---- the Mac app's window shows alert() and confirm(), but has no typed-answer pop-up: prompt()

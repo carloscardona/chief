@@ -58,6 +58,7 @@ import { fromOwner, isOwner, refreshTailnet, selfId, setServing, tailnet, whois,
 import { notify } from './notify.ts';
 import { addDevice, publicKey, pushTest, removeDevice, startPush } from './push.ts';
 import { cancelPairing, deviceCookie, keyGate, newKey as newUiKey, pair, pairCodes, readKeyFromInput, setUiKey, startPairing, uiKey } from './uiKey.ts';
+import { mountCodexGate } from './codexGate.ts';
 import { agentForToken, decide, gateRpc, hookDecision, onApprovalAsked, prepareEdit, setBase } from './approvals.ts';
 
 const PORT = Number(process.env.PORT) || 4477;
@@ -259,6 +260,7 @@ app.all('/mcp/connectors/:token', async (req, res) => {
 
 mountBrowser(app);
 mountJobLog(app);
+mountCodexGate(app);
 app.all('/mcp/n8n/:token', async (req, res) => {
   const agent = agentForToken(req.params.token);
   if (!agent || !agent.n8n) return void res.status(404).end();

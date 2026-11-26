@@ -168,6 +168,7 @@ for (const c of [
   'wc -l *.ts && du -sh .',
   'echo $HOME',
   'node --version',
+  'sleep 60',
   'npm ls',
 ])
   t(`careful runs: ${c}`, 'Bash', sh(c), false, true);

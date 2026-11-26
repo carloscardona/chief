@@ -42,12 +42,12 @@ export const AUTONOMY: { id: Settings['autonomy']; title: string; body: string }
   {
     id: 'edits',
     title: 'Careful',
-    body: 'Agents can read and edit files in their workspace. Shell commands and anything else that needs approval is refused. Codex agents can only read: Chief can’t check their commands.',
+    body: 'Agents can read and edit files in their workspace. Shell commands and anything else that needs approval is refused, or asks you if Ask me is on.',
   },
   {
     id: 'auto',
     title: 'Balanced',
-    body: 'Claude agents use Claude Code’s auto mode, which judges each action. Codex agents edit and run commands in their workspace without asking: Chief’s approvals don’t cover Codex.',
+    body: 'Claude agents use Claude Code’s auto mode, which judges each action; Codex agents are sandboxed to their workspace.',
   },
   { id: 'full', title: 'Unrestricted', body: 'All permission checks and sandboxes are off. Agents can run anything your user account can.' },
 ];
@@ -504,7 +504,7 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
                   </button>
                   <button className={`choice ${s.approvals === 'off' ? 'on' : ''}`} onClick={() => save({ approvals: 'off' })}>
                     <b>Don’t ask</b>
-                    <span>Risky steps are left to the setting above: refused on Careful, judged by Claude Code on Balanced, allowed on Unrestricted. Codex agents never ask either way.</span>
+                    <span>Risky steps are left to the setting above: refused on Careful, judged by Claude Code on Balanced, allowed on Unrestricted. Codex agents on Careful can then only read.</span>
                   </button>
                 </div>
                 {s.approvals === 'risky' && (
@@ -521,7 +521,9 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
                     />
                   </Field>
                 )}
-                <p className="hint">Codex agents can’t pause to ask, so Chief uses Claude agents for work that may need a risky step.</p>
+                <p className="hint">
+                  Codex agents can’t pause to ask: their step is blocked until you answer, then they try it again. Chief prefers Claude for work that may need several risky steps.
+                </p>
                 {app.approvals.some((a) => a.status !== 'pending') && (
                   <>
                     <h3>Recent answers</h3>

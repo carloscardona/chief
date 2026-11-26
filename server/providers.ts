@@ -54,7 +54,7 @@ export interface TurnOpts {
   /** Connectors this run may read. Anything not listed is switched off. */
   access?: Access[];
   /** Workers: route permission requests to Chief's approval inbox. */
-  gate?: { gateUrl: string; hookCommand: string } | null;
+  gate?: { gateUrl: string; hookCommand: string; codexHookUrl?: string } | null;
   /** Chief's connector proxy (connectorHub.ts): the connector tools this agent may use, any provider. */
   connectorsUrl?: string | null;
   /** Chief's n8n tools, for a worker allowed to build or fix workflows. */
@@ -212,15 +212,20 @@ export function codexArgs(o: TurnOpts): string[] {
     args.push('--sandbox', 'read-only', '-c', `mcp_servers.chief.url="${o.mcpUrl}"`, '-c', 'mcp_servers.chief.default_tools_approval_mode="approve"', '-c', 'mcp_servers.chief.tool_timeout_sec=240');
   } else if (o.autonomy === 'full') {
     args.push('--dangerously-bypass-approvals-and-sandbox');
-  } else if (o.autonomy === 'auto') {
-    // Balanced: Codex edits and runs commands inside its workspace without asking. Chief's own
-    // approvals don't reach it (`codex exec` has nobody to ask), which Settings says plainly.
+  } else if (o.autonomy === 'auto' || (o.gate?.codexHookUrl && o.role === 'worker')) {
+    // Balanced, or Careful with approvals on: Codex works inside its workspace, and Chief's rules
+    // check each command and file edit first through Codex's hook (codexGate.ts). The sandbox
+    // stays as a second line: OpenAI calls hooks a guardrail, not a complete boundary.
     args.push('--sandbox', 'workspace-write');
   } else {
-    // Careful promises that nothing but file edits happen without the user, and Chief can't vet
-    // Codex's commands, so Codex may only read: in a writable sandbox `rm -rf src` or
-    // `git reset --hard` would run unasked.
+    // Careful with approvals off: nothing can check Codex's commands, so it may only read (in a
+    // writable sandbox `rm -rf src` or `git reset --hard` would run unasked).
     args.push('--sandbox', 'read-only');
+  }
+  if (o.role === 'worker' && o.autonomy !== 'full' && o.gate?.codexHookUrl) {
+    // The hook is Chief's own, made for this run, so Codex's trust review (for hooks found in
+    // config files) doesn't apply. It answers fast; a timeout would let the step run, so it's long.
+    args.push('--dangerously-bypass-hook-trust', '-c', `hooks.PreToolUse=[{matcher=".*", hooks=[{type="command", command=${JSON.stringify(codexHookCommand(o.gate.codexHookUrl))}, timeout=120}]}]`);
   }
   // Connectors reach Codex only through Chief's proxy (its own apps stay off): Chief asks the user
   // before each change, so Codex runs the tools without asking, and waits as long as an approval can.
@@ -498,8 +503,21 @@ function codexDefaultModel(): string {
   }
 }
 
+/** What Codex runs as its hook (codexGate.ts): hand the call to Chief; if Chief can't be reached or
+ *  the turn's link no longer works, refuse. */
+export function codexHookCommand(url: string): string {
+  const no = JSON.stringify({
+    hookSpecificOutput: {
+      hookEventName: 'PreToolUse',
+      permissionDecision: 'deny',
+      permissionDecisionReason: 'Chief could not be reached to check this step, so it is blocked. Try again in a minute.',
+    },
+  });
+  return `curl -sf --max-time 20 -X POST -H 'Content-Type: application/json' --data-binary @- '${url}' || printf '%s\\n' '${no}'`;
+}
+
 /** An agent's connector, approval, n8n and browser URLs carry its turn's secret: never in a log. */
-export const redactUrls = (s: string) => s.replace(/\/(mcp\/(?:connectors|gate|n8n|browser)|hook)\/[0-9a-f]{8,}/g, '/$1/…');
+export const redactUrls = (s: string) => s.replace(/\/(mcp\/(?:connectors|gate|n8n|browser)|hook(?:\/codex)?)\/[0-9a-f]{8,}/g, '/$1/…');
 
 export function runTurn(o: TurnOpts): TurnHandle {
   if (o.provider === 'mock') return runMockTurn(o);

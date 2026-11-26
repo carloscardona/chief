@@ -47,8 +47,9 @@ const BASH_RULES: [RegExp, string][] = [
 // `sort -o file`, `env rm -rf …`), so each command is checked with its arguments, and anything
 // that could write or run something else (a redirect, `$(…)`, backticks, `&`) asks.
 
-/** Safe with any arguments: they only print. */
+/** Safe with any arguments: they only print (or, for sleep, wait). */
 const PRINTS_ONLY = new Set([
+  'sleep',
   'ls',
   'pwd',
   'cat',
