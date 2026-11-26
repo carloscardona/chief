@@ -15,6 +15,7 @@ import type { OpenRouterModel, Usage } from '../shared/openrouter.ts';
 
 /** Provider-neutral stream of what an agent is doing. */
 import { workerEnv } from './workerEnv.ts';
+import { groupsOf, signalGroups } from './procTree.ts';
 
 export type Norm =
   | { kind: 'session'; sessionId: string }
@@ -445,34 +446,34 @@ const graceMs = () => Number(process.env.CHIEF_KILL_GRACE_MS) || 4000;
 /** After the CLI exits, how long its output may stay open (a program it left running holds it). */
 const closeWaitMs = () => Number(process.env.CHIEF_CLOSE_WAIT_MS) || 3000;
 
-/** Signal the agent and everything it started (they share its process group), even after the CLI
- *  itself has exited: what it left running is still in the group. */
-function signalGroup(child: ChildProcess, sig: NodeJS.Signals) {
-  if (child.pid == null) return;
-  try {
-    process.kill(-child.pid, sig);
-  } catch {
-    try {
-      child.kill(sig);
-    } catch {
-      /* already gone */
-    }
-  }
-}
+/** The agent's process groups (procTree.ts): its own, which stays reachable after the CLI exits,
+ *  plus, while the CLI still runs, those of background commands it moved to groups of their own. */
+const groupsFor = (child: ChildProcess) => (child.pid == null ? [] : child.exitCode == null ? groupsOf(child.pid) : [child.pid]);
 
-/** Stop: ask nicely, then kill whatever is still there after the grace period. */
+/** Stop: ask nicely, then kill whatever is still there after the grace period. The groups are read
+ *  once, before anything is signalled, while the tree still links them to the agent. */
 function killTree(child: ChildProcess) {
-  signalGroup(child, 'SIGTERM');
-  setTimeout(() => signalGroup(child, 'SIGKILL'), graceMs()).unref();
+  const groups = groupsFor(child);
+  signalGroups(groups, 'SIGTERM');
+  setTimeout(() => signalGroups(groups, 'SIGKILL'), graceMs()).unref();
 }
 
+/** Groups asked to stop when Chief began quitting, so they can still be killed once their CLIs have
+ *  exited and left the list. */
+let quitting: number[] = [];
 export function killAll() {
-  for (const c of live) killTree(c);
+  for (const c of live) {
+    const groups = groupsFor(c);
+    quitting.push(...groups);
+    signalGroups(groups, 'SIGTERM');
+  }
 }
 
 /** Chief is quitting: anything that ignored SIGTERM is killed now. */
 export function killAllNow() {
-  for (const c of live) signalGroup(c, 'SIGKILL');
+  for (const c of live) quitting.push(...groupsFor(c));
+  signalGroups([...new Set(quitting)], 'SIGKILL');
+  quitting = [];
 }
 
 /** The top-level `model = "…"` in Codex's config.toml (before any [section]), if set. */

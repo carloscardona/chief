@@ -25,12 +25,23 @@ const t = (label: string, good: boolean, got?: unknown) => {
 };
 
 // The fake agent starts a child that ignores SIGTERM and keeps the agent's output open, then either
-// keeps running itself (ignoring SIGTERM too) or exits straight away.
+// keeps running itself (ignoring SIGTERM too) or exits straight away. In "group" mode the child
+// first moves to a process group of its own, as Claude Code does with background commands.
+fs.writeFileSync(
+  path.join(bin, 'own-group'),
+  `#!/usr/bin/perl
+setpgrp(0, 0);
+$SIG{TERM} = 'IGNORE';
+open(my $f, '>', $ENV{STOP_PIDFILE}); print $f $$; close $f;
+sleep 1 while 1;
+`,
+  { mode: 0o755 },
+);
 fs.writeFileSync(
   path.join(bin, 'claude'),
   `#!/bin/sh
 cat > /dev/null
-sh -c 'echo $$ > "$STOP_PIDFILE"; trap "" TERM; while :; do sleep 0.1; done' &
+if [ "$STOP_MODE" = group ]; then own-group & else sh -c 'echo $$ > "$STOP_PIDFILE"; trap "" TERM; while :; do sleep 0.1; done' & fi
 [ "$STOP_MODE" = exit ] && exit 0
 trap '' TERM
 while :; do sleep 0.1; done
@@ -85,7 +96,35 @@ c.stop();
 t('Stop after the CLI exited still kills what it left running', await gone(pidC, 2000));
 t('…and the turn ends', await within(c.done, 3000));
 
-for (const pid of [pidA, pidB, pidC]) if (alive(pid)) process.kill(pid, 'SIGKILL');
+// ---- A background command in a process group of its own (Claude Code's `&` and background shells)
+process.env.CHIEF_CLOSE_WAIT_MS = '500';
+process.env.STOP_MODE = 'group';
+const d = runTurn(opts);
+const pidD = await childPid();
+const { execFileSync } = await import('node:child_process');
+const pgidOf = (pid: number) => Number(execFileSync('ps', ['-o', 'pgid=', '-p', String(pid)], { encoding: 'utf8' }).trim());
+t('the background command is in a group of its own, not the agent’s', alive(pidD) && pgidOf(pidD) === pidD, pgidOf(pidD));
+d.stop();
+t('Stop still reaches it, and kills it after the grace period', await gone(pidD, 2000));
+t('…and the turn ends', await within(d.done, 3000));
+
+// ---- Whose groups are signalled
+const { groupsOf } = await import('./procTree.ts');
+const own = pgidOf(process.pid);
+const fake = [
+  { pid: 500, ppid: 1, pgid: 500 }, // the agent's CLI
+  { pid: 501, ppid: 500, pgid: 500 }, // a tool it ran
+  { pid: 502, ppid: 501, pgid: 502 }, // a background command in its own group
+  { pid: 503, ppid: 502, pgid: 502 },
+  { pid: 504, ppid: 500, pgid: own }, // something that ended up in Chief's own group
+  { pid: 600, ppid: 1, pgid: 600 }, // another program on the Mac
+  { pid: process.pid, ppid: 1, pgid: own },
+];
+const groups = groupsOf(500, fake).sort();
+t('the agent’s group and its background groups are signalled', groups.join() === '500,502', groups);
+t('Chief’s own group and unrelated programs never are', !groups.includes(own) && !groups.includes(600) && !groups.includes(1));
+
+for (const pid of [pidA, pidB, pidC, pidD]) if (alive(pid)) process.kill(pid, 'SIGKILL');
 fs.rmSync(home, { recursive: true, force: true });
 console.log(fails ? `\n${fails} failed` : '\nall passed');
 process.exit(fails ? 1 : 0);
