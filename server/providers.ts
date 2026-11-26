@@ -14,6 +14,8 @@ import { runQuickTurn } from './quick.ts';
 import type { OpenRouterModel, Usage } from '../shared/openrouter.ts';
 
 /** Provider-neutral stream of what an agent is doing. */
+import { workerEnv } from './workerEnv.ts';
+
 export type Norm =
   | { kind: 'session'; sessionId: string }
   | { kind: 'model'; model: string }
@@ -380,14 +382,17 @@ function parseCodex(j: any, emit: (n: Norm) => void, st: { last: string; tokensI
   }
 }
 
-/** Agents must authenticate as the user's own CLI login. If Chief was itself started from inside a
- *  Claude Code session, that session's host settings are in our environment and would override it. */
-export const childEnv: NodeJS.ProcessEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => k === 'CLAUDE_CONFIG_DIR' || !/^(CLAUDE(_|CODE)|ANTHROPIC_BASE_URL$)/.test(k)));
+/** For Chief's own short calls to the Claude and Codex CLIs (health checks, one-shot questions): the
+ *  allowlisted environment (workerEnv.ts) with both CLIs' sign-ins. Agents get only their own. Being
+ *  an allowlist, it also leaves out a Claude Code session's host settings if Chief was started from
+ *  one, which would override the user's own login. */
+export const childEnv: NodeJS.ProcessEnv = workerEnv(['claude', 'codex']);
 
-function localEnv(o: TurnOpts): NodeJS.ProcessEnv {
+export function localEnv(o: Pick<TurnOpts, 'model' | 'localBaseUrl'>): NodeJS.ProcessEnv {
   const m = o.model ?? '';
   return {
-    ...childEnv,
+    // No provider sign-in: an Anthropic token here would be sent to the local model's address.
+    ...workerEnv([]),
     ANTHROPIC_BASE_URL: o.localBaseUrl,
     // LM Studio ignores the key, but Claude Code needs one to skip the account login.
     ANTHROPIC_API_KEY: 'lm-studio',
@@ -407,7 +412,7 @@ function localEnv(o: TurnOpts): NodeJS.ProcessEnv {
  *  instead (and to the wrong company). */
 export function hostedEnv(o: { model?: string; hosted?: TurnOpts['hosted'] }): NodeJS.ProcessEnv {
   if (!o.hosted) throw new Error('No OpenRouter key is set up.');
-  const env: NodeJS.ProcessEnv = { ...childEnv, ANTHROPIC_BASE_URL: o.hosted.baseUrl, DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1' };
+  const env: NodeJS.ProcessEnv = { ...workerEnv([]), ANTHROPIC_BASE_URL: o.hosted.baseUrl, DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1' };
   delete env.ANTHROPIC_API_KEY;
   delete env.ANTHROPIC_AUTH_TOKEN;
   // Claude Code's background calls use its "small" model: keep those on the same model (and account).
@@ -467,7 +472,7 @@ export function runTurn(o: TurnOpts): TurnHandle {
   const viaClaude = o.provider === 'claude' || o.provider === 'local' || isHosted(o.provider);
   const bin = viaClaude ? 'claude' : 'codex';
   const args = viaClaude ? claudeArgs(o) : codexArgs(o);
-  const baseEnv = o.provider === 'local' ? localEnv(o) : isHosted(o.provider) ? hostedEnv(o) : childEnv;
+  const baseEnv = o.provider === 'local' ? localEnv(o) : isHosted(o.provider) ? hostedEnv(o) : workerEnv([viaClaude ? 'claude' : 'codex']);
   // Claude Code gives up on a tool call after about a minute. Approvals wait longer, and so does
   // the PM's run_quick, which returns the quick job's answer when it's done.
   const toolWait = o.gate && o.approvalWaitMs ? o.approvalWaitMs : o.role === 'pm' ? 240_000 : 0;

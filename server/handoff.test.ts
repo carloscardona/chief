@@ -14,6 +14,8 @@ fs.mkdirSync(log);
 process.env.CHIEF_HOME = home;
 process.env.PATH = `${bin}:${process.env.PATH}`;
 process.env.HANDOFF_LOG = log;
+// Agents only see allowlisted variables (workerEnv.ts): grant the fake CLIs theirs.
+process.env.CHIEF_WORKER_ENV = 'HANDOFF_LOG';
 
 // Claude: does some work (a file, a plan, a command), then runs out of usage.
 fs.writeFileSync(
