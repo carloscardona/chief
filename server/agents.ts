@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { Access, Agent, AgentEvent, BotMessage, PMQueued, Provider, RealProvider } from '../shared/types.ts';
+import { rememberJob } from './jobLog.ts';
 import { asKind, onOutcomeNote, recordOutcome } from './outcomes.ts';
 import { attachFiles } from './uploads.ts';
 import { describeTool } from '../shared/describe.ts';
@@ -1111,8 +1112,11 @@ function startTurn(agent: Agent, message: string, retried = false) {
         if (failure.trim() !== lastText.trim()) addEvent(evId(agent), { kind: 'error', text: failure });
         addEvent(evId(agent), { kind: 'result', text: 'Failed', isError: true });
       }
-      if (agent.role === 'worker' && !agent.quick)
-        recordOutcome(agent, ok ? 'done' : wasStopped ? 'stopped' : 'failed', (agent.endedAt - now) / 60_000, agent.activeModel || agent.model || workerDefaultModel(agent.provider) || 'default');
+      if (agent.role === 'worker' && !agent.quick) {
+        const how = ok ? 'done' : wasStopped ? 'stopped' : 'failed';
+        recordOutcome(agent, how, (agent.endedAt - now) / 60_000, agent.activeModel || agent.model || workerDefaultModel(agent.provider) || 'default');
+        rememberJob(agent, how, agent.endedAt);
+      }
       changed();
 
       if (agent.role === 'pm') {

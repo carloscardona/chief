@@ -12,6 +12,7 @@ import { deletePlaybook, markReviewed, playbookFile, writePlaybookFile } from '.
 import { nextCheckin, runCheckin, startCheckins } from './checkins.ts';
 import { proxyRpc } from './n8nproxy.ts';
 import { cleanProfile, mountBrowser } from './browser.ts';
+import { forgetJobs, mountJobLog } from './jobLog.ts';
 import { emit as emitN8n, setBuild, refreshN8n, removeEvents, removeN8n, saveEvents, saveN8n, setChiefUrl, setMode, startN8n, testEvents } from './n8n.ts';
 import { setMacAppCheck } from './notify.ts';
 import { stopLocal } from './lmstudio.ts';
@@ -250,6 +251,7 @@ app.all('/mcp/connectors/:token', async (req, res) => {
 });
 
 mountBrowser(app);
+mountJobLog(app);
 app.all('/mcp/n8n/:token', async (req, res) => {
   const agent = agentForToken(req.params.token);
   if (!agent || !agent.n8n) return void res.status(404).end();
@@ -497,6 +499,7 @@ app.delete(
     // Its conversation with Chief goes too (while the project still exists).
     forgetThread(id);
     for (const a of state.agents.filter((a) => a.projectId === id)) deleteAgent(a.id);
+    forgetJobs({ projectId: id });
     state.tasks = state.tasks.filter((t) => t.projectId !== id);
     state.schedules = state.schedules.filter((s) => s.projectId !== id);
     state.watches = state.watches.filter((w) => w.projectId !== id);
@@ -562,6 +565,10 @@ app.post(
         if (typeof r.at !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(r.at)) throw new Error('The memory review time should look like 06:30.');
         s.memoryReview.at = r.at;
       }
+    }
+    if (b.pastJobs && typeof b.pastJobs === 'object') {
+      if (typeof b.pastJobs.on === 'boolean') s.pastJobs.on = b.pastJobs.on;
+      if (Number.isFinite(b.pastJobs.keep)) s.pastJobs.keep = Math.max(50, Math.min(10_000, Math.round(b.pastJobs.keep)));
     }
     if (b.agentLimits && typeof b.agentLimits === 'object') {
       const n = (v: unknown, max: number) => (Number.isFinite(Number(v)) && Number(v) >= 0 ? Math.min(max, Number(v)) : undefined);

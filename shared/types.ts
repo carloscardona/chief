@@ -273,6 +273,8 @@ export interface Agent {
   n8n?: N8nSlot | true;
   /** May use a web browser (a fresh, signed-out one; see server/browser.ts). */
   browser?: boolean;
+  /** The user asked Chief not to keep this job in its log of past jobs (server/jobLog.ts). */
+  noRecall?: boolean;
   access?: Access[];
   createdAt: number;
   updatedAt: number;
@@ -578,6 +580,8 @@ export interface Settings {
   agentLimits: { minutes: number; toolCalls: number; costUsd: number };
   /** Nightly memory review: a model reads the day's chat and proposes memory changes for the user to keep or skip. */
   memoryReview: { on: boolean; at: string };
+  /** Keep a log of past jobs on this Mac (brief and report), searched for Chief and new jobs. */
+  pastJobs: { on: boolean; keep: number };
   /** After a restart, carry on with agents it interrupted (once each, if they were active in the last 6 hours). */
   resumeAfterRestart: boolean;
   /** Look for a newer Chief on GitHub once a day (the downloaded app only). */

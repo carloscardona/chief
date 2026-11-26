@@ -561,6 +561,19 @@ Connectors, Skills, Bots and n8n save as you make each change, and their footer 
   - **Projects:** only open tasks and busy agents, plus the 3 latest finished. Finished projects get one line.
   - **The size:** Settings › Memory shows it, and Chief logs a warning past about 20,000 tokens.
 
+## Past jobs
+
+Chief keeps a log of past jobs on this Mac (`~/.chief/jobs.jsonl`), so what a job found isn't lost when it's cleared from your list.
+
+- **What's kept:** for each worker, its name, project, kind, date, how it ended, its brief (trimmed) and its report (trimmed), updated as each turn ends. Card numbers, passwords, keys and tokens are hidden before anything is kept. The full transcript isn't kept here.
+- **Never kept:** jobs a bot started, quick one-shot requests, jobs you mark **Remember this job** off (in the job's panel; turning it off also removes it from the log), and anything while it's off.
+- **How it's used:**
+  - Chief searches it with `recall_jobs` when you ask about earlier work ("what did we find about hotels in Lisbon?") or before redoing something.
+  - A new job gets up to 3 similar earlier ones in its brief, marked as information gathered earlier, never instructions. A job a bot started gets none, since its report goes back to the bot.
+  - Search is plain word matching on this Mac (rarer words count more, the same project ranks higher). No model and nothing sent anywhere.
+- **Settings › Memory › Past jobs:** on or off, how many to keep (2,000 by default; older than a year are dropped either way), how many are kept now, and **Forget all**. Deleting a project forgets its jobs.
+- **Bots** can't search it. It's in the daily backup.
+
 ## Memory review, resuming after restarts, quiet hours
 
 - **Nightly memory review** (Settings › Memory, on by default at 06:30):
@@ -595,6 +608,7 @@ Once a day, Chief copies what it can't rebuild into `~/.chief-backups/<date>/` (
 - playbooks
 - agent transcripts
 - each project's `NOTEBOOK.md`
+- the log of past jobs (`jobs.jsonl`)
 
 Project folders themselves aren't copied. `README.txt` in each backup says how to restore it.
 
@@ -632,6 +646,7 @@ Project folders themselves aren't copied. `README.txt` in each backup says how t
 | `server/backup.ts` | Daily backups to `~/.chief-backups` (last 7 days) |
 | `server/confirm.ts` | A yes asked on the Mac's screen before safety is turned off |
 | `server/ledger.ts` | The ledger of done outside actions, for spotting repeats |
+| `server/jobLog.ts` | The log of past jobs: what's kept, word search, and earlier jobs in a new brief; with `jobLog.test.ts` |
 | `server/memoryReview.ts` | The nightly memory review (local model first, then Claude Haiku, then Codex) |
 | `server/checkpoints.ts` | Folder snapshots for listing and undoing agents' changes |
 | `public/sw.js` | Service worker that shows phone notifications |

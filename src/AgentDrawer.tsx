@@ -6,6 +6,7 @@ import { api, loadEvents, useNow, useStore } from './store';
 import { MD, ProviderMark, StatusPill, toolIcon } from './bits';
 import { Edits } from './Edits';
 import { Approvals } from './Approvals';
+import { RememberJob } from './PastJobs';
 
 const EMPTY: AgentEvent[] = [];
 
@@ -106,6 +107,7 @@ export function AgentDrawer({ app, agentId, onClose }: { app: AppState; agentId:
           {agent.role === 'worker' && !agent.quick && agent.status !== 'running' && agent.status !== 'queued' && app.outcomes && (
             <Verdict agentId={agent.id} outcome={app.outcomes.find((o) => o.agentId === agent.id)} />
           )}
+          <RememberJob agent={agent} app={app} />
           {agent.todos.length > 0 && (
             <ul className="todos">
               {agent.todos.map((t, i) => (

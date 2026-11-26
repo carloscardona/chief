@@ -16,6 +16,7 @@ import { ConnectorSettings } from './Connectors';
 import { ModelPicker } from './ModelPicker';
 import { ProviderRows } from './ProviderRows';
 import { SettingsFooter } from './SettingsFooter';
+import { PastJobsSettings, pastJobsChanges } from './PastJobs';
 import { ALL_PROVIDERS, enabledModels, modelState, catalog, isOn } from '../shared/models';
 import { OPENROUTER } from '../shared/openrouter';
 
@@ -199,6 +200,10 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
     if (k === 'memoryReview') {
       if (v?.on !== was?.on) changes.push({ key: 'memoryReview.on', section: 'memory', text: `Nightly memory review: ${v?.on ? 'on' : 'off'}` });
       if (v?.at !== was?.at) changes.push({ key: 'memoryReview.at', section: 'memory', text: `Memory review time: ${was?.at} → ${v?.at}` });
+      continue;
+    }
+    if (k === 'pastJobs') {
+      for (const text of pastJobsChanges(v, was)) changes.push({ key: `pastJobs.${text}`, section: 'memory', text });
       continue;
     }
     if (k === 'agentLimits') {
@@ -629,6 +634,7 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
               <>
                 <ContextSize />
                 <MemoryReview app={app} value={s.memoryReview} onChange={(v) => save({ memoryReview: v })} />
+                <PastJobsSettings app={app} value={s.pastJobs} onChange={(v) => save({ pastJobs: v })} />
                 <h3>What Chief remembers about you</h3>
                 {app.memory.length === 0 ? (
                   <p className="hint">Nothing yet. Chief saves durable facts and preferences here as it learns them; you can also just tell it to remember something.</p>
