@@ -168,7 +168,8 @@ email or change your calendar. Requests show under **Waiting for you** in Missio
 the agent's drawer, and as a notification on your Mac and phone. Approve, decline, or (for
 commands) *always allow here* for that exact command in that project. If nobody answers in time
 (30 minutes by default), the step is skipped; the agent says so and Chief is told. Everything
-else is still decided by the autonomy level (Balanced: Claude Code's own judgement).
+else is still decided by the autonomy level (Balanced: Claude Code's own judgement). Codex agents
+never ask: see *How much agents may do on their own* under Settings.
 
 Agents are told to make PDFs without installing anything: they write the page as HTML and print
 it with Chrome (or turn plain text into a PDF with macOS's own `cupsfilter`), so a PDF request
@@ -550,6 +551,13 @@ Connectors, Skills, Bots and n8n save as you make each change, and their footer 
 
 - **How much agents may do on their own** — *Careful* (file edits only), *Balanced* (Claude Code's
   auto mode / Codex workspace sandbox; the default), *Unrestricted* (no permission checks).
+  Chief's approvals don't cover **Codex** agents: `codex exec` has nobody to ask, and Chief can't
+  check Codex's commands. So on *Careful* a Codex agent can only read (a read-only sandbox: it
+  can't change any file, and is told to put the changes it would make in its report), and on
+  *Balanced* it edits and runs commands inside its workspace without asking. A writable sandbox
+  limits where Codex writes, not what it does there: `git reset --hard` or `rm -rf src` would run
+  unasked, which Careful promises can't happen. Chief gives jobs that change files on Careful to
+  Claude. Tests: `server/guards.test.ts`.
 - **Agents working at once** — extra agents wait in a queue.
 - **Desktop notifications** — *Scheduled* (reminders and scheduled runs; the default), *Everything*
   (also when Chief reports on finished agents), or *Off*.

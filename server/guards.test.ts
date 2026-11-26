@@ -196,6 +196,21 @@ t('Claude workers don’t load the Mac’s own skills (only the ones chosen in C
 t('Chief itself is unchanged', !pmArgs.includes('--disable-slash-commands'));
 t('Chief itself can’t read them either', pmArgs.filter((a) => a === '--disallowedTools').length === 1 && flag(pmArgs, '--disallowedTools').includes('Read(**/.env)'));
 
+// ---- Codex: Chief can't vet its commands (`codex exec` has nobody to ask), so Careful means read-only.
+const { codexArgs } = await import('./providers.ts');
+const codex = (autonomy: string, role = 'worker') => codexArgs({ ...base, role, provider: 'codex', autonomy, mcpUrl: 'http://127.0.0.1:1/mcp' });
+t('Careful Codex worker: read-only sandbox, nothing bypassed', flag(codex('edits'), '--sandbox') === 'read-only' && !codex('edits').some((a) => /bypass|workspace-write/.test(a)), codex('edits'));
+t('Balanced Codex worker: works in its workspace', flag(codex('auto'), '--sandbox') === 'workspace-write');
+t('Careful and Balanced differ for Codex', flag(codex('edits'), '--sandbox') !== flag(codex('auto'), '--sandbox'));
+t('Unrestricted Codex: no sandbox, as the setting says', codex('full').includes('--dangerously-bypass-approvals-and-sandbox'));
+t('Chief itself on Codex stays read-only', flag(codex('edits', 'pm'), '--sandbox') === 'read-only' && flag(codex('auto', 'pm'), '--sandbox') === 'read-only');
+state.settings.autonomy = 'edits';
+const { workerSystem } = await import('./prompts.ts');
+const careful = workerSystem({ id: 'ag_c', role: 'worker', provider: 'codex', name: 'x', prompt: 'x' } as any);
+t('a Careful Codex worker is told it can’t change files', /can.t change any file/.test(careful));
+t('…a Claude worker isn’t', !/can.t change any file/.test(workerSystem({ id: 'ag_d', role: 'worker', provider: 'claude', name: 'x', prompt: 'x' } as any)));
+state.settings.autonomy = 'auto';
+
 // ---- the Mac app's window shows alert() and confirm(), but has no typed-answer pop-up: prompt()
 // silently returns nothing there, so the interface must never use it.
 {

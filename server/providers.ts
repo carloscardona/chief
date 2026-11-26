@@ -196,7 +196,7 @@ export function claudeArgs(o: TurnOpts): string[] {
   return args;
 }
 
-function codexArgs(o: TurnOpts): string[] {
+export function codexArgs(o: TurnOpts): string[] {
   const args = ['exec', '--json', '--skip-git-repo-check', '-C', o.cwd];
   if (o.model) {
     if (!validModelId(o.model)) throw new Error(`"${o.model}" isn't a valid model name.`);
@@ -209,8 +209,15 @@ function codexArgs(o: TurnOpts): string[] {
     args.push('--sandbox', 'read-only', '-c', `mcp_servers.chief.url="${o.mcpUrl}"`, '-c', 'mcp_servers.chief.default_tools_approval_mode="approve"', '-c', 'mcp_servers.chief.tool_timeout_sec=240');
   } else if (o.autonomy === 'full') {
     args.push('--dangerously-bypass-approvals-and-sandbox');
-  } else {
+  } else if (o.autonomy === 'auto') {
+    // Balanced: Codex edits and runs commands inside its workspace without asking. Chief's own
+    // approvals don't reach it (`codex exec` has nobody to ask), which Settings says plainly.
     args.push('--sandbox', 'workspace-write');
+  } else {
+    // Careful promises that nothing but file edits happen without the user, and Chief can't vet
+    // Codex's commands, so Codex may only read: in a writable sandbox `rm -rf src` or
+    // `git reset --hard` would run unasked.
+    args.push('--sandbox', 'read-only');
   }
   // Connectors reach Codex only through Chief's proxy (its own apps stay off): Chief asks the user
   // before each change, so Codex runs the tools without asking, and waits as long as an approval can.
