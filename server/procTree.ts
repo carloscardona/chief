@@ -1,25 +1,86 @@
 // What Stop has to reach: an agent and everything it started. Most of that shares the agent's
 // process group, but Claude Code runs background commands in a group of their own, so a group
-// signal alone misses them (a loop started with `&` kept running after Stop). So when Stop is
-// pressed, the agent's whole process tree is read first, and every group in it is signalled.
+// signal alone misses them. So when Stop is pressed, the agent's whole process tree is read first
+// and every group in it is signalled. A command ending in `&` is orphaned at once (its shell exits,
+// its parent becomes launchd), which no tree reaches: those are found as programs left without a
+// parent that started during the turn and run in the agent's folder (strays below).
 import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
 
 export interface Proc {
   pid: number;
   ppid: number;
   pgid: number;
+  /** Seconds since it started. */
+  age: number;
+}
+
+/** ps's elapsed time, [[dd-]hh:]mm:ss, in seconds. */
+export function etimeSeconds(s: string): number {
+  const [d, rest] = s.includes('-') ? s.split('-') : ['0', s];
+  return (
+    rest
+      .split(':')
+      .map(Number)
+      .reduce((t, x) => t * 60 + x, 0) +
+    Number(d) * 86400
+  );
 }
 
 export function listProcs(): Proc[] {
   try {
-    return execFileSync('ps', ['-ax', '-o', 'pid=,ppid=,pgid='], { encoding: 'utf8', timeout: 5000 })
+    return execFileSync('ps', ['-ax', '-o', 'pid=,ppid=,pgid=,etime='], { encoding: 'utf8', timeout: 5000 })
       .split('\n')
-      .map((l) => l.trim().split(/\s+/).map(Number))
-      .filter((n) => n.length === 3 && n.every((x) => Number.isInteger(x) && x > 0))
-      .map(([pid, ppid, pgid]) => ({ pid, ppid, pgid }));
+      .map((l) => l.trim().split(/\s+/))
+      .filter((f) => f.length === 4 && f.slice(0, 3).every((x) => /^\d+$/.test(x)))
+      .map(([pid, ppid, pgid, etime]) => ({ pid: Number(pid), ppid: Number(ppid), pgid: Number(pgid), age: etimeSeconds(etime) }));
   } catch {
     return [];
   }
+}
+
+/** lsof -Fpn output: each pid's working folder. */
+export function parseFolders(text: string): Map<number, string> {
+  const out = new Map<number, string>();
+  let pid = 0;
+  for (const line of text.split('\n')) {
+    if (line.startsWith('p')) pid = Number(line.slice(1));
+    else if (line.startsWith('n') && pid) out.set(pid, line.slice(1));
+  }
+  return out;
+}
+
+/** Each process's working folder, for a few pids. */
+function folders(pids: number[]): Map<number, string> {
+  if (!pids.length) return new Map();
+  try {
+    return parseFolders(execFileSync('lsof', ['-a', '-d', 'cwd', '-p', pids.join(','), '-Fpn'], { encoding: 'utf8', timeout: 5000 }));
+  } catch (e: any) {
+    // lsof exits 1 when one of the pids is gone; what it printed still counts.
+    return parseFolders(String(e?.stdout ?? ''));
+  }
+}
+
+const real = (p: string) => {
+  try {
+    return fs.realpathSync(p);
+  } catch {
+    return path.resolve(p);
+  }
+};
+const inside = (p: string, dir: string) => p === dir || p.startsWith(dir + path.sep);
+
+/** Programs an agent left behind: no parent any more (launchd took them), started since `since`
+ *  (the turn's start, ms), and running in the agent's folder. Their groups, never Chief's own. */
+export function strayGroups(folder: string, since: number, procs: Proc[] = listProcs(), cwdOf: (pids: number[]) => Map<number, string> = folders, now = Date.now()): number[] {
+  const mine = chiefsGroup(procs);
+  const orphans = procs.filter((p) => p.ppid === 1 && p.pid !== process.pid && now - p.age * 1000 >= since - 2000);
+  if (!orphans.length) return [];
+  const dir = real(folder);
+  const cwd = cwdOf(orphans.map((p) => p.pid));
+  const groups = orphans.filter((p) => cwd.has(p.pid) && inside(real(cwd.get(p.pid)!), dir)).map((p) => p.pgid);
+  return [...new Set(groups)].filter((g) => g > 1 && g !== mine);
 }
 
 /** Everything `root` started, however deep, in a list of processes. */

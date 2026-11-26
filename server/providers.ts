@@ -15,7 +15,7 @@ import type { OpenRouterModel, Usage } from '../shared/openrouter.ts';
 
 /** Provider-neutral stream of what an agent is doing. */
 import { workerEnv } from './workerEnv.ts';
-import { groupsOf, signalGroups } from './procTree.ts';
+import { groupsOf, signalGroups, strayGroups } from './procTree.ts';
 
 export type Norm =
   | { kind: 'session'; sessionId: string }
@@ -448,7 +448,14 @@ const closeWaitMs = () => Number(process.env.CHIEF_CLOSE_WAIT_MS) || 3000;
 
 /** The agent's process groups (procTree.ts): its own, which stays reachable after the CLI exits,
  *  plus, while the CLI still runs, those of background commands it moved to groups of their own. */
-const groupsFor = (child: ChildProcess) => (child.pid == null ? [] : child.exitCode == null ? groupsOf(child.pid) : [child.pid]);
+const groupsFor = (child: ChildProcess) => {
+  const groups = child.pid == null ? [] : child.exitCode == null ? groupsOf(child.pid) : [child.pid];
+  // …and what its `cmd &` commands left without a parent, in its folder, during this turn.
+  const t = turns.get(child);
+  return t ? [...new Set([...groups, ...strayGroups(t.cwd, t.since)])] : groups;
+};
+/** Each running agent's folder and when its turn started, to find what it left behind. */
+const turns = new WeakMap<ChildProcess, { cwd: string; since: number }>();
 
 /** Stop: ask nicely, then kill whatever is still there after the grace period. The groups are read
  *  once, before anything is signalled, while the tree still links them to the agent. */
@@ -506,6 +513,7 @@ export function runTurn(o: TurnOpts): TurnHandle {
   // tool waiting for the user's OK is: raise that limit to the same wait.
   const env = toolWait ? { ...baseEnv, MCP_TOOL_TIMEOUT: String(toolWait), CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT: String(toolWait) } : baseEnv;
   const child = spawn(bin, args, { cwd: o.cwd, detached: true, stdio: ['pipe', 'pipe', 'pipe'], env });
+  turns.set(child, { cwd: o.cwd, since: Date.now() });
   live.add(child);
   const debug = process.env.CHIEF_DEBUG === '1';
   if (debug) console.error(`[chief] ${bin} ${args.map((a) => redactUrls(a.length > 80 ? a.slice(0, 80) + '…' : a)).join(' ')}`);
