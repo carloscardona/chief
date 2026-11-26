@@ -42,9 +42,85 @@ const BASH_RULES: [RegExp, string][] = [
   [/\bopen\s+(-a\s+\S+|https?:)/, 'Opens an app or web page'],
 ];
 
-/** Commands that only look at things, for Careful mode, where every command would otherwise need a yes. */
-const READ_ONLY =
-  /^(ls|pwd|cat|head|tail|wc|grep|rg|ag|find|which|file|stat|du|df|echo|printf|date|whoami|env|tree|sort|uniq|cut|diff|jq|basename|dirname|realpath|git\s+(status|diff|log|show|branch|remote\s+-v|rev-parse|ls-files)|node\s+--version|python3?\s+--version|npm\s+(ls|view|--version))\b/;
+// ── Careful mode: commands that only look at things ──────────────────────────
+// Everything else needs a yes. Matching a command's name isn't enough (`find . -delete`,
+// `sort -o file`, `env rm -rf …`), so each command is checked with its arguments, and anything
+// that could write or run something else (a redirect, `$(…)`, backticks, `&`) asks.
+
+/** Safe with any arguments: they only print. */
+const PRINTS_ONLY = new Set([
+  'ls',
+  'pwd',
+  'cat',
+  'head',
+  'tail',
+  'wc',
+  'grep',
+  'which',
+  'stat',
+  'du',
+  'df',
+  'echo',
+  'printf',
+  'date',
+  'whoami',
+  'cut',
+  'diff',
+  'jq',
+  'basename',
+  'dirname',
+  'realpath',
+]);
+const GIT_BRANCH_LISTING = /^(-a|-r|-v|-vv|--all|--remotes|--list|--verbose|--show-current|--no-color|--color(=\S+)?)$/;
+
+function looksOnly(part: string): boolean {
+  const [cmd, ...a] = part.split(/\s+/).filter(Boolean);
+  if (!cmd) return true;
+  const any = (re: RegExp) => a.some((x) => re.test(x));
+  const operands = a.filter((x) => !x.startsWith('-'));
+  switch (cmd) {
+    case 'find':
+      return !any(/^-(delete|exec|execdir|ok|okdir|fprint|fprint0|fprintf|fls)$/);
+    case 'sort':
+      return !any(/^-[^-]*o/) && !any(/^--(output|compress-program)/);
+    case 'tree':
+      return !any(/^-o/);
+    case 'uniq': // `uniq in out` writes out
+      return operands.length <= 1;
+    case 'file':
+      return !any(/^-[^-]*C/) && !any(/^--compile/);
+    case 'rg':
+      return !any(/^--pre(=|$)/); // runs a program on each file
+    case 'ag':
+      return !any(/^--pager/);
+    case 'node':
+    case 'python':
+    case 'python3':
+      return a.length === 1 && a[0] === '--version';
+    case 'npm':
+      return ['ls', 'view', '--version'].includes(a[0] ?? '');
+    case 'git': {
+      const [sub, ...rest] = a; // global options first (`git -c …`) ask
+      if (sub === 'status' || sub === 'rev-parse' || sub === 'ls-files') return true;
+      if (sub === 'diff' || sub === 'log' || sub === 'show') return !rest.some((x) => /^--(output|ext-diff)/.test(x));
+      if (sub === 'branch') return rest.every((x) => GIT_BRANCH_LISTING.test(x));
+      if (sub === 'remote') return rest.length === 0 || (rest.length === 1 && rest[0] === '-v');
+      return false;
+    }
+    default:
+      return PRINTS_ONLY.has(cmd);
+  }
+}
+
+/** Throwing output away (`2>/dev/null`, `2>&1`) is the one redirect that writes nothing. */
+const DISCARD = /\s*(?:[12]?>|&>)\s*\/dev\/null|\s*2>&1/g;
+
+/** Careful mode: whether a shell command only reads. Unsure means no (it asks). */
+export function onlyReads(cmd: string): boolean {
+  const c = cmd.replace(DISCARD, ' ');
+  if (/[<>`\n]|\$\(|\$\{/.test(c) || /(^|[^&])&([^&]|$)/.test(c)) return false;
+  return c.split(/&&|\|\||;|\|/).every((part) => looksOnly(part.trim()));
+}
 
 const within = (p: string, dir: string) => {
   const rel = path.relative(dir, p);
@@ -285,6 +361,8 @@ export function check(tool: string, input: any, cwd: string, careful = false): V
     const file = expand(input?.file_path ?? input?.notebook_path ?? '', cwd);
     if (SENSITIVE.some((s) => within(file, s))) return { ask: true, reason: 'Changes a private settings or key file', summary };
     if (!within(file, cwd)) return { ask: true, reason: 'Changes a file outside the project folder', summary };
+    // .git/config and hooks can make an ordinary `git status` run any program.
+    if (file.split(path.sep).includes('.git')) return { ask: true, reason: 'Changes git’s settings or hooks, which can make git commands run other programs', summary };
     if (touchesChief(writtenText(input))) return { ask: true, reason: 'Writes code that talks to Chief itself (its approvals, settings or memory)', summary };
     return no;
   }
@@ -301,7 +379,7 @@ export function check(tool: string, input: any, cwd: string, careful = false): V
     if (SENSITIVE.some((s) => cmd.includes(s) || cmd.includes(s.replace(HOME, '~')))) return { ask: true, reason: 'Touches a private settings or key file', summary };
     const out = writesOutside(cmd, cwd);
     if (out) return { ask: true, reason: 'Writes a file outside the project folder', summary };
-    if (careful && !cmd.split(/&&|\|\||;|\|/).every((part) => READ_ONLY.test(part.trim()))) return { ask: true, reason: 'Careful mode: commands that change things need a yes', summary };
+    if (careful && !onlyReads(cmd)) return { ask: true, reason: 'Careful mode: commands that change things need a yes', summary };
     return no;
   }
 

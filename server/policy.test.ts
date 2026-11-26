@@ -112,5 +112,69 @@ t('careful: git status && git diff', 'Bash', sh('git status && git diff'), false
 t('careful: npm test', 'Bash', sh('npm test'), true, true);
 t('careful: mkdir', 'Bash', sh('mkdir out'), true, true);
 
+// Careful mode: a command's name isn't enough. Each of these must ask (review finding #3).
+for (const c of [
+  'git branch -D old',
+  'git branch -m old new',
+  'git branch new-feature',
+  'git remote add origin https://example.com/x.git',
+  'git -c core.pager=sh log',
+  'git diff --output=patch.txt',
+  'git log --ext-diff',
+  'find . -delete',
+  'find . -name "*.log" -exec rm {} \\;',
+  'find . -execdir rm {} +',
+  'find . -ok rm {} \\;',
+  'find . -fprint list.txt',
+  'env rm -rf src',
+  'env',
+  'sort -o out.txt in.txt',
+  'sort -no out.txt in.txt',
+  'sort --output=out.txt in.txt',
+  'sort --compress-program=sh in.txt',
+  'tree -o out.txt',
+  'uniq in.txt out.txt',
+  'file -C -m magic',
+  'rg --pre ./run.sh word',
+  'echo hi > notes.md',
+  'cat a.txt >> b.txt',
+  'echo $(rm -rf src)',
+  'echo `whoami`',
+  'diff <(rm -rf src) a.txt',
+  'ls & rm -rf src',
+  'ls\nrm -rf src',
+  'echo ${x:=1}',
+  'npm install',
+  'node script.js',
+])
+  t(`careful asks: ${c}`, 'Bash', sh(c), true, true);
+// …while plain looking still goes unasked.
+for (const c of [
+  'ls -la src',
+  'cat README.md | head -20',
+  'grep -rn "TODO" src 2>/dev/null',
+  'rg -n todo src 2>&1 | head',
+  'find . -name "*.md" -type f',
+  'sort -n data.txt | uniq -c',
+  'git status',
+  'git log --oneline -5',
+  'git diff --stat',
+  'git show HEAD',
+  'git branch',
+  'git branch -a',
+  'git branch --show-current',
+  'git remote -v',
+  'tree -L 2',
+  'wc -l *.ts && du -sh .',
+  'echo $HOME',
+  'node --version',
+  'npm ls',
+])
+  t(`careful runs: ${c}`, 'Bash', sh(c), false, true);
+// .git/config and hooks can make an ordinary `git status` run any program.
+t('editing .git/config asks', 'Edit', { file_path: `${cwd}/.git/config`, old_string: 'a', new_string: 'b' }, true);
+t('writing a git hook asks', 'Write', { file_path: `${cwd}/.git/hooks/pre-commit`, content: 'x' }, true, true);
+t('…an ordinary file in the project doesn’t', 'Write', { file_path: `${cwd}/notes/git.md`, content: 'x' }, false, true);
+
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');
 process.exit(fails ? 1 : 0);

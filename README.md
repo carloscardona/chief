@@ -551,6 +551,13 @@ Connectors, Skills, Bots and n8n save as you make each change, and their footer 
 
 - **How much agents may do on their own** — *Careful* (file edits only), *Balanced* (Claude Code's
   auto mode / Codex workspace sandbox; the default), *Unrestricted* (no permission checks).
+  On *Careful*, a shell command runs without a yes only if it just looks: `ls`, `cat`, `grep`,
+  `git status`/`log`/`diff`/`show`, listing branches and the like. Each command is checked with its
+  arguments, not just its name, so `find . -delete`, `sort -o file`, `git branch -m`, `env rm …`,
+  redirects into files (`>`, `>>`), `$(…)`, backticks and `&` all ask; throwing output away
+  (`2>/dev/null`, `2>&1`) doesn't. When unsure, it asks. Changing anything inside `.git` (its
+  config or hooks) always asks, since that can make a plain `git status` run another program.
+  Tests: `server/policy.test.ts`.
   Chief's approvals don't cover **Codex** agents: `codex exec` has nobody to ask, and Chief can't
   check Codex's commands. So on *Careful* a Codex agent can only read (a read-only sandbox: it
   can't change any file, and is told to put the changes it would make in its report), and on
