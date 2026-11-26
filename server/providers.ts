@@ -440,17 +440,39 @@ export function openrouterHealth(hasKey: boolean, models: OpenRouterModel[], cla
 
 const live = new Set<ChildProcess>();
 
-function killTree(child: ChildProcess) {
-  if (child.pid == null || child.exitCode != null) return;
+/** How long a stopped agent gets to finish up before it, and anything it started, is killed. */
+const graceMs = () => Number(process.env.CHIEF_KILL_GRACE_MS) || 4000;
+/** After the CLI exits, how long its output may stay open (a program it left running holds it). */
+const closeWaitMs = () => Number(process.env.CHIEF_CLOSE_WAIT_MS) || 3000;
+
+/** Signal the agent and everything it started (they share its process group), even after the CLI
+ *  itself has exited: what it left running is still in the group. */
+function signalGroup(child: ChildProcess, sig: NodeJS.Signals) {
+  if (child.pid == null) return;
   try {
-    process.kill(-child.pid, 'SIGTERM'); // the agent and anything it started
+    process.kill(-child.pid, sig);
   } catch {
-    child.kill('SIGTERM');
+    try {
+      child.kill(sig);
+    } catch {
+      /* already gone */
+    }
   }
+}
+
+/** Stop: ask nicely, then kill whatever is still there after the grace period. */
+function killTree(child: ChildProcess) {
+  signalGroup(child, 'SIGTERM');
+  setTimeout(() => signalGroup(child, 'SIGKILL'), graceMs()).unref();
 }
 
 export function killAll() {
   for (const c of live) killTree(c);
+}
+
+/** Chief is quitting: anything that ignored SIGTERM is killed now. */
+export function killAllNow() {
+  for (const c of live) signalGroup(c, 'SIGKILL');
 }
 
 /** The top-level `model = "…"` in Codex's config.toml (before any [section]), if set. */
@@ -524,9 +546,22 @@ export function runTurn(o: TurnOpts): TurnHandle {
       live.delete(child);
       resolve({ code: -1, stderr: e.code === 'ENOENT' ? `The \`${bin}\` command is not installed or not on PATH.` : String(e.message) });
     });
-    child.on('close', (code) => {
+    let settled = false;
+    const finish = (code: number | null) => {
+      if (settled) return;
+      settled = true;
       live.delete(child);
       resolve({ code, stderr: stderr.trim() });
+    };
+    child.on('close', (code) => finish(code));
+    // A program the agent started and left running can hold its output open, so 'close' may never
+    // come: the turn ends a little after the CLI exits anyway, and the leftovers are stopped.
+    child.on('exit', (code) => {
+      setTimeout(() => {
+        if (settled) return;
+        killTree(child);
+        finish(code);
+      }, closeWaitMs()).unref();
     });
   });
 

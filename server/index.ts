@@ -40,7 +40,7 @@ import { rateAgent, resetOutcomes } from './outcomes.ts';
 import { filesRouter } from './files.ts';
 import { callTool, contextSize, mcpHandler, toolsVersion, warnIfLarge, workerMcpHandler } from './tools.ts';
 import { isAction, newlyReady, openInTerminal, shownActions } from './setup.ts';
-import { checkHealth, childEnv, killAll, testModel } from './providers.ts';
+import { checkHealth, childEnv, killAll, killAllNow, testModel } from './providers.ts';
 import { forgetOldPlanKey, hasOpenRouter, openrouterModels, openrouterRun, publishOpenRouter, refreshCredit, refreshOpenRouterModels, removeOpenRouter, saveOpenRouterKey } from './openrouter.ts';
 import { publishSearch, saveBraveKey, searchWeb } from './search.ts';
 import { startBackups } from './backup.ts';
@@ -1053,7 +1053,11 @@ function shutdown() {
   killAll();
   flush();
   server.close();
-  process.exit(0);
+  // Agents get a moment to finish up; whatever ignores that is killed before Chief exits.
+  setTimeout(() => {
+    killAllNow();
+    process.exit(0);
+  }, 2000);
 }
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
