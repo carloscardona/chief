@@ -55,8 +55,8 @@ fs.writeFileSync(
   path.join(bin, 'claude'),
   `#!/bin/sh
 cat > /dev/null
-if [ "$STOP_MODE" = orphan ]; then orphan; elif [ "$STOP_MODE" = group ]; then own-group & else sh -c 'echo $$ > "$STOP_PIDFILE"; trap "" TERM; while :; do sleep 0.1; done' & fi
-[ "$STOP_MODE" = exit ] && exit 0
+if [ "$STOP_MODE" = orphan ] || [ "$STOP_MODE" = orphan-exit ]; then orphan; elif [ "$STOP_MODE" = group ]; then own-group & else sh -c 'echo $$ > "$STOP_PIDFILE"; trap "" TERM; while :; do sleep 0.1; done' & fi
+[ "$STOP_MODE" = exit ] || [ "$STOP_MODE" = orphan-exit ] && exit 0
 trap '' TERM
 while :; do sleep 0.1; done
 `,
@@ -132,6 +132,13 @@ e.stop();
 t('Stop still finds it (orphaned, started this turn, in the agent’s folder) and kills it', await gone(pidE, 3000));
 t('…and the turn ends', await within(e.done, 3000));
 
+// ---- A turn that ends by itself also stops what its `cmd &` left behind
+process.env.STOP_MODE = 'orphan-exit';
+const f = runTurn(opts);
+const pidF = await childPid();
+t('the turn ends by itself, leaving an orphaned loop', await within(f.done, 3000));
+t('…which is stopped with the turn', await gone(pidF, 3000));
+
 // ---- Whose groups are signalled
 const { groupsOf, strayGroups, etimeSeconds } = await import('./procTree.ts');
 const own = pgidOf(process.pid);
@@ -169,9 +176,16 @@ const where = new Map([
 ]);
 const strays = strayGroups(home, turnStart, procs, (pids) => new Map(pids.filter((p) => where.has(p)).map((p) => [p, where.get(p)!])), now);
 t('only parentless programs from this turn in the agent’s folder count as left behind', strays.join() === '699', strays);
+const shared = strayGroups(home, turnStart, procs, (pids) => new Map(pids.filter((p) => where.has(p)).map((p) => [p, where.get(p)!])), now, now - 25_000);
+t('with another agent in the same folder since earlier, what started after that is left alone (it could be theirs)', shared.length === 0, shared);
+const everywhere = new Map(procs.map((p) => [p.pid, '/'] as [number, string]));
+t(
+  'the root and home folders are never swept (apps opened from the Dock have no parent either)',
+  strayGroups('/', turnStart, procs, () => everywhere, now).length === 0 && strayGroups(os.homedir(), turnStart, procs, () => everywhere, now).length === 0,
+);
 t('ps elapsed times are read right', etimeSeconds('05') === 5 && etimeSeconds('01:05') === 65 && etimeSeconds('02:01:05') === 7265 && etimeSeconds('1-00:00:10') === 86410);
 
-for (const pid of [pidA, pidB, pidC, pidD, pidE]) if (alive(pid)) process.kill(pid, 'SIGKILL');
+for (const pid of [pidA, pidB, pidC, pidD, pidE, pidF]) if (alive(pid)) process.kill(pid, 'SIGKILL');
 fs.rmSync(home, { recursive: true, force: true });
 console.log(fails ? `\n${fails} failed` : '\nall passed');
 process.exit(fails ? 1 : 0);

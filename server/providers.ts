@@ -450,9 +450,12 @@ const closeWaitMs = () => Number(process.env.CHIEF_CLOSE_WAIT_MS) || 3000;
  *  plus, while the CLI still runs, those of background commands it moved to groups of their own. */
 const groupsFor = (child: ChildProcess) => {
   const groups = child.pid == null ? [] : child.exitCode == null ? groupsOf(child.pid) : [child.pid];
-  // …and what its `cmd &` commands left without a parent, in its folder, during this turn.
+  // …and what its `cmd &` commands left without a parent, in its folder, during this turn. If
+  // another agent is working in the same folder, only what started before its turn began.
   const t = turns.get(child);
-  return t ? [...new Set([...groups, ...strayGroups(t.cwd, t.since)])] : groups;
+  if (!t) return groups;
+  const others = [...live].filter((c) => c !== child && turns.get(c)?.cwd === t.cwd).map((c) => turns.get(c)!.since);
+  return [...new Set([...groups, ...strayGroups(t.cwd, t.since, undefined, undefined, undefined, Math.min(Infinity, ...others))])];
 };
 /** Each running agent's folder and when its turn started, to find what it left behind. */
 const turns = new WeakMap<ChildProcess, { cwd: string; since: number }>();
@@ -556,21 +559,20 @@ export function runTurn(o: TurnOpts): TurnHandle {
       resolve({ code: -1, stderr: e.code === 'ENOENT' ? `The \`${bin}\` command is not installed or not on PATH.` : String(e.message) });
     });
     let settled = false;
+    // The turn is over: whatever the agent started and left running (in its process group, or
+    // orphaned in its folder by a `cmd &`) is stopped too. Nothing an agent starts outlives its turn.
     const finish = (code: number | null) => {
       if (settled) return;
       settled = true;
+      killTree(child);
       live.delete(child);
       resolve({ code, stderr: stderr.trim() });
     };
     child.on('close', (code) => finish(code));
-    // A program the agent started and left running can hold its output open, so 'close' may never
-    // come: the turn ends a little after the CLI exits anyway, and the leftovers are stopped.
+    // A program the agent left running can hold its output open, so 'close' may never come: the
+    // turn ends a little after the CLI exits anyway.
     child.on('exit', (code) => {
-      setTimeout(() => {
-        if (settled) return;
-        killTree(child);
-        finish(code);
-      }, closeWaitMs()).unref();
+      setTimeout(() => finish(code), closeWaitMs()).unref();
     });
   });
 

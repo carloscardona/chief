@@ -6,6 +6,7 @@
 // parent that started during the turn and run in the agent's folder (strays below).
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 export interface Proc {
@@ -72,12 +73,17 @@ const real = (p: string) => {
 const inside = (p: string, dir: string) => p === dir || p.startsWith(dir + path.sep);
 
 /** Programs an agent left behind: no parent any more (launchd took them), started since `since`
- *  (the turn's start, ms), and running in the agent's folder. Their groups, never Chief's own. */
-export function strayGroups(folder: string, since: number, procs: Proc[] = listProcs(), cwdOf: (pids: number[]) => Map<number, string> = folders, now = Date.now()): number[] {
+ *  (the turn's start, ms), and running in the agent's folder. Their groups, never Chief's own.
+ *  `before`: another agent's turn in the same folder began then, so anything started from then on
+ *  could be that agent's, and is left alone. */
+export function strayGroups(folder: string, since: number, procs: Proc[] = listProcs(), cwdOf: (pids: number[]) => Map<number, string> = folders, now = Date.now(), before = Infinity): number[] {
   const mine = chiefsGroup(procs);
-  const orphans = procs.filter((p) => p.ppid === 1 && p.pid !== process.pid && now - p.age * 1000 >= since - 2000);
+  const started = (p: Proc) => now - p.age * 1000;
+  const orphans = procs.filter((p) => p.ppid === 1 && p.pid !== process.pid && started(p) >= since - 2000 && started(p) < before - 1000);
   if (!orphans.length) return [];
   const dir = real(folder);
+  // Apps opened from the Dock or Finder have no parent either: never sweep folders that broad.
+  if (dir === path.parse(dir).root || dir === real(os.homedir())) return [];
   const cwd = cwdOf(orphans.map((p) => p.pid));
   const groups = orphans.filter((p) => cwd.has(p.pid) && inside(real(cwd.get(p.pid)!), dir)).map((p) => p.pgid);
   return [...new Set(groups)].filter((g) => g > 1 && g !== mine);
