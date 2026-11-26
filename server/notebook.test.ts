@@ -97,6 +97,12 @@ t('resolving the last flag unblocks the task', task().status === 'todo', task().
 const resolved = nb().entries.find((e) => e.id === fl);
 t('the resolution is kept', resolved?.status === 'resolved' && resolved.resolution === 'User logged in; 3 award nights available' && !!resolved.resolvedOn);
 t('resolving twice is refused', /already resolved/.test(fails_(() => nbk.resolveFlag('pr_v', fl, 'again', 'user'))));
+t('“Done” needs no typing', nbk.userResolution('done', '') === 'Done (the user marked it done)' && nbk.userResolution('done', 'booked it') === 'Done: booked it');
+t('“Dismiss” says plainly not to pursue it', /^Dismissed by the user, not needed: don't pursue it$/.test(nbk.userResolution('dismissed', '  ')));
+t('a typed answer is kept as it is', nbk.userResolution(undefined, 'Yes, 4 seats') === 'Yes, 4 seats' && nbk.userResolution(undefined, '') === '');
+const fl3 = nbk.raiseFlag('pr_v', 'Check the Virgin account for award seats', 'user', 'tk_h', 'chief');
+nbk.resolveFlag('pr_v', fl3, nbk.userResolution('dismissed', ''), 'user');
+t('a dismissed flag is closed and its task unblocked', nb().entries.find((e) => e.id === fl3)?.status === 'resolved' && task().status === 'todo', task().status);
 
 // ---- workers' report lines
 fs.writeFileSync(path.join(dir, 'hotels.md'), '# Hotels\n');
@@ -153,7 +159,7 @@ t('the brief is capped at about 3,000 characters', big.length <= nbk.BRIEF_CAP &
 const snap = nbk.snapshotLines(p());
 t(
   'the snapshot counts entries and lists open flags',
-  /notebook: 0 decisions, \d+ facts, \d+ shipped, 1 open flag/.test(snap[0]) && snap.some((l) => /^ {2}flag !3 open since/.test(l)),
+  /notebook: 0 decisions, \d+ facts, \d+ shipped, 1 open flag/.test(snap[0]) && snap.some((l) => /^ {2}flag !\d+ open since/.test(l)),
   snap.slice(0, 2),
 );
 

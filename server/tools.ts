@@ -696,7 +696,9 @@ export const tools: Record<string, Tool> = {
     description: 'Record a blocker in a project’s notebook. With a task, the task becomes blocked until the flag is resolved. It shows in the project view and in every check-in until resolved.',
     schema: {
       project_id: str('Project id'),
-      text: str('What is blocked and what is needed, one line'),
+      text: str(
+        'One full sentence saying what is needed and from whom, e.g. "Log in to Virgin Flying Club and check both legs of the open-jaw for 4 before Nov 30". The user can answer with Done, Dismiss or a short reply, so make it something they can act on.',
+      ),
       waiting_on: { type: 'string', enum: ['user', 'external', 'agent'], description: 'Who has to act: the user, someone outside (a reply, a website), or an agent' },
       task_id: str('The task it blocks, if any'),
     },

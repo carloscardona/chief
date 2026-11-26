@@ -22,28 +22,28 @@ const PLACEHOLDER: Record<NoteKind, string> = {
 const send = (projectId: string, body: object) => api('POST', `/notebook/${projectId}`, body);
 const sourceLabel = (s?: string) => (!s ? '' : s === 'user' ? 'you' : s === 'chief' ? 'Chief' : s.startsWith('agent ') ? 'an agent' : s);
 
-/** Open blockers at the top of a project view, each with "Resolved…", which asks how in place
- *  (the Mac app's window has no typed-answer pop-up, so no prompt()). */
+/** Open blockers at the top of a project view. **Done** and **Dismiss** close one with no typing;
+ *  **Answer…** opens a box in place for a reply (the Mac app's window has no prompt()). */
 export function OpenFlags({ app, project }: { app: AppState; project: Project }) {
   const nb = app.notebooks?.[project.id];
   const open = nb?.entries.filter((e) => e.kind === 'flag' && e.status === 'open') ?? [];
   const [err, setErr] = useState('');
-  const [resolving, setResolving] = useState<string | null>(null);
+  const [answering, setAnswering] = useState<string | null>(null);
   const [how, setHow] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
   if (!open.length) return null;
-  const resolve = async (f: NotebookEntry) => {
-    if (!how.trim()) return;
+  const resolve = async (f: NotebookEntry, outcome?: 'done' | 'dismissed') => {
+    if (!outcome && !how.trim()) return;
     setErr('');
-    setBusy(true);
+    setBusy(f.id);
     try {
-      await send(project.id, { action: 'resolve', id: f.id, resolution: how.trim() });
-      setResolving(null);
+      await send(project.id, { action: 'resolve', id: f.id, outcome, resolution: outcome ? '' : how.trim() });
+      setAnswering(null);
       setHow('');
     } catch (e: any) {
       setErr(e.message);
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   };
   return (
@@ -60,7 +60,7 @@ export function OpenFlags({ app, project }: { app: AppState; project: Project })
               Waiting on {f.waitingOn === 'external' ? 'someone outside' : f.waitingOn === 'agent' ? 'an agent' : 'you'} · since {f.date}
               {f.task ? ` · ${app.tasks.find((t) => t.id === f.task)?.title ?? f.task}` : ''}
             </small>
-            {resolving === f.id && (
+            {answering === f.id ? (
               <form
                 className="flag-resolve"
                 onSubmit={(e) => {
@@ -68,24 +68,30 @@ export function OpenFlags({ app, project }: { app: AppState; project: Project })
                   void resolve(f);
                 }}
               >
-                <label>How was it resolved?</label>
-                <input autoFocus value={how} onChange={(e) => setHow(e.target.value)} placeholder="e.g. Checked the cart: the top is included, $499.99" />
+                <input autoFocus value={how} onChange={(e) => setHow(e.target.value)} placeholder="Your answer, e.g. Yes, all 4 seats are there for 120k points" />
                 <div className="flag-resolve-actions">
-                  <button type="submit" className="btn small primary" disabled={busy || !how.trim()}>
-                    {busy ? 'Saving…' : 'Mark resolved'}
+                  <button type="submit" className="btn small primary" disabled={!!busy || !how.trim()}>
+                    {busy === f.id ? 'Saving…' : 'Send answer'}
                   </button>
-                  <button type="button" className="btn ghost small" onClick={() => (setResolving(null), setHow(''))}>
+                  <button type="button" className="btn ghost small" onClick={() => (setAnswering(null), setHow(''))}>
                     Cancel
                   </button>
                 </div>
               </form>
+            ) : (
+              <div className="flag-resolve-actions flag-quick">
+                <button className="btn small" disabled={!!busy} onClick={() => void resolve(f, 'done')} title="It’s taken care of">
+                  Done
+                </button>
+                <button className="btn small" disabled={!!busy} onClick={() => (setAnswering(f.id), setHow(''), setErr(''))} title="Reply with what you found or decided">
+                  Answer…
+                </button>
+                <button className="btn ghost small" disabled={!!busy} onClick={() => void resolve(f, 'dismissed')} title="Not needed: close it, and Chief won’t pursue it">
+                  Dismiss
+                </button>
+              </div>
             )}
           </div>
-          {resolving !== f.id && (
-            <button className="btn ghost small" onClick={() => (setResolving(f.id), setHow(''), setErr(''))}>
-              Resolved…
-            </button>
-          )}
         </div>
       ))}
       {err && <p className="hint warn">{err}</p>}

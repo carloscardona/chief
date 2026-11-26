@@ -46,7 +46,7 @@ import { publishSearch, saveBraveKey, searchWeb } from './search.ts';
 import { startBackups } from './backup.ts';
 import { decideProposal, runMemoryReview, startMemoryReview } from './memoryReview.ts';
 import { confirmOnMac } from './confirm.ts';
-import { addNote, raiseFlag, refreshNotebooks, resolveFlag, reviseNote, setNotes, startNotebooks } from './notebook.ts';
+import { addNote, raiseFlag, refreshNotebooks, resolveFlag, reviseNote, setNotes, startNotebooks, userResolution } from './notebook.ts';
 import { probeClaude, probeCodex } from './connectors.ts';
 import { addCustomServer, connectorRpc, hubStatus, pmAccess, refreshCatalog, removeCustomServer, republish, setPref, toolsOf } from './connectorHub.ts';
 import { setAppServerEnv } from './appServer.ts';
@@ -687,7 +687,7 @@ app.post(
       case 'remove':
         return { id: reviseNote(pid, String(b.id), { remove: true }, 'user') };
       case 'resolve':
-        return resolveFlag(pid, String(b.id), String(b.resolution ?? ''), 'user');
+        return resolveFlag(pid, String(b.id), userResolution(b.outcome, b.resolution), 'user');
       case 'notes':
         return setNotes(pid, String(b.text ?? ''));
       default:

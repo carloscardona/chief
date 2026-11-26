@@ -330,6 +330,15 @@ function unblock(taskId: string, nb: Parsed) {
   changed();
 }
 
+/** What the user's buttons on a flag record: **Done** and **Dismiss** need no typing, and what they
+ *  type (an answer, a detail) is kept with either. A dismissed flag says plainly not to pursue it. */
+export function userResolution(outcome: unknown, text: unknown): string {
+  const t = clean(String(text ?? ''));
+  if (outcome === 'dismissed') return `Dismissed by the user, not needed: don't pursue it${t ? ` (${t})` : ''}`;
+  if (outcome === 'done') return t ? `Done: ${t}` : 'Done (the user marked it done)';
+  return t;
+}
+
 export function resolveFlag(projectId: string, id: string, resolution: string, source: string) {
   const p = project(projectId);
   const nb = readNotebook(p);

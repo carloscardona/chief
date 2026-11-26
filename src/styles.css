@@ -3462,6 +3462,10 @@ a.btn {
   display: flex;
   gap: 6px;
 }
+.flag-quick {
+  margin-top: 6px;
+  flex-wrap: wrap;
+}
 .flags .flag-row svg {
   margin-top: 3px;
   flex: none;
