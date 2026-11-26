@@ -1016,8 +1016,8 @@ function startTurn(agent: Agent, message: string, retried = false) {
         if (state.spending.length > 20_000) state.spending.splice(0, state.spending.length - 20_000);
       }
       // Its turn is over, so nothing is waiting on an answer any more: clear its open approvals
-      // (e.g. a tool call that gave up waiting) instead of leaving them in the user's inbox.
-      if (agent.role === 'worker') cancelFor(agent.id);
+      // (e.g. a tool call that gave up waiting), and its connector and approval URLs stop working.
+      cancelFor(agent.id);
       // Its browser (and everything signed in or typed there) is thrown away with the turn.
       stopBrowser(agent.id);
       if (agent.role === 'worker' && !agent.quick) void afterSnapshot(agent);

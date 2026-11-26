@@ -159,6 +159,28 @@ await until(() => c0.status !== 'running');
 t('a limit during start-up is reported as a limit', c0.status === 'failed' && /limit of 1 minute per turn/.test(c0.error), { status: c0.status, error: c0.error });
 state.settings.agentLimits = { minutes: 60, toolCalls: 250, costUsd: 5 };
 
+// ---- connector and approval URLs last one turn (review finding #5)
+{
+  const { tokenFor, agentForToken } = await import('./approvals.ts');
+  const { redactUrls } = await import('./providers.ts');
+  const s1 = agents.createWorker({ projectId: 'pr_1', name: 'Stopped one', prompt: 'research something' });
+  await until(() => s1.status === 'running');
+  const during = tokenFor(s1.id);
+  t('during a turn, its URL reaches the agent', agentForToken(during)?.id === s1.id);
+  agents.stopAgent(s1.id);
+  t('after Stop, the old URL is refused at once', agentForToken(during) === undefined);
+  await until(() => s1.status !== 'running');
+  t('…even once the turn has wound down', agentForToken(during) === undefined);
+  const s2 = agents.createWorker({ projectId: 'pr_1', name: 'Finished one', prompt: 'research something' });
+  await until(() => s2.status === 'running');
+  const t2 = tokenFor(s2.id);
+  await until(() => s2.status !== 'running', 30_000);
+  t('when a turn ends by itself, its URL stops working too', agentForToken(t2) === undefined, s2.status);
+  t('the next turn gets a different URL', tokenFor(s2.id) !== t2);
+  const line = `--mcp-config {"connectors":{"url":"http://127.0.0.1:4477/mcp/connectors/${t2}"}} curl ${'http://127.0.0.1:4477/hook/' + t2}`;
+  t('URLs with a turn’s secret are hidden in Chief’s debug log', !redactUrls(line).includes(t2) && /mcp\/connectors\/…/.test(redactUrls(line)), redactUrls(line));
+}
+
 // ---- what Chief reads each turn
 const { snapshot, MEMORY_BUDGET } = await import('./prompts.ts');
 state.memory = Array.from({ length: 80 }, (_, i) => `Memory number ${i} about the user's preferences, with enough words to take some room.`);

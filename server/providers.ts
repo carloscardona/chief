@@ -465,6 +465,9 @@ function codexDefaultModel(): string {
   }
 }
 
+/** An agent's connector, approval, n8n and browser URLs carry its turn's secret: never in a log. */
+export const redactUrls = (s: string) => s.replace(/\/(mcp\/(?:connectors|gate|n8n|browser)|hook)\/[0-9a-f]{8,}/g, '/$1/…');
+
 export function runTurn(o: TurnOpts): TurnHandle {
   if (o.provider === 'mock') return runMockTurn(o);
   if (o.quick) return runQuickTurn({ ...o, json: o.quick.json });
@@ -482,7 +485,7 @@ export function runTurn(o: TurnOpts): TurnHandle {
   const child = spawn(bin, args, { cwd: o.cwd, detached: true, stdio: ['pipe', 'pipe', 'pipe'], env });
   live.add(child);
   const debug = process.env.CHIEF_DEBUG === '1';
-  if (debug) console.error(`[chief] ${bin} ${args.map((a) => (a.length > 80 ? a.slice(0, 80) + '…' : a)).join(' ')}`);
+  if (debug) console.error(`[chief] ${bin} ${args.map((a) => redactUrls(a.length > 80 ? a.slice(0, 80) + '…' : a)).join(' ')}`);
 
   if (viaClaude) child.stdin!.end(o.prompt);
   else child.stdin!.end();

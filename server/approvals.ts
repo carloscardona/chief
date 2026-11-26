@@ -19,7 +19,9 @@ let base = '';
 /** Chief's own address, set once the server knows its port. */
 export const setBase = (url: string) => (base = url);
 
-/** One secret per agent, in the hook and approval-tool URLs, so they can't be called for another agent. */
+/** One secret per agent per turn, in its hook, approval-tool, connector, n8n and browser URLs, so
+ *  they can't be called for another agent, and stop working when the turn ends or is stopped (a URL
+ *  seen in a log or a process list is no use afterwards). The next turn gets a new one. */
 const tokens = new Map<string, string>();
 const byToken = new Map<string, string>();
 export function tokenFor(agentId: string) {
@@ -32,6 +34,11 @@ export function tokenFor(agentId: string) {
   return t;
 }
 export const agentForToken = (t: string) => getAgent(byToken.get(t) ?? '');
+function revokeToken(agentId: string) {
+  const t = tokens.get(agentId);
+  if (t) byToken.delete(t);
+  tokens.delete(agentId);
+}
 
 /** The n8n tools for a worker Chief let build or fix workflows (served by Chief, see n8nproxy.ts). */
 export function n8nProxyFor(agent: Agent): string | null {
@@ -296,8 +303,10 @@ export function decide(id: string, decision: 'approve' | 'deny', always = false,
 }
 
 /** An agent stopped or was removed: nothing it was waiting for can still happen. */
+/** The agent's turn ended or was stopped: its open approvals expire and its URLs stop working. */
 export function cancelFor(agentId: string) {
   for (const a of state.approvals) if (a.agentId === agentId && a.status === 'pending') finish(a.id, 'expired', 'stopped');
+  revokeToken(agentId);
 }
 
 let notePMHook: ((text: string) => void) | null = null;
