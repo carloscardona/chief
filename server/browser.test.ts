@@ -1,6 +1,7 @@
 // Run with: npx tsx server/browser.test.ts
 // The browser for agents (browser.ts) against a stand-in for Playwright MCP: no real browser, no network.
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 process.env.CHIEF_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'chief-browser-test-'));
@@ -156,6 +157,19 @@ t(
   ['--isolated', '--headless', '--no-webmcp', '--blocked-origins'].every((f) => started.argv.includes(f)),
   started.argv,
 );
+const proxyArg = started.argv[started.argv.indexOf('--proxy-server') + 1] ?? '';
+t(
+  'it reaches the web only through Chief’s proxy, loopback addresses included',
+  /^http:\/\/127\.0\.0\.1:\d+$/.test(proxyArg) && started.argv[started.argv.indexOf('--proxy-bypass') + 1] === '<-loopback>',
+  started.argv,
+);
+const viaProxy = await new Promise<number>((r) => {
+  const u = new URL(proxyArg);
+  const q = http.request({ host: u.hostname, port: Number(u.port), path: 'http://192.168.1.1/' }, (res) => r(res.statusCode ?? 0));
+  q.on('error', () => r(0));
+  q.end();
+});
+t('…and that proxy refuses the local network', viaProxy === 403, viaProxy);
 t('none of Chief’s environment reaches it', !started.env.includes('CHIEF_FAKE_SECRET') && !started.env.includes('CHIEF_HOME'), started.env);
 t('a new tab can’t open a local page either', (await call('browser_tabs', { action: 'new', url: 'http://127.0.0.1:4477/' })).isError);
 const redirected = await call('browser_navigate', { url: 'http://93.184.215.14/to-local' });
@@ -282,7 +296,10 @@ t('with a yes it opens', look2.asked?.tool === 'browser:chrome-look' && !look2.r
 const st = JSON.parse(fs.readFileSync(path.join(cwd, 'started.json'), 'utf8'));
 t(
   'it connects through the extension, to the chosen profile, in a named tab group',
-  ['--extension', '--profile-dir-name', 'Profile 12', '--session-name'].every((f) => st.argv.includes(f)) && !st.argv.includes('--isolated') && !st.argv.includes('--background'),
+  ['--extension', '--profile-dir-name', 'Profile 12', '--session-name'].every((f) => st.argv.includes(f)) &&
+    !st.argv.includes('--isolated') &&
+    !st.argv.includes('--background') &&
+    !st.argv.includes('--proxy-server'),
   st.argv,
 );
 t(

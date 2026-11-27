@@ -6,6 +6,8 @@
 // (policy.ts › browserCheck), asks the user where needed, and after each call looks at where every
 // tab ended up and closes any that reached this Mac or the local network (Chief's own window
 // among them). Playwright MCP says itself that it isn't a security boundary, so this is the boundary.
+// The fresh browser also reaches the web only through Chief's proxy (browserProxy.ts), which refuses
+// every request to this Mac or the local network before it's sent, not just the tab it ends up in.
 import { spawn, type ChildProcess } from 'node:child_process';
 import dns from 'node:dns/promises';
 import fs from 'node:fs';
@@ -18,6 +20,7 @@ import { agentForToken, askUser } from './approvals.ts';
 import { browserCheck, browserFileProblem, browserUrlProblem, BROWSER_TOOLS, ruleKey } from './policy.ts';
 import { changed, HOME, state } from './store.ts';
 import { isPrivate } from './web.ts';
+import { startProxy } from './browserProxy.ts';
 
 /** The Playwright MCP command, next to Chief's server (the repo, or app/ in the Mac app). */
 const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'node_modules', '@playwright', 'mcp', 'cli.js');
@@ -106,6 +109,7 @@ class Session {
     readonly cwd: string,
     headed: boolean,
     readonly chrome?: { profile: string; token: string; name: string },
+    proxy?: string,
   ) {
     const port = process.env.PORT || '4477';
     // Chief's own window, as a second fence behind the check after every call.
@@ -114,7 +118,7 @@ class Session {
     // Not --background with the extension: the spike showed clicks time out in tabs that aren't in front.
     const how = chrome
       ? ['--extension', '--profile-dir-name', chrome.profile, '--session-name', `Chief · ${chrome.name}`.slice(0, 60)]
-      : ['--isolated', '--browser', 'chrome', ...(headed ? [] : ['--headless'])];
+      : ['--isolated', '--browser', 'chrome', ...(headed ? [] : ['--headless']), '--proxy-server', proxy!, '--proxy-bypass', '<-loopback>'];
     const args = [...pre, ...how, '--no-webmcp', '--output-dir', path.join(cwd, '.browser'), '--blocked-origins', own];
     // Nothing of Chief's environment (keys, tokens) reaches it. With the extension: where Chrome is
     // (Playwright can't read Chrome's settings folder to find it; macOS protects it), and the token.
@@ -225,10 +229,26 @@ async function sessionFor(agent: Agent): Promise<Session> {
     changed();
   }
   const b = state.settings.browser;
-  const s = new Session(agent.cwd, !!b?.headed, b?.mode === 'chrome' ? { profile: b.profile, token: b.connect === 'token' ? readToken() : '', name: agent.name } : undefined);
+  // The fresh browser gets no way out but Chief's proxy; if it can't start, neither does the browser.
+  // (In your Chrome the user's own network settings apply, so the check after each call is the fence.)
+  const proxy = b?.mode === 'chrome' ? undefined : await freshProxy();
+  const s = new Session(agent.cwd, !!b?.headed, b?.mode === 'chrome' ? { profile: b.profile, token: b.connect === 'token' ? readToken() : '', name: agent.name } : undefined, proxy);
   sessions.set(agent.id, s);
   await s.ready;
   return s;
+}
+
+/** One proxy for every fresh browser, started when the first one is. */
+let proxyUrl: Promise<string> | null = null;
+function freshProxy(): Promise<string> {
+  proxyUrl ??= startProxy().then(
+    (p) => p.url,
+    (e) => {
+      proxyUrl = null;
+      throw new Error(`Chief couldn’t start the filter that keeps the browser off this Mac and the local network (${e?.message ?? e}).`);
+    },
+  );
+  return proxyUrl;
 }
 
 /** The agent's turn ended or it was stopped: close its browser (and everything in it). */
