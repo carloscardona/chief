@@ -4,6 +4,9 @@
 // and every group in it is signalled. A command ending in `&` is orphaned at once (its shell exits,
 // its parent becomes launchd), which no tree reaches: those are found as programs left without a
 // parent that started during the turn and run in the agent's folder (strays below).
+// While the turn runs, its processes are also recorded every second (TurnProcs), so a helper that
+// later leaves the folder or its group is still reached by its recorded pid, and a program seen with
+// a parent of its own (yours, started in the same folder) is never taken for a stray.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -76,10 +79,18 @@ const inside = (p: string, dir: string) => p === dir || p.startsWith(dir + path.
  *  (the turn's start, ms), and running in the agent's folder. Their groups, never Chief's own.
  *  `before`: another agent's turn in the same folder began then, so anything started from then on
  *  could be that agent's, and is left alone. */
-export function strayGroups(folder: string, since: number, procs: Proc[] = listProcs(), cwdOf: (pids: number[]) => Map<number, string> = folders, now = Date.now(), before = Infinity): number[] {
+export function strayGroups(
+  folder: string,
+  since: number,
+  procs: Proc[] = listProcs(),
+  cwdOf: (pids: number[]) => Map<number, string> = folders,
+  now = Date.now(),
+  before = Infinity,
+  notOurs: (p: Proc) => boolean = () => false,
+): number[] {
   const mine = chiefsGroup(procs);
   const started = (p: Proc) => now - p.age * 1000;
-  const orphans = procs.filter((p) => p.ppid === 1 && p.pid !== process.pid && started(p) >= since - 2000 && started(p) < before - 1000);
+  const orphans = procs.filter((p) => p.ppid === 1 && p.pid !== process.pid && started(p) >= since - 2000 && started(p) < before - 1000 && !notOurs(p));
   if (!orphans.length) return [];
   const dir = real(folder);
   // Apps opened from the Dock or Finder have no parent either: never sweep folders that broad.
@@ -129,5 +140,58 @@ export function signalGroups(groups: number[], sig: NodeJS.Signals) {
     } catch {
       /* already gone */
     }
+  }
+}
+
+/** One turn's processes, recorded as it runs: everything the agent's CLI (`root`) started, kept by
+ *  pid and start time even after it's orphaned, moves to a group of its own or changes folder; and
+ *  programs seen with a living parent outside the agent's tree (someone else's), so the folder sweep
+ *  never takes them. A pid is matched with its start time, so a reused pid isn't mistaken for one. */
+export class TurnProcs {
+  private ours = new Map<number, number>();
+  private others = new Map<number, number>();
+  /** The CLI has exited: its pid may belong to something else from now on (its group, which what it
+   *  left keeps, is still signalled). */
+  rootExited = false;
+  constructor(
+    readonly root: number,
+    readonly since: number,
+  ) {}
+
+  private static has(m: Map<number, number>, p: Proc, now: number) {
+    const at = m.get(p.pid);
+    return at !== undefined && Math.abs(at - (now - p.age * 1000)) < 2000;
+  }
+  /** The root and the recorded processes still alive. */
+  private living(procs: Proc[], now: number) {
+    return [...(this.rootExited ? [] : [this.root]), ...procs.filter((p) => TurnProcs.has(this.ours, p, now)).map((p) => p.pid)];
+  }
+
+  record(procs: Proc[] = listProcs(), now = Date.now()) {
+    const alive = new Set(procs.map((p) => p.pid));
+    for (const m of [this.ours, this.others]) for (const pid of m.keys()) if (!alive.has(pid)) m.delete(pid);
+    for (const r of this.living(procs, now)) for (const p of descendantsOf(r, procs)) this.ours.set(p.pid, now - p.age * 1000);
+    const tree = new Set(this.living(procs, now));
+    for (const p of procs) {
+      if (p.ppid > 1 && !tree.has(p.ppid) && !tree.has(p.pid) && now - p.age * 1000 >= this.since - 2000) this.others.set(p.pid, now - p.age * 1000);
+    }
+  }
+
+  /** Seen with a parent outside the agent's tree: not the agent's, wherever it runs. */
+  notOurs(p: Proc, now = Date.now()) {
+    return TurnProcs.has(this.others, p, now) && !TurnProcs.has(this.ours, p, now);
+  }
+
+  /** The groups to signal: those of the recorded processes still alive and of everything they and the
+   *  root started since. Never Chief's own group, nor the system's. */
+  groups(procs: Proc[] = listProcs(), now = Date.now()): number[] {
+    const mine = chiefsGroup(procs);
+    const out = new Set<number>([this.root]);
+    for (const r of this.living(procs, now)) {
+      const self = procs.find((p) => p.pid === r);
+      if (self) out.add(self.pgid);
+      for (const p of descendantsOf(r, procs)) out.add(p.pgid);
+    }
+    return [...out].filter((g) => g > 1 && g !== mine);
   }
 }

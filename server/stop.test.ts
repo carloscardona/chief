@@ -14,9 +14,12 @@ process.env.CHIEF_HOME = home;
 process.env.PATH = `${bin}:${process.env.PATH}`;
 process.env.STOP_PIDFILE = pidFile;
 // Agents only see allowlisted variables (workerEnv.ts): grant the fake CLI its own.
-process.env.CHIEF_WORKER_ENV = 'STOP_PIDFILE,STOP_MODE';
+process.env.CHIEF_WORKER_ENV = 'STOP_PIDFILE,STOP_MODE,STOP_AWAY';
 process.env.CHIEF_KILL_GRACE_MS = '500';
 process.env.CHIEF_CLOSE_WAIT_MS = '500';
+process.env.CHIEF_PROC_POLL_MS = '200';
+const away = fs.mkdtempSync(path.join(os.tmpdir(), 'chief-stop-away-'));
+process.env.STOP_AWAY = away;
 
 let fails = 0;
 const t = (label: string, good: boolean, got?: unknown) => {
@@ -51,11 +54,25 @@ sleep 1 while 1;
 `,
   { mode: 0o755 },
 );
+// A helper that runs a while, then goes its own way: a group of its own, another folder, no parent.
+fs.writeFileSync(
+  path.join(bin, 'wanders'),
+  `#!/usr/bin/perl
+setpgrp(0, 0);
+if (fork()) { sleep 1; exit 0; }
+$SIG{TERM} = 'IGNORE';
+chdir($ENV{STOP_AWAY});
+sleep 1 while getppid() != 1;
+open(my $f, '>', $ENV{STOP_PIDFILE}); print $f $$; close $f;
+sleep 1 while 1;
+`,
+  { mode: 0o755 },
+);
 fs.writeFileSync(
   path.join(bin, 'claude'),
   `#!/bin/sh
 cat > /dev/null
-if [ "$STOP_MODE" = orphan ] || [ "$STOP_MODE" = orphan-exit ]; then orphan; elif [ "$STOP_MODE" = group ]; then own-group & else sh -c 'echo $$ > "$STOP_PIDFILE"; trap "" TERM; while :; do sleep 0.1; done' & fi
+if [ "$STOP_MODE" = orphan ] || [ "$STOP_MODE" = orphan-exit ]; then orphan; elif [ "$STOP_MODE" = wanders ]; then wanders; elif [ "$STOP_MODE" = group ]; then own-group & else sh -c 'echo $$ > "$STOP_PIDFILE"; trap "" TERM; while :; do sleep 0.1; done' & fi
 [ "$STOP_MODE" = exit ] || [ "$STOP_MODE" = orphan-exit ] && exit 0
 trap '' TERM
 while :; do sleep 0.1; done
@@ -139,6 +156,42 @@ const pidF = await childPid();
 t('the turn ends by itself, leaving an orphaned loop', await within(f.done, 3000));
 t('…which is stopped with the turn', await gone(pidF, 3000));
 
+// ---- A helper that leaves the agent's folder and group after a while is still stopped
+process.env.STOP_MODE = 'wanders';
+const g = runTurn(opts);
+const pidG = await childPid();
+const cwdOf = (pid: number) =>
+  execFileSync('lsof', ['-a', '-d', 'cwd', '-p', String(pid), '-Fn'], { encoding: 'utf8' })
+    .split('\n')
+    .find((l) => l.startsWith('n'))
+    ?.slice(1) ?? '';
+t(
+  'the helper has no parent, a group of its own and a folder outside the agent’s',
+  ppidOf(pidG) === 1 && pgidOf(pidG) !== pgidOf(process.pid) && !cwdOf(pidG).startsWith(fs.realpathSync(home)),
+  cwdOf(pidG),
+);
+g.stop();
+t('Stop still stops it (it was recorded while the turn ran)', await gone(pidG, 3000));
+t('…and the turn ends', await within(g.done, 3000));
+
+// ---- A program you start in the same folder during a turn is left alone, even once it has no parent
+process.env.STOP_MODE = 'run';
+const h = runTurn(opts);
+const pidH = await childPid();
+const { spawn } = await import('node:child_process');
+const mine = path.join(home, 'mine.pid');
+spawn('perl', ['-e', `if (fork()) { sleep 1; exit 0; } open(my $f, '>', '${mine}'); print $f $$; close $f; sleep 1 while 1;`], { cwd: home, stdio: 'ignore', detached: true }); // its own group, like a program started in Terminal
+for (let i = 0; i < 50 && !fs.existsSync(mine); i++) await new Promise((r) => setTimeout(r, 100));
+const yours = Number(fs.readFileSync(mine, 'utf8'));
+for (let i = 0; i < 50 && ppidOf(yours) !== 1; i++) await new Promise((r) => setTimeout(r, 100));
+t('your program runs in the agent’s folder, started this turn, now without a parent', ppidOf(yours) === 1);
+h.stop();
+await within(h.done, 3000);
+t('Stop stops the agent’s own child', await gone(pidH, 2000));
+await new Promise((r) => setTimeout(r, 800));
+t('…but not your program', alive(yours));
+process.kill(yours, 'SIGKILL');
+
 // ---- Whose groups are signalled
 const { groupsOf, strayGroups, etimeSeconds } = await import('./procTree.ts');
 const own = pgidOf(process.pid);
@@ -183,9 +236,65 @@ t(
   'the root and home folders are never swept (apps opened from the Dock have no parent either)',
   strayGroups('/', turnStart, procs, () => everywhere, now).length === 0 && strayGroups(os.homedir(), turnStart, procs, () => everywhere, now).length === 0,
 );
+// Recorded during the turn (TurnProcs): what the agent started, and what someone else did.
+const { TurnProcs } = await import('./procTree.ts');
+const rec = new TurnProcs(500, turnStart);
+rec.record(
+  [
+    { pid: 500, ppid: 1, pgid: 500, age: 30 }, // the agent's CLI
+    { pid: 801, ppid: 500, pgid: 801, age: 20 }, // a helper it started
+    { pid: 900, ppid: 1, pgid: 900, age: 3600 }, // your terminal
+    { pid: 802, ppid: 900, pgid: 802, age: 15 }, // a dev server you started from it
+    { pid: process.pid, ppid: 1, pgid: own, age: 99 },
+  ],
+  now,
+);
+const later = [
+  { pid: 500, ppid: 1, pgid: 500, age: 30 },
+  { pid: 801, ppid: 1, pgid: 801, age: 20 }, // orphaned, and gone to /tmp
+  { pid: 803, ppid: 801, pgid: 801, age: 5 }, // something it started since
+  { pid: 802, ppid: 1, pgid: 802, age: 15 }, // your terminal closed: no parent, in the agent's folder
+  { pid: process.pid, ppid: 1, pgid: own, age: 99 },
+];
+const where2 = new Map([
+  [801, '/tmp'],
+  [802, path.join(home, 'src')],
+]);
+const at = (pids: number[]) => new Map(pids.filter((p) => where2.has(p)).map((p) => [p, where2.get(p)!]));
+const tracked = rec.groups(later, now);
+t('a recorded helper is signalled wherever it went, with what it started since', tracked.includes(801) && tracked.includes(500), tracked);
+t('the folder sweep skips a program seen with a parent of its own', strayGroups(home, turnStart, later, at, now, Infinity, (p) => rec.notOurs(p, now)).length === 0);
+t('…which the sweep alone would have taken', strayGroups(home, turnStart, later, at, now).join() === '802');
+const reused = [
+  { pid: 801, ppid: 1, pgid: 801, age: 2 },
+  { pid: process.pid, ppid: 1, pgid: own, age: 99 },
+];
+t('a pid that was reused by a new program isn’t taken for the recorded one', !rec.groups(reused, now).includes(801));
+const gone2 = new TurnProcs(510, turnStart);
+gone2.rootExited = true;
+gone2.record(
+  [
+    { pid: 510, ppid: 77, pgid: 510, age: 1 },
+    { pid: 511, ppid: 510, pgid: 511, age: 1 },
+  ],
+  now,
+);
+t(
+  'once the CLI has exited, a new program with its pid isn’t followed',
+  gone2
+    .groups(
+      [
+        { pid: 510, ppid: 77, pgid: 510, age: 1 },
+        { pid: 511, ppid: 510, pgid: 511, age: 1 },
+      ],
+      now,
+    )
+    .join() === '510',
+);
 t('ps elapsed times are read right', etimeSeconds('05') === 5 && etimeSeconds('01:05') === 65 && etimeSeconds('02:01:05') === 7265 && etimeSeconds('1-00:00:10') === 86410);
 
-for (const pid of [pidA, pidB, pidC, pidD, pidE, pidF]) if (alive(pid)) process.kill(pid, 'SIGKILL');
+for (const pid of [pidA, pidB, pidC, pidD, pidE, pidF, pidG, pidH]) if (alive(pid)) process.kill(pid, 'SIGKILL');
 fs.rmSync(home, { recursive: true, force: true });
+fs.rmSync(away, { recursive: true, force: true });
 console.log(fails ? `\n${fails} failed` : '\nall passed');
 process.exit(fails ? 1 : 0);

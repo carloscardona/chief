@@ -15,7 +15,7 @@ import type { OpenRouterModel, Usage } from '../shared/openrouter.ts';
 
 /** Provider-neutral stream of what an agent is doing. */
 import { withoutAnthropicSignIn, workerEnv } from './workerEnv.ts';
-import { groupsOf, signalGroups, strayGroups } from './procTree.ts';
+import { listProcs, signalGroups, strayGroups, TurnProcs } from './procTree.ts';
 
 export type Norm =
   | { kind: 'session'; sessionId: string }
@@ -453,16 +453,24 @@ const closeWaitMs = () => Number(process.env.CHIEF_CLOSE_WAIT_MS) || 3000;
 /** The agent's process groups (procTree.ts): its own, which stays reachable after the CLI exits,
  *  plus, while the CLI still runs, those of background commands it moved to groups of their own. */
 const groupsFor = (child: ChildProcess) => {
-  const groups = child.pid == null ? [] : child.exitCode == null ? groupsOf(child.pid) : [child.pid];
-  // …and what its `cmd &` commands left without a parent, in its folder, during this turn. If
-  // another agent is working in the same folder, only what started before its turn began.
   const t = turns.get(child);
-  if (!t) return groups;
+  if (child.pid == null || !t) return [];
+  const procs = listProcs();
+  const now = Date.now();
+  // Everything recorded during the turn (and what it started since), wherever it went.
+  t.procs.record(procs, now);
+  const groups = t.procs.groups(procs, now);
+  // …and what its `cmd &` commands left without a parent too fast to be recorded, in its folder,
+  // during this turn, unless it was seen with a parent of its own. If another agent is working in the
+  // same folder, only what started before its turn began.
   const others = [...live].filter((c) => c !== child && turns.get(c)?.cwd === t.cwd).map((c) => turns.get(c)!.since);
-  return [...new Set([...groups, ...strayGroups(t.cwd, t.since, undefined, undefined, undefined, Math.min(Infinity, ...others))])];
+  const strays = strayGroups(t.cwd, t.since, procs, undefined, now, Math.min(Infinity, ...others), (p) => t.procs.notOurs(p, now));
+  return [...new Set([...groups, ...strays])];
 };
-/** Each running agent's folder and when its turn started, to find what it left behind. */
-const turns = new WeakMap<ChildProcess, { cwd: string; since: number }>();
+/** Each running agent's folder, when its turn started, and the processes recorded during it. */
+const turns = new WeakMap<ChildProcess, { cwd: string; since: number; procs: TurnProcs }>();
+/** How often a turn's processes are recorded. */
+const pollMs = () => Number(process.env.CHIEF_PROC_POLL_MS) || 1000;
 
 /** Stop: ask nicely, then kill whatever is still there after the grace period. The groups are read
  *  once, before anything is signalled, while the tree still links them to the agent. */
@@ -536,7 +544,11 @@ export function runTurn(o: TurnOpts): TurnHandle {
   // tool waiting for the user's OK is: raise that limit to the same wait.
   const env = toolWait ? { ...baseEnv, MCP_TOOL_TIMEOUT: String(toolWait), CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT: String(toolWait) } : baseEnv;
   const child = spawn(bin, args, { cwd: o.cwd, detached: true, stdio: ['pipe', 'pipe', 'pipe'], env });
-  turns.set(child, { cwd: o.cwd, since: Date.now() });
+  const since = Date.now();
+  const procs = new TurnProcs(child.pid ?? 0, since);
+  turns.set(child, { cwd: o.cwd, since, procs });
+  const poll = child.pid == null ? undefined : setInterval(() => procs.record(), pollMs());
+  poll?.unref();
   live.add(child);
   const debug = process.env.CHIEF_DEBUG === '1';
   if (debug) console.error(`[chief] ${bin} ${args.map((a) => redactUrls(a.length > 80 ? a.slice(0, 80) + '…' : a)).join(' ')}`);
@@ -575,6 +587,7 @@ export function runTurn(o: TurnOpts): TurnHandle {
 
   const done = new Promise<{ code: number | null; stderr: string }>((resolve) => {
     child.on('error', (e: NodeJS.ErrnoException) => {
+      clearInterval(poll);
       live.delete(child);
       resolve({ code: -1, stderr: e.code === 'ENOENT' ? `The \`${bin}\` command is not installed or not on PATH.` : String(e.message) });
     });
@@ -585,6 +598,7 @@ export function runTurn(o: TurnOpts): TurnHandle {
       if (settled) return;
       settled = true;
       killTree(child);
+      clearInterval(poll);
       live.delete(child);
       resolve({ code, stderr: stderr.trim() });
     };
@@ -592,6 +606,7 @@ export function runTurn(o: TurnOpts): TurnHandle {
     // A program the agent left running can hold its output open, so 'close' may never come: the
     // turn ends a little after the CLI exits anyway.
     child.on('exit', (code) => {
+      procs.rootExited = true;
       setTimeout(() => finish(code), closeWaitMs()).unref();
     });
   });
