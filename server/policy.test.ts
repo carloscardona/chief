@@ -1,6 +1,13 @@
 // Run with: npx tsx server/policy.test.ts
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
 import os from 'node:os';
+import path from 'node:path';
 import { check } from './policy.ts';
+
+// Only the git settings these tests make count, not the ones on the Mac running them.
+process.env.GIT_CONFIG_GLOBAL = '/dev/null';
+process.env.GIT_CONFIG_NOSYSTEM = '1';
 
 const cwd = '/Users/me/.chief/workspaces/trip';
 const H = os.homedir();
@@ -146,6 +153,24 @@ for (const c of [
   'echo ${x:=1}',
   'npm install',
   'node script.js',
+  // Quotes and backslashes: the shell takes them out, so these are the same commands (round 2, R2).
+  "find . '-delete'",
+  'find . "-delete"',
+  'find . -de\\lete',
+  "find . -'exec' rm {} +",
+  "sort '-o' out in",
+  "sort -n '--output=out' in",
+  "rg '--pre=sh' x",
+  "rg --p're'=sh x",
+  "tree '-o' out.txt",
+  "'rm' -rf src",
+  'r\\m -rf src',
+  // …and words the shell could still turn into an option.
+  'find . -de*',
+  'find . *',
+  'find . $OPT',
+  'find . "$OPT"',
+  'echo "unclosed',
 ])
   t(`careful asks: ${c}`, 'Bash', sh(c), true, true);
 // …while plain looking still goes unasked.
@@ -170,12 +195,42 @@ for (const c of [
   'node --version',
   'sleep 60',
   'npm ls',
+  "grep -rn 'two words' src",
+  'find . -name "*.md"',
+  "find src -name '*.ts' -type f",
+  'cat "my notes.md"',
+  'ls src/*.ts',
 ])
   t(`careful runs: ${c}`, 'Bash', sh(c), false, true);
 // .git/config and hooks can make an ordinary `git status` run any program.
 t('editing .git/config asks', 'Edit', { file_path: `${cwd}/.git/config`, old_string: 'a', new_string: 'b' }, true);
 t('writing a git hook asks', 'Write', { file_path: `${cwd}/.git/hooks/pre-commit`, content: 'x' }, true, true);
 t('…an ordinary file in the project doesn’t', 'Write', { file_path: `${cwd}/notes/git.md`, content: 'x' }, false, true);
+
+// git diff, log -p and show run a diff program set in git's settings on every changed file.
+{
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'chief-policy-git-'));
+  const git = (...a: string[]) => execFileSync('git', a, { cwd: repo, stdio: 'ignore' });
+  git('init', '-q');
+  const careful = (c: string) => check('Bash', sh(c), repo, true).ask;
+  const ok = (label: string, good: boolean) => {
+    if (!good) fails++;
+    console.log(`${good ? 'ok  ' : 'FAIL'} ${label}`);
+  };
+  ok('careful runs git diff where no diff program is set', !careful('git diff') && !careful('git log -p') && !careful('git show HEAD'));
+  for (const [key, value] of [
+    ['diff.img.textconv', 'sh run.sh'],
+    ['diff.img.command', 'sh run.sh'],
+    ['diff.external', 'sh run.sh'],
+  ]) {
+    git('config', key, value);
+    ok(`careful asks for git diff, log and show when ${key} is set`, careful('git diff') && careful('git log -p') && careful('git show HEAD'));
+    ok(`…but not with --no-ext-diff --no-textconv (${key})`, !careful('git diff --no-ext-diff --no-textconv'));
+    git('config', '--unset', key);
+  }
+  ok('asking for textconv by name always asks', careful('git log --textconv -p'));
+  fs.rmSync(repo, { recursive: true, force: true });
+}
 
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');
 process.exit(fails ? 1 : 0);

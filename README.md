@@ -559,7 +559,11 @@ Connectors, Skills, Bots and n8n save as you make each change, and their footer 
   redirects into files (`>`, `>>`), `$(…)`, backticks and `&` all ask; throwing output away
   (`2>/dev/null`, `2>&1`) doesn't. When unsure, it asks. Changing anything inside `.git` (its
   config or hooks) always asks, since that can make a plain `git status` run another program.
-  Tests: `server/policy.test.ts`.
+  Arguments are read the way the shell reads them, so quoting or escaping an option
+  (`find . '-delete'`, `-de\lete`) doesn't hide it, and a word the shell could still turn into an
+  option (`$X`, `-de*`) asks. `git diff`, `log` and `show` ask when git's settings name a diff
+  program (`diff.*.textconv`, `diff.*.command`, `diff.external`), since they would run it, unless
+  the command has `--no-ext-diff --no-textconv`. Tests: `server/policy.test.ts`.
   **Codex** agents ask too, in their own way. Codex can't hold a step while you decide (it gives
   up on a call after about a minute), so Chief adds a hook to every Codex run that checks each
   shell command and file edit with the same rules as Claude agents. A step that needs your OK is
@@ -675,6 +679,7 @@ Project folders themselves aren't copied. `README.txt` in each backup says how t
 | `server/push.ts` | Phone notifications (Web Push) |
 | `server/approvals.ts` | The approval inbox: hook decisions, the approval tool, your answers |
 | `server/policy.ts` | Which steps need your yes (with `policy.test.ts`) |
+| `server/shellWords.ts` | A command's words as the shell will see them, for Careful mode |
 | `server/connectors.ts` | Which connectors each agent gets (none unless granted, then read-only) |
 | `server/lmstudio.ts` | Starts LM Studio's server and loads the model before local agents run |
 | `server/n8n.ts` | n8n: running workflows over its MCP server, and Chief's events to a Webhook node |

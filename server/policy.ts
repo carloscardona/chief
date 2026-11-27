@@ -1,8 +1,11 @@
 // What needs the user's yes. Claude Code's own judgement (Balanced/auto mode) still decides
 // everything else; these rules are the "always ask me" list on top, because auto mode runs
 // whatever a brief tells it to, including pushes, uploads and deletes outside the project.
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { shellWords } from './shellWords.ts';
 
 export interface Verdict {
   ask: boolean;
@@ -74,9 +77,27 @@ const PRINTS_ONLY = new Set([
 ]);
 const GIT_BRANCH_LISTING = /^(-a|-r|-v|-vv|--all|--remotes|--list|--verbose|--show-current|--no-color|--color(=\S+)?)$/;
 
-function looksOnly(part: string): boolean {
-  const [cmd, ...a] = part.split(/\s+/).filter(Boolean);
-  if (!cmd) return true;
+/** A diff program set in git's settings (this repo's or yours): `git diff`, `log -p` and `show`
+ *  run it on every changed file, so they only look when it's switched off or there is none. */
+const DIFF_PROGRAM = /^diff\.(external|[^\s]+\.(command|textconv))\s/m;
+function diffProgramSet(cwd: string): boolean {
+  const r = spawnSync('git', ['config', '--get-regexp', '^diff\\.'], { cwd: fs.existsSync(cwd) ? cwd : HOME, encoding: 'utf8', timeout: 5000 });
+  if (r.status === 1) return false; // none set
+  return r.status !== 0 || DIFF_PROGRAM.test(r.stdout); // unsure: ask
+}
+
+function looksOnly(part: string, cwd: string): boolean {
+  // The words as the shell will run them: quotes and backslashes undone (`'-delete'` is -delete).
+  const words = shellWords(part);
+  if (!words) return false;
+  if (!words.length) return true;
+  const [first, ...rest] = words;
+  const cmd = first.text;
+  if (first.dynamic) return false;
+  if (PRINTS_ONLY.has(cmd)) return true;
+  // For the rest, the arguments matter, so one the shell could still change (`$X`, `-de*`) asks.
+  if (rest.some((w) => w.dynamic)) return false;
+  const a = rest.map((w) => w.text);
   const any = (re: RegExp) => a.some((x) => re.test(x));
   const operands = a.filter((x) => !x.startsWith('-'));
   switch (cmd) {
@@ -103,13 +124,16 @@ function looksOnly(part: string): boolean {
     case 'git': {
       const [sub, ...rest] = a; // global options first (`git -c …`) ask
       if (sub === 'status' || sub === 'rev-parse' || sub === 'ls-files') return true;
-      if (sub === 'diff' || sub === 'log' || sub === 'show') return !rest.some((x) => /^--(output|ext-diff)/.test(x));
+      if (sub === 'diff' || sub === 'log' || sub === 'show') {
+        if (rest.some((x) => /^--(output|ext-diff|textconv)/.test(x))) return false;
+        return (rest.includes('--no-ext-diff') && rest.includes('--no-textconv')) || !diffProgramSet(cwd);
+      }
       if (sub === 'branch') return rest.every((x) => GIT_BRANCH_LISTING.test(x));
       if (sub === 'remote') return rest.length === 0 || (rest.length === 1 && rest[0] === '-v');
       return false;
     }
     default:
-      return PRINTS_ONLY.has(cmd);
+      return false;
   }
 }
 
@@ -117,10 +141,10 @@ function looksOnly(part: string): boolean {
 const DISCARD = /\s*(?:[12]?>|&>)\s*\/dev\/null|\s*2>&1/g;
 
 /** Careful mode: whether a shell command only reads. Unsure means no (it asks). */
-export function onlyReads(cmd: string): boolean {
+export function onlyReads(cmd: string, cwd: string): boolean {
   const c = cmd.replace(DISCARD, ' ');
   if (/[<>`\n]|\$\(|\$\{/.test(c) || /(^|[^&])&([^&]|$)/.test(c)) return false;
-  return c.split(/&&|\|\||;|\|/).every((part) => looksOnly(part.trim()));
+  return c.split(/&&|\|\||;|\|/).every((part) => looksOnly(part.trim(), cwd));
 }
 
 const within = (p: string, dir: string) => {
@@ -380,7 +404,7 @@ export function check(tool: string, input: any, cwd: string, careful = false): V
     if (SENSITIVE.some((s) => cmd.includes(s) || cmd.includes(s.replace(HOME, '~')))) return { ask: true, reason: 'Touches a private settings or key file', summary };
     const out = writesOutside(cmd, cwd);
     if (out) return { ask: true, reason: 'Writes a file outside the project folder', summary };
-    if (careful && !onlyReads(cmd)) return { ask: true, reason: 'Careful mode: commands that change things need a yes', summary };
+    if (careful && !onlyReads(cmd, cwd)) return { ask: true, reason: 'Careful mode: commands that change things need a yes', summary };
     return no;
   }
 
