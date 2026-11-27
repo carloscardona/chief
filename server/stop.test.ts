@@ -102,6 +102,16 @@ const gone = async (pid: number, ms: number) => {
   return !alive(pid);
 };
 
+// Finding leftovers needs lsof (procTree.ts): fail here, plainly, rather than in the checks below.
+const { execFileSync: run } = await import('node:child_process');
+let hasLsof = true;
+try {
+  run('lsof', ['-v'], { stdio: 'ignore' });
+} catch (e: any) {
+  hasLsof = e?.code !== 'ENOENT';
+}
+t('lsof is installed (Stop needs it to find what an agent left running)', hasLsof);
+
 // ---- Stop while the agent is working
 process.env.STOP_MODE = 'run';
 const a = runTurn(opts);
@@ -291,6 +301,20 @@ t(
     )
     .join() === '510',
 );
+// Without lsof, the sweep finds nothing, and says why instead of staying quiet.
+{
+  const { LSOF_MISSING } = await import('./procTree.ts');
+  const said: string[] = [];
+  const err = console.error;
+  const path0 = process.env.PATH;
+  console.error = (m: string) => said.push(m);
+  process.env.PATH = '/nonexistent';
+  const none = strayGroups(home, turnStart, [{ pid: 990, ppid: 1, pgid: 990, age: 5 }], undefined, now);
+  strayGroups(home, turnStart, [{ pid: 990, ppid: 1, pgid: 990, age: 5 }], undefined, now);
+  process.env.PATH = path0;
+  console.error = err;
+  t('without lsof, Chief says leftovers can’t be found (once)', none.length === 0 && said.length === 1 && said[0].includes(LSOF_MISSING), said);
+}
 t('ps elapsed times are read right', etimeSeconds('05') === 5 && etimeSeconds('01:05') === 65 && etimeSeconds('02:01:05') === 7265 && etimeSeconds('1-00:00:10') === 86410);
 
 for (const pid of [pidA, pidB, pidC, pidD, pidE, pidF, pidG, pidH]) if (alive(pid)) process.kill(pid, 'SIGKILL');

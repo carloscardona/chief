@@ -17,8 +17,11 @@ for f in server/*.test.ts; do
   code=$?
   passed=$(printf '%s\n' "$out" | grep -c '^ok')
   bad=$(printf '%s\n' "$out" | grep -c '^FAIL')
+  skipped=$(printf '%s\n' "$out" | grep -c '^skip')
   if [ "$code" -eq 0 ] && [ "$bad" -eq 0 ]; then
-    printf '%-12s ok (%s checks)\n' "$name" "$passed"
+    if [ "$skipped" -gt 0 ]; then printf '%-12s ok (%s checks, %s skipped)\n' "$name" "$passed" "$skipped"; else printf '%-12s ok (%s checks)\n' "$name" "$passed"; fi
+    # A check that can't run here (macOS only, say) says why.
+    printf '%s\n' "$out" | grep -E '^skip' | sed 's/^/    /'
   else
     printf '%-12s FAILED (%s failed, exit %s)\n' "$name" "$bad" "$code"
     printf '%s\n' "$out" | grep -E '^FAIL' | sed 's/^/    /'

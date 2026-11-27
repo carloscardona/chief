@@ -13,6 +13,12 @@ process.env.CHIEF_MOCK = '1';
 process.env.CHIEF_SECRETS = 'keychain';
 process.env.CHIEF_KEYCHAIN_SERVICE = SERVICE;
 
+// The Keychain, and /usr/bin/security, exist only on macOS (where Chief runs).
+if (process.platform !== 'darwin') {
+  console.log('skip  the Keychain checks need macOS');
+  process.exit(0);
+}
+
 let fails = 0;
 const t = (label: string, good: boolean, got?: unknown) => {
   if (!good) fails++;

@@ -656,7 +656,7 @@ Project folders themselves aren't copied. `README.txt` in each backup says how t
 
 ## Tests
 
-`npm test` runs the typecheck and every suite in `server/*.test.ts`. Each suite uses its own temporary `CHIEF_HOME`, so nothing touches your real `~/.chief`.
+`npm test` runs the typecheck and every suite in `server/*.test.ts`. Each suite uses its own temporary `CHIEF_HOME`, so nothing touches your real `~/.chief`. The suites are meant for a Mac, where Chief runs. Elsewhere, checks that need macOS (the Keychain, `plutil`) are skipped and listed as skipped, and the Stop suite fails plainly if `lsof` is missing. Without `lsof`, Chief itself logs that it can't find what an agent left running.
 
 ## Layout
 

@@ -104,7 +104,9 @@ const file = path.join(HOME, 'openrouter.json');
 t('openrouter.json is readable only by the user', (fs.statSync(file).mode & 0o777) === 0o600);
 const run = openrouterRun();
 t('runs go to openrouter.ai/api', run.baseUrl === 'https://openrouter.ai/api' && run.baseUrl === OPENROUTER.baseUrl);
-t('the key command prints exactly the key', execFileSync('/bin/sh', ['-c', run.keyCommand], { encoding: 'utf8' }) === KEY);
+// It reads the file with /usr/bin/plutil (or the Keychain with /usr/bin/security): macOS only.
+if (process.platform === 'darwin') t('the key command prints exactly the key', execFileSync('/bin/sh', ['-c', run.keyCommand], { encoding: 'utf8' }) === KEY);
+else console.log('skip  the key command reads the key with macOS’s plutil');
 
 // ---- how Claude Code is started
 const base = {

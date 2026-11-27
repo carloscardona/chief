@@ -61,10 +61,18 @@ function folders(pids: number[]): Map<number, string> {
   try {
     return parseFolders(execFileSync('lsof', ['-a', '-d', 'cwd', '-p', pids.join(','), '-Fpn'], { encoding: 'utf8', timeout: 5000 }));
   } catch (e: any) {
+    // Without lsof no folder can be read, so nothing a `cmd &` left behind is found: say so.
+    if (e?.code === 'ENOENT') {
+      if (!lsofMissingSaid) console.error(`[chief] ${LSOF_MISSING}`);
+      lsofMissingSaid = true;
+      return new Map();
+    }
     // lsof exits 1 when one of the pids is gone; what it printed still counts.
     return parseFolders(String(e?.stdout ?? ''));
   }
 }
+export const LSOF_MISSING = 'lsof isn’t installed, so Stop can’t find programs an agent left running without a parent in its folder.';
+let lsofMissingSaid = false;
 
 const real = (p: string) => {
   try {
