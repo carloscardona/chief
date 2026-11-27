@@ -16,7 +16,7 @@ const json = (fn: (req: express.Request) => unknown) => async (req: express.Requ
 
 // ---------------------------------------------------------------- watches
 
-export const watchRouter = express.Router();
+export const watchRouter = express.Router({ caseSensitive: true });
 
 watchRouter.post(
   '/watches/:id',
@@ -37,7 +37,7 @@ watchRouter.delete(
 
 // ---------------------------------------------------------------- skills
 
-export const skillRouter = express.Router();
+export const skillRouter = express.Router({ caseSensitive: true });
 
 skillRouter.get(
   '/skills/mac',

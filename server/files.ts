@@ -100,7 +100,7 @@ const json = (fn: (req: express.Request) => unknown) => (req: express.Request, r
 };
 
 /** Every file route, mounted at /api behind the app's access rules. */
-export const filesRouter = express.Router();
+export const filesRouter = express.Router({ caseSensitive: true });
 // Attached in the chat: saved first (one request each, raw bytes), then named in /api/chat.
 filesRouter.post(
   '/uploads',

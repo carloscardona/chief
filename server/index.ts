@@ -57,7 +57,7 @@ import { skillRouter, watchRouter } from './listRoutes.ts';
 import { fromOwner, isOwner, refreshTailnet, selfId, setServing, tailnet, whois, type Who } from './tailnet.ts';
 import { notify } from './notify.ts';
 import { addDevice, publicKey, pushTest, removeDevice, startPush } from './push.ts';
-import { cancelPairing, deviceCookie, keyGate, newKey as newUiKey, pair, pairCodes, readKeyFromInput, setUiKey, startPairing, uiKey } from './uiKey.ts';
+import { cancelPairing, deviceCookie, keyGate, newKey as newUiKey, pair, pairCodes, readKeyFromInput, setUiKey, startPairing, uiKey, under } from './uiKey.ts';
 import { mountCodexGate } from './codexGate.ts';
 import { agentForToken, decide, gateRpc, hookDecision, onApprovalAsked, prepareEdit, setBase } from './approvals.ts';
 
@@ -151,6 +151,9 @@ refreshRemote();
 setInterval(refreshRemote, 60_000).unref();
 
 const app = express();
+// Routes match only as written ("/API/…" isn't "/api/…"), and the path checks below ignore case
+// anyway (uiKey.ts `under`), so a capitalised path can't get past the key.
+app.set('case sensitive routing', true);
 const server = http.createServer(app);
 app.use(express.json({ limit: '4mb' }));
 
@@ -202,14 +205,14 @@ app.use(async (req, res, next) => {
   if (proxied) {
     const d = await deviceAllowed(req).catch(() => ({ ok: false as const, who: undefined }));
     if (!d.ok) {
-      if (d.who && req.method === 'GET' && !req.path.startsWith('/api/') && req.accepts('html')) return void res.status(403).type('html').send(BLOCKED_PAGE(d.who.name));
+      if (d.who && req.method === 'GET' && !under(req, '/api/') && req.accepts('html')) return void res.status(403).type('html').send(BLOCKED_PAGE(d.who.name));
       return void res.status(403).end();
     }
     remote = true;
     device = state.settings.trustedDevices.find((x) => x.id === d.who?.id);
     res.locals.device = device;
   } else if (!LOCAL_HOST.test(host)) return void res.status(403).end();
-  if (remote && (req.path.startsWith('/mcp/') || req.path.startsWith('/hook/'))) return void res.status(403).end();
+  if (remote && (under(req, '/mcp/') || under(req, '/hook/'))) return void res.status(403).end();
   res.locals.remote = remote;
   const origin = req.headers.origin;
   if (origin) {
@@ -227,7 +230,7 @@ app.use(async (req, res, next) => {
   // A page on another site can post forms and plain text here, but not JSON and not a custom
   // header (both need a preflight, which this server never answers). Changes must carry one.
   const forgeable = !req.is('application/json') && req.headers['x-chief-upload'] !== '1';
-  if (req.method !== 'GET' && req.method !== 'HEAD' && req.path.startsWith('/api/') && forgeable) return void res.status(415).end();
+  if (req.method !== 'GET' && req.method !== 'HEAD' && under(req, '/api/') && forgeable) return void res.status(415).end();
   next();
 });
 

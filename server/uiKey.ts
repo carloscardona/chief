@@ -63,11 +63,16 @@ export function acceptKeyLink(req: express.Request, res: express.Response): bool
   return true;
 }
 
+/** Whether the request is for `prefix` ("/api/", "/mcp/"…), in any case. Express matches routes
+ *  without regard to case, so "/API/approvals/1" reaches the same handler as "/api/approvals/1":
+ *  every check on a path's prefix has to ignore case too. */
+export const under = (req: express.Request, prefix: string) => req.path.toLowerCase().startsWith(prefix);
+
 /** Chief's check on every request, after the host and device checks: true when it answered the
  *  request itself (a key link, or turned away for want of a key). */
 export function keyGate(req: express.Request, res: express.Response, remote: boolean, device?: Device): boolean {
   if (!remote && acceptKeyLink(req, res)) return true;
-  if (!req.path.startsWith('/api/') || OPEN_ROUTES.has(req.path)) return false;
+  if (!under(req, '/api/') || OPEN_ROUTES.has(req.path)) return false;
   if (remote ? deviceHasKey(req, device) : hasKey(req)) return false;
   res.status(401).json({ error: 'locked', pair: remote });
   return true;

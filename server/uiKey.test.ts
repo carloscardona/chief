@@ -34,6 +34,10 @@ app.use((req, res, next) => {
 });
 app.get('/api/state', (_req, res) => void res.json({ approvals: [{ id: 'ap_1', status: 'pending' }] }));
 app.post('/api/approvals/:id', (_req, res) => void (decided++, res.json({ ok: true })));
+// A router mounted under /api, like Chief's files and watch routes.
+const sub = express.Router();
+sub.get('/watch', (_req, res) => void (decided++, res.json({})));
+app.use('/api', sub);
 app.get('/api/idle', (_req, res) => void res.json({ running: 0 }));
 app.get('/', (_req, res) => void res.send('page'));
 const server = app.listen(0, '127.0.0.1');
@@ -53,6 +57,24 @@ t('a wrong key is refused', (await approve({ 'x-chief-key': k.newKey() })).statu
 t('with the key (the Mac app’s header), approvals can be listed', (await call('/api/state', { headers: { 'x-chief-key': key } })).status === 200);
 t('…and decided', (await approve({ 'x-chief-key': key })).status === 200 && decided === 1);
 t('the page’s cookie works the same', (await approve({ cookie: `${k.KEY_COOKIE}=${key}` })).status === 200 && decided === 2);
+// Express matches routes without regard to case, so the gate must too. (This test server keeps
+// Express's default; Chief also turns on case-sensitive routing.)
+for (const p of ['/API/approvals/ap_1', '/Api/approvals/ap_1', '/aPI/approvals/ap_1']) {
+  const before = decided;
+  const res = await call(p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+  t(`${p} without the key never reaches the handler`, (res.status === 401 || res.status === 404) && decided === before, res.status);
+}
+for (const p of ['/%61pi/approvals/ap_1', '/%41PI/approvals/ap_1']) {
+  const before = decided;
+  const res = await call(p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+  t(`${p} (percent-encoded) never reaches the handler`, (res.status === 401 || res.status === 404) && decided === before, res.status);
+}
+{
+  const before = decided;
+  const res = await call('/API/watch');
+  t('a router mounted under /api is locked in any case too', res.status === 401 && decided === before, res.status);
+}
+t('/API/idle isn’t one of the open routes', (await call('/API/idle')).status === 401);
 const idle = await call('/api/idle');
 t('whether Chief is busy is open without a key (for restart scripts)', idle.status === 200);
 t('the page itself loads without a key (it shows how to get in)', (await call('/')).status === 200);
