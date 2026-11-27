@@ -14,7 +14,7 @@ import { runQuickTurn } from './quick.ts';
 import type { OpenRouterModel, Usage } from '../shared/openrouter.ts';
 
 /** Provider-neutral stream of what an agent is doing. */
-import { workerEnv } from './workerEnv.ts';
+import { withoutAnthropicSignIn, workerEnv } from './workerEnv.ts';
 import { groupsOf, signalGroups, strayGroups } from './procTree.ts';
 
 export type Norm =
@@ -397,8 +397,9 @@ export const childEnv: NodeJS.ProcessEnv = workerEnv(['claude', 'codex']);
 export function localEnv(o: Pick<TurnOpts, 'model' | 'localBaseUrl'>): NodeJS.ProcessEnv {
   const m = o.model ?? '';
   return {
-    // No provider sign-in: an Anthropic token here would be sent to the local model's address.
-    ...workerEnv([]),
+    // No provider sign-in, not even a granted one: an Anthropic token here would be sent to the local
+    // model's address.
+    ...withoutAnthropicSignIn(workerEnv([])),
     ANTHROPIC_BASE_URL: o.localBaseUrl,
     // LM Studio ignores the key, but Claude Code needs one to skip the account login.
     ANTHROPIC_API_KEY: 'lm-studio',
@@ -418,9 +419,7 @@ export function localEnv(o: Pick<TurnOpts, 'model' | 'localBaseUrl'>): NodeJS.Pr
  *  instead (and to the wrong company). */
 export function hostedEnv(o: { model?: string; hosted?: TurnOpts['hosted'] }): NodeJS.ProcessEnv {
   if (!o.hosted) throw new Error('No OpenRouter key is set up.');
-  const env: NodeJS.ProcessEnv = { ...workerEnv([]), ANTHROPIC_BASE_URL: o.hosted.baseUrl, DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1' };
-  delete env.ANTHROPIC_API_KEY;
-  delete env.ANTHROPIC_AUTH_TOKEN;
+  const env: NodeJS.ProcessEnv = { ...withoutAnthropicSignIn(workerEnv([])), ANTHROPIC_BASE_URL: o.hosted.baseUrl, DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1' };
   // Claude Code's background calls use its "small" model: keep those on the same model (and account).
   if (o.model) for (const k of ['ANTHROPIC_DEFAULT_HAIKU_MODEL', 'ANTHROPIC_DEFAULT_SONNET_MODEL', 'ANTHROPIC_DEFAULT_OPUS_MODEL', 'ANTHROPIC_SMALL_FAST_MODEL']) env[k] = o.model;
   return env;
