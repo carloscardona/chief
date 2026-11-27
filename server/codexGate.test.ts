@@ -20,6 +20,7 @@ const { state } = await import('./store.ts');
 const { codexDecision, stepsOf, WAITING, STILL_WAITING } = await import('./codexGate.ts');
 const { decide, tokenFor, cancelFor } = await import('./approvals.ts');
 const { codexArgs, codexHookCommand } = await import('./providers.ts');
+const { editKind } = await import('../shared/approvalEdit.ts');
 
 const cwd = path.join(home, 'workspaces', 'proj');
 fs.mkdirSync(cwd, { recursive: true });
@@ -89,6 +90,57 @@ const outside = codexDecision(agent, turn, patch('*** Update File: ../../other/s
 t('editing a file outside the project asks', denied(outside) && reason(outside).startsWith(WAITING), reason(outside));
 const gitcfg = codexDecision(agent, turn, patch('*** Update File: .git/config\n+[core]'));
 t('editing .git/config asks', denied(gitcfg) && reason(gitcfg).startsWith(WAITING));
+cancelFor(agent.id);
+turn = tokenFor(agent.id);
+
+// ---- a patch touching several flagged files: one card that names every one of them
+const two = patch('*** Update File: notes.md\n+ok\n*** Update File: ../../other/a.txt\n+x\n*** Add File: .git/hooks/pre-commit\n+y');
+codexDecision(agent, turn, two);
+const card: any = pending()[0];
+const flaggedFiles = [path.resolve(cwd, '../../other/a.txt'), path.join(cwd, '.git/hooks/pre-commit')];
+t(
+  'a patch with several flagged files makes one card listing each of them (and not the file that needs no OK)',
+  pending().length === 1 && card.tool === 'apply_patch' && JSON.stringify(card.input.files) === JSON.stringify(flaggedFiles) && /2 files/.test(card.summary),
+  card?.input?.files,
+);
+t('…the card carries the whole patch', card.input.patch === two.tool_input.command);
+t('…and says why each one asks', /outside the project/i.test(card.reason) && card.reason.includes(';'), card.reason);
+t('a patch can’t be changed on its card (it would be applied unchanged)', editKind('apply_patch', card.input) === null);
+decide(card.id, 'approve');
+await settle();
+t('approved: the same patch goes through once', JSON.stringify(codexDecision(agent, turn, two)) === '{}');
+t('…a different patch (another flagged file added) asks again', denied(codexDecision(agent, turn, patch('*** Update File: ../../other/a.txt\n+x\n*** Update File: ../../other/b.txt\n+z'))));
+cancelFor(agent.id);
+turn = tokenFor(agent.id);
+
+// An approval sent with changes (through the API, since the card doesn't offer it) is refused, not applied unchanged.
+const one = patch('*** Update File: ../../other/c.txt\n+x');
+codexDecision(agent, turn, one);
+let refused = '';
+try {
+  decide(pending()[0].id, 'approve', false, '', { patch: 'something else' });
+} catch (e: any) {
+  refused = e.message;
+}
+t('changing a patch while approving it is refused', /can’t be edited/.test(refused) && pending().length === 1, refused);
+// The gate doesn't rely on that alone: a card made as a plain file write (as before) could be changed.
+Object.assign(
+  state.approvals.find((a) => a.id === pending()[0].id)!,
+  { tool: 'Write', input: { file_path: path.resolve(cwd, '../../other/c.txt'), content: 'x' } },
+);
+decide(pending()[0].id, 'approve', false, '', { content: 'something else' });
+await settle();
+const changed = codexDecision(agent, turn, one);
+t('a file edit approved with changes is refused, not applied as Codex wrote it', denied(changed) && /changed/.test(reason(changed)), reason(changed));
+
+// "Always allow here" on a patch card allows each of its files from then on.
+codexDecision(agent, turn, two);
+decide(pending()[0].id, 'approve', true);
+await settle();
+codexDecision(agent, turn, two);
+const p2 = patch('*** Update File: ../../other/a.txt\n+again\n*** Update File: .git/hooks/pre-commit\n+again');
+t('after “always allow here” on a patch, later edits to those files go through', JSON.stringify(codexDecision(agent, turn, p2)) === '{}' && pending().length === 0);
+t('…but not to a file that wasn’t on the card', denied(codexDecision(agent, turn, patch('*** Update File: ../../other/b.txt\n+z'))));
 cancelFor(agent.id);
 turn = tokenFor(agent.id);
 

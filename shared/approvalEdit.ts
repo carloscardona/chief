@@ -22,6 +22,8 @@ export function editKind(tool: string, input: unknown): EditKind | null {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
   const i = input as Record<string, unknown>;
   if (TARGET_ONLY.test(tool)) return null;
+  // A Codex patch is applied as Codex wrote it or not at all: there's no way to apply a changed one.
+  if (tool === 'apply_patch') return null;
   if (/^mcp__claude_ai_Gmail__(send_message|reply|forward)$/.test(tool)) return i.draftId ? null : 'email';
   if (tool === 'Bash') return typeof i.command === 'string' ? 'bash' : null;
   if (tool === 'Write') return typeof i.content === 'string' ? 'write' : null;

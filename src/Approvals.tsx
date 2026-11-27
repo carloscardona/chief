@@ -81,7 +81,14 @@ function Card({ a, app, now, showAgent, onOpenAgent }: { a: Approval; app: AppSt
           {(a.input as any).records.length > 5 && <p>… and {(a.input as any).records.length - 5} more</p>}
         </div>
       )}
-      {open && <pre className="approval-input">{typeof a.input === 'string' ? a.input : JSON.stringify(a.input, null, 2)}</pre>}
+      {patch(a) && (
+        <div className="approval-email">
+          {((a.input as any).files as string[]).map((f) => (
+            <p key={f}>{f}</p>
+          ))}
+        </div>
+      )}
+      {open && <pre className="approval-input">{patch(a) ? (a.input as any).patch : typeof a.input === 'string' ? a.input : JSON.stringify(a.input, null, 2)}</pre>}
       {editing ? (
         <EditForm a={a} onCancel={() => setEditing(false)} />
       ) : (
@@ -298,6 +305,8 @@ function BeforeAfter({ before, after }: { before: unknown; after: unknown }) {
 }
 
 /** Airtable records being added or changed: show the values, not just JSON. */
+/** A Codex patch: every file that needs the OK is listed on the card, not only under Details. */
+const patch = (a: Approval) => a.tool === 'apply_patch' && Array.isArray((a.input as any)?.files);
 const airtable = (a: Approval) => /^(mcp__claude_ai_Airtable__|connector:airtable:)(create|update)_records_for_table$/.test(a.tool) && Array.isArray((a.input as any)?.records);
 /** Outgoing email: show what will be sent, not just JSON. */
 const email = (a: Approval) => /^mcp__claude_ai_Gmail__(send_message|reply|forward)$/.test(a.tool) && !!a.input && !(a.input as any).draftId;

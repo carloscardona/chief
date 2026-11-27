@@ -569,8 +569,11 @@ Connectors, Skills, Bots and n8n save as you make each change, and their footer 
   shell command and file edit with the same rules as Claude agents. A step that needs your OK is
   put in **Waiting for you** and blocked at once; Codex is told to carry on (or wait a minute)
   and try the same step again, and that retry gets your answer: it runs once if you approved (as
-  you changed it, if you did), and is refused if you declined. "Always allow here" works as for
-  Claude. If the hook can't reach Chief, the step is refused, and Codex's own sandbox stays on
+  you changed it, if you did), and is refused if you declined. A file edit (a Codex patch) that
+  touches several files needing your OK makes one card that lists every one of them, and your
+  answer covers exactly that patch: a different patch asks again. A patch can't be changed on its
+  card, since Chief can only apply it as Codex wrote it. "Always allow here" works as for Claude;
+  on a patch it allows each file on the card. If the hook can't reach Chief, the step is refused, and Codex's own sandbox stays on
   as a second line (OpenAI calls hooks a guardrail, not a complete boundary). With **Don't ask**,
   nothing can check Codex's commands, so on *Careful* a Codex agent can only read. Tests:
   `server/codexGate.test.ts`.

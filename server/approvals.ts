@@ -4,7 +4,7 @@
 import { randomBytes } from 'node:crypto';
 import type { Agent, Approval } from '../shared/types.ts';
 import { addEvent, evId, changed, getAgent, state, uid } from './store.ts';
-import { check, describeConnectorCall, ruleKey } from './policy.ts';
+import { check, describeConnectorCall, ruleKey, ruleKeys } from './policy.ts';
 import { notify } from './notify.ts';
 import { setMode } from './n8n.ts';
 import { actionKey, findRepeat, record, repeatNote } from './ledger.ts';
@@ -298,7 +298,7 @@ export function decide(id: string, decision: 'approve' | 'deny', always = false,
   if (decision === 'approve' && always) {
     const p = state.projects.find((p) => p.id === a.projectId);
     if (!p) throw new Error('“Always allow” needs a project; this agent has none. Approve it once instead.');
-    p.allowRules = [...new Set([...(p.allowRules ?? []), ruleKey(a.tool, a.input)])];
+    p.allowRules = [...new Set([...(p.allowRules ?? []), ...ruleKeys(a.tool, a.input)])];
     a.always = true;
   }
   finish(id, decision === 'approve' ? 'approved' : 'denied', 'user', note);

@@ -49,24 +49,39 @@ export function codexDecision(agent: Agent, turn: string, body: any, now = Date.
   const flagged = stepsOf(tool, input, agent.cwd)
     .filter((s) => !project?.allowRules?.includes(ruleKey(s.tool, s.input)))
     .map((s) => ({ ...s, v: check(s.tool, s.input, agent.cwd, careful) }))
-    .find((s) => s.v.ask);
-  if (!flagged) return {};
+    .filter((s) => s.v.ask);
+  if (!flagged.length) return {};
 
+  // The answer is kept under the whole call (the whole patch), so it releases exactly what was shown.
   const key = `${turn}\n${actionKey(tool, input)}`;
   const entry = asked.get(key);
   if (!entry) {
     const e: { answer?: Answer; at: number } = { at: now };
     asked.set(key, e);
-    void askUser(agent, { tool: flagged.tool, summary: flagged.v.summary, reason: flagged.v.reason, input: flagged.input }).then((a) => (e.answer = a));
-    return deny(`${WAITING} (${flagged.v.reason})`);
+    const q = question(tool, input, flagged);
+    void askUser(agent, q).then((a) => (e.answer = a));
+    return deny(`${WAITING} (${q.reason})`);
   }
   if (!entry.answer) return deny(STILL_WAITING);
   asked.delete(key);
   const a = entry.answer;
   if (!a.allow) return deny(a.message ?? "The user didn't approve this step. Skip it and say so in your report.");
-  // Approved as the user changed it: the changed command is what runs.
-  const edited = a.input?.command;
-  return tool === 'Bash' && typeof edited === 'string' && edited !== input?.command ? allowAs(edited) : {};
+  if (!a.input) return {};
+  // Approved as the user changed it: a changed command is what runs. A patch can't be changed (its
+  // card doesn't offer it), and applying Codex's own version instead would ignore the user's edit.
+  if (tool === 'Bash' && typeof a.input.command === 'string') return allowAs(a.input.command);
+  return deny("The user changed this file edit before approving it, and Chief can't apply a changed patch. Don't make this edit; say so in your report.");
+}
+
+type Flagged = { tool: string; input: Record<string, unknown>; v: { summary: string; reason: string } };
+
+/** The approval card for a call: a command as it is, or a patch with every file that needs the OK. */
+function question(tool: string, input: any, flagged: Flagged[]) {
+  if (tool !== 'apply_patch') return { tool: flagged[0].tool, summary: flagged[0].v.summary, reason: flagged[0].v.reason, input: flagged[0].input };
+  const files = flagged.map((s) => String(s.input.file_path));
+  const summary = files.length === 1 ? flagged[0].v.summary : `Edit ${files.length} files: ${files.map((f) => path.basename(f)).join(', ')}`;
+  const reason = flagged.map((s) => (files.length === 1 ? s.v.reason : `${path.basename(String(s.input.file_path))}: ${s.v.reason}`)).join('; ');
+  return { tool: 'apply_patch', summary, reason, input: { files, patch: String(input?.command ?? input?.patch ?? '') } };
 }
 
 /** Codex's hook posts each tool call here; an unknown or finished turn's link answers 404, which

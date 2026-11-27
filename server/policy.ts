@@ -345,6 +345,12 @@ export function ruleKey(tool: string, input: any): string {
   return tool;
 }
 
+/** The rules "always allow here" adds: one per file for a Codex patch card, otherwise one. */
+export function ruleKeys(tool: string, input: any): string[] {
+  if (tool === 'apply_patch' && Array.isArray(input?.files)) return input.files.map((f: unknown) => ruleKey('Write', { file_path: String(f) }));
+  return [ruleKey(tool, input)];
+}
+
 /** Chief's own API on this Mac. Agents run as the user, so they pass the server's checks like the app
  *  does: a command or script that talks to Chief itself (to approve its own steps, change settings,
  *  read memory) has to wait for their yes. This is a tripwire, not a wall: code that builds the address
