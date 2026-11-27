@@ -476,7 +476,7 @@ Each skill goes to **all agents** (the default), **some projects**, or is **off*
 Agents normally read web pages as text. With **Settings › Browser** on (**Fresh browser**), Chief can also give an agent a real browser, for pages that need it: ones that only work with JavaScript, take several steps, or have a form to fill in. It's off by default, and turning it on asks for a yes on the Mac's screen.
 
 - **A fresh browser each time.** Each agent gets its own Google Chrome, signed in to nothing, and it's thrown away with everything in it when the agent's turn ends. It never uses your Chrome, your sign-ins or your cookies. It runs hidden unless you choose **Show its window**.
-- **Who gets it:** Chief decides per job (`spawn_agent` with `browser: true`), for Claude, local and OpenRouter agents. Codex agents and anything a bot asked for don't get it, and it needs approvals on. At most two agents use it at once; others wait their turn.
+- **Who gets it:** Chief decides per job (`spawn_agent` with `browser: true`), for Claude, local and OpenRouter agents. Codex agents and anything a bot asked for don't get it, and it needs approvals on. At most two agents use it at once; others wait their turn. Stopping an agent that's waiting ends its request there: it never opens a browser, and its place goes to the next one in line.
 - **What asks:**
   - **Reading pages and clicking:** no. In Careful mode, clicking asks once per site.
   - **Typing into a website:** the first time on each site in a job, because what's typed can be sent to it. **Always allow here** covers that site in the project.
@@ -702,7 +702,8 @@ Project folders themselves aren't copied. `README.txt` in each backup says how t
 | `src/` | The React UI |
 
 The server listens on 127.0.0.1 only and rejects requests from other origins. `CHIEF_DEBUG=1` logs
-the exact CLI invocations and raw agent output.
+the exact CLI invocations and raw agent output, with each turn's private addresses (connectors,
+approvals, the browser) hidden in both.
 
 ## License
 

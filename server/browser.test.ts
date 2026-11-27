@@ -241,6 +241,29 @@ try {
 }
 t('stopping the agent closes its browser process', !alive);
 
+// ---- waiting for a place: a stopped agent's request never starts a browser
+const worker = (id: string) => {
+  const dir = path.join(home, id);
+  fs.mkdirSync(dir, { recursive: true });
+  return { ...agent, id, cwd: dir, activity: '' };
+};
+const [w1, w2, w3, w4] = ['ag_q1', 'ag_q2', 'ag_q3', 'ag_q4'].map(worker);
+await call('browser_navigate', { url: 'http://93.184.215.14/' }, w1);
+await call('browser_navigate', { url: 'http://93.184.215.14/' }, w2);
+const waiting = call('browser_navigate', { url: 'http://93.184.215.14/' }, w3);
+const later = call('browser_navigate', { url: 'http://93.184.215.14/' }, w4);
+for (let i = 0; i < 100 && !(w3.activity.startsWith('Waiting') && w4.activity.startsWith('Waiting')); i++) await sleep(10);
+t('with both places taken, a third agent waits', w3.activity.startsWith('Waiting') && w4.activity.startsWith('Waiting'), w3.activity);
+b.stopBrowser(w3.id);
+b.stopBrowser(w1.id);
+const dropped = await waiting;
+await later;
+await sleep(200);
+t('stopping a waiting agent ends its request without starting a browser', dropped.isError && /stopped/.test(txt(dropped)) && !fs.existsSync(path.join(w3.cwd, 'started.json')), txt(dropped));
+t('…and the next agent in line gets the place', fs.existsSync(path.join(w4.cwd, 'started.json')));
+b.stopBrowser(w2.id);
+b.stopBrowser(w4.id);
+
 // ---- what agents are started with
 const { claudeArgs } = await import('./providers.ts');
 const base: any = { role: 'worker', prompt: 'x', systemPrompt: 'x', cwd, sessionId: 's', resume: false, autonomy: 'auto', onEvent: () => {}, gate: null };

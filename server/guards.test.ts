@@ -162,7 +162,7 @@ state.settings.agentLimits = { minutes: 60, toolCalls: 250, costUsd: 5 };
 // ---- connector and approval URLs last one turn (review finding #5)
 {
   const { tokenFor, agentForToken } = await import('./approvals.ts');
-  const { redactUrls } = await import('./providers.ts');
+  const { redactUrls, debugLine } = await import('./providers.ts');
   const s1 = agents.createWorker({ projectId: 'pr_1', name: 'Stopped one', prompt: 'research something' });
   await until(() => s1.status === 'running');
   const during = tokenFor(s1.id);
@@ -179,6 +179,15 @@ state.settings.agentLimits = { minutes: 60, toolCalls: 250, costUsd: 5 };
   t('the next turn gets a different URL', tokenFor(s2.id) !== t2);
   const line = `--mcp-config {"connectors":{"url":"http://127.0.0.1:4477/mcp/connectors/${t2}"}} curl ${'http://127.0.0.1:4477/hook/' + t2}`;
   t('URLs with a turn’s secret are hidden in Chief’s debug log', !redactUrls(line).includes(t2) && /mcp\/connectors\/…/.test(redactUrls(line)), redactUrls(line));
+  // What an agent prints (its startup line lists its connectors) goes through the same redactor, even
+  // where the line is cut short right in the middle of the secret.
+  const out = `{"type":"system","mcp_servers":[{"url":"http://127.0.0.1:4477/mcp/browser/${t2}"}]}`;
+  const cut = 'x'.repeat(1500 - out.indexOf(t2) - 10) + out;
+  t(
+    'an agent’s own output in the debug log hides them too',
+    !debugLine('worker', out).includes(t2) && !debugLine('worker', cut).includes(t2.slice(0, 10)) && /mcp\/browser\/…/.test(debugLine('worker', out)),
+    debugLine('worker', out),
+  );
 }
 
 // ---- what Chief reads each turn

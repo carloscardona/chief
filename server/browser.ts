@@ -211,8 +211,11 @@ const notConnected = (c: { profile: string; token: string }) =>
   `Your Chrome didn’t connect. Check that the “${c.profile}” profile in Settings › Browser still exists and has Microsoft’s Playwright Extension installed and on${c.token ? ', and that the token is current (copy it again from Manage clients)' : ', and that someone approved the connection in Chrome'}.`;
 
 const sessions = new Map<string, Session>();
-/** Agents waiting for one of the MAX_BROWSERS places. */
-const queue: (() => void)[] = [];
+/** Agents waiting for one of the MAX_BROWSERS places, by agent, so Stop can take them out. */
+const queue: { agentId: string; go: () => void; drop: (e: Error) => void }[] = [];
+/** Counts each agent's stops: a request that started before the latest one doesn't open a browser. */
+const stops = new Map<string, number>();
+const STOPPED = 'this agent was stopped.';
 /** Websites each agent may type into this turn (the user said yes once). */
 const grants = new Map<string, Set<string>>();
 
@@ -220,18 +223,27 @@ async function sessionFor(agent: Agent): Promise<Session> {
   const have = sessions.get(agent.id);
   if (have && !have.dead) return have;
   if (have) sessions.delete(agent.id);
+  const stop = stops.get(agent.id) ?? 0;
   if (sessions.size >= MAX_BROWSERS) {
     const before = agent.activity;
     agent.activity = 'Waiting for the browser (other agents are using it)…';
     changed();
-    await new Promise<void>((r) => queue.push(r));
-    if (agent.activity.startsWith('Waiting for the browser')) agent.activity = before;
-    changed();
+    try {
+      await new Promise<void>((go, drop) => queue.push({ agentId: agent.id, go, drop }));
+    } finally {
+      if (agent.activity.startsWith('Waiting for the browser')) agent.activity = before;
+      changed();
+    }
   }
   const b = state.settings.browser;
   // The fresh browser gets no way out but Chief's proxy; if it can't start, neither does the browser.
   // (In your Chrome the user's own network settings apply, so the check after each call is the fence.)
   const proxy = b?.mode === 'chrome' ? undefined : await freshProxy();
+  // Stopped while waiting for the place or the proxy: hand the place on rather than take it.
+  if ((stops.get(agent.id) ?? 0) !== stop) {
+    queue.shift()?.go();
+    throw new Error(STOPPED);
+  }
   const s = new Session(agent.cwd, !!b?.headed, b?.mode === 'chrome' ? { profile: b.profile, token: b.connect === 'token' ? readToken() : '', name: agent.name } : undefined, proxy);
   sessions.set(agent.id, s);
   await s.ready;
@@ -254,10 +266,13 @@ function freshProxy(): Promise<string> {
 /** The agent's turn ended or it was stopped: close its browser (and everything in it). */
 export function stopBrowser(agentId: string) {
   grants.delete(agentId);
+  stops.set(agentId, (stops.get(agentId) ?? 0) + 1);
+  // Its requests still waiting for a place end here, before they can open a browser.
+  for (let i = queue.length - 1; i >= 0; i--) if (queue[i].agentId === agentId) queue.splice(i, 1)[0].drop(new Error(STOPPED));
   const s = sessions.get(agentId);
   if (!s) return;
   sessions.delete(agentId);
-  queue.shift()?.();
+  queue.shift()?.go();
   // In the user's own Chrome, the agent's tabs are closed rather than left behind.
   if (s.chrome && !s.dead) void s.closeTabs().finally(() => s.stop());
   else s.stop();

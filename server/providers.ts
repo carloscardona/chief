@@ -517,6 +517,9 @@ export function codexHookCommand(url: string): string {
 
 /** An agent's connector, approval, n8n and browser URLs carry its turn's secret: never in a log. */
 export const redactUrls = (s: string) => s.replace(/\/(mcp\/(?:connectors|gate|n8n|browser)|hook(?:\/codex)?)\/[0-9a-f]{8,}/g, '/$1/…');
+/** One line of an agent's output for Chief's debug log (CHIEF_DEBUG=1), with turn secrets hidden
+ *  before it's cut short, so a cut can't leave part of one showing. */
+export const debugLine = (role: string, line: string) => `[chief] ${role} ← ${redactUrls(line).slice(0, 1500)}`;
 
 export function runTurn(o: TurnOpts): TurnHandle {
   if (o.provider === 'mock') return runMockTurn(o);
@@ -549,7 +552,7 @@ export function runTurn(o: TurnOpts): TurnHandle {
   const claudeState: ClaudeState = { todos: [] };
   const codexState = { last: '', tokensIn: 0, tokensOut: 0 };
   readline.createInterface({ input: child.stdout! }).on('line', (line) => {
-    if (debug && !line.includes('"stream_event"')) console.error(`[chief] ${o.role} ← ${line.slice(0, 1500)}`);
+    if (debug && !line.includes('"stream_event"')) console.error(debugLine(o.role, line));
     if (!line.trim().startsWith('{')) return;
     let j: any;
     try {
