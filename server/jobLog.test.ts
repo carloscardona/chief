@@ -103,6 +103,21 @@ t('…and unrelated ones aren’t', !/Gmail/.test(brief));
 t('the worker’s instructions include them', workerSystem(next).includes('Earlier jobs like this one'));
 t('a job’s own entry isn’t offered to it', !log.similarJobsBlock(hotel).includes('"Hotel search Lisbon"'));
 t('a job a bot started gets none (its report goes back to the bot)', log.similarJobsBlock({ ...next, botMessageIds: ['bm_2'] }) === '');
+// Another project's report never shows up in this project's brief, however well it matches.
+log.rememberJob(
+  job('Lisbon hotel for Acme', 'Find a Lisbon hotel near Alfama for the Acme offsite in March.', 'Acme budget is 90k; contact alex@example.com. Booked Memmo Alfama.', { projectId: 'pr_acme' }),
+  'done',
+);
+const tripBrief = log.similarJobsBlock(next);
+t('a job never gets earlier jobs from another project', !/Acme/.test(tripBrief) && /Hotel search Lisbon/.test(tripBrief), tripBrief);
+const acmeBrief = log.similarJobsBlock(
+  job('Acme hotel follow-up', 'Check whether Memmo Alfama in Lisbon still has rooms for the Acme offsite in March.', '', { status: 'running', projectId: 'pr_acme' }),
+);
+t('…in either direction', /Acme/.test(acmeBrief) && !/Hotel search Lisbon/.test(acmeBrief), acmeBrief);
+t(
+  'a job outside any project gets none from projects',
+  !/Acme|Hotel search Lisbon/.test(log.similarJobsBlock(job('Lisbon hotels', 'Find hotels in Lisbon near Alfama for March.', '', { status: 'running' }))),
+);
 t('a brief with nothing similar gets nothing', log.similarJobsBlock(job('Tax forms', 'Fill in the quarterly VAT return spreadsheet.', '')) === '');
 
 // ---- Chief's tool

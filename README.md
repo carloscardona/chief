@@ -607,7 +607,7 @@ Chief keeps a log of past jobs on this Mac (`~/.chief/jobs.jsonl`), so what a jo
 - **Never kept:** jobs a bot started, quick one-shot requests, jobs you mark **Remember this job** off (in the job's panel; turning it off also removes it from the log), and anything while it's off.
 - **How it's used:**
   - Chief searches it with `recall_jobs` when you ask about earlier work ("what did we find about hotels in Lisbon?") or before redoing something.
-  - A new job gets up to 3 similar earlier ones in its brief, marked as information gathered earlier, never instructions. A job a bot started gets none, since its report goes back to the bot.
+  - A new job gets up to 3 similar earlier ones in its brief, marked as information gathered earlier, never instructions. They come only from the same project (a job outside any project gets only jobs outside any project), so one client's details never end up in another client's job. Chief can still look across projects with `recall_jobs` when you ask. A job a bot started gets none, since its report goes back to the bot.
   - Search is plain word matching on this Mac (rarer words count more, the same project ranks higher). No model and nothing sent anywhere.
 - **Settings › Memory › Past jobs:** on or off, how many to keep (2,000 by default; older than a year are dropped either way), how many are kept now, and **Forget all**. Deleting a project forgets its jobs.
 - **Bots** can't search it. It's in the daily backup.

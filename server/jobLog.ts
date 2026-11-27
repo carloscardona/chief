@@ -120,9 +120,11 @@ export interface Found extends PastJob {
   matched: number;
 }
 
-export function searchJobs(query: string, opts: { projectId?: string; except?: string; limit?: number } = {}): Found[] {
+/** `projectId` puts that project's jobs first; with `sameProject`, only jobs from that very project
+ *  (or, without a project, only jobs outside any) are searched. */
+export function searchJobs(query: string, opts: { projectId?: string; sameProject?: boolean; except?: string; limit?: number } = {}): Found[] {
   const q = [...new Set(words(query))];
-  const jobs = readJobs().filter((j) => j.agentId !== opts.except);
+  const jobs = readJobs().filter((j) => j.agentId !== opts.except && (!opts.sameProject || j.projectId === opts.projectId));
   if (!q.length)
     return [...jobs]
       .reverse()
@@ -159,12 +161,14 @@ const one = (s: string, n: number) => {
 };
 
 /** The part of a worker's brief with earlier jobs like this one. Empty when there are none, for
- *  jobs a bot started (their report goes back to the bot), and when the log is off. */
+ *  jobs a bot started (their report goes back to the bot), and when the log is off. Only jobs from
+ *  the same project: one client's details never land in another client's job (or reach a hosted
+ *  model through it). Chief can still look across projects with recall_jobs, on purpose. */
 export function similarJobsBlock(a: Agent): string {
   if (!settings().on || a.botMessageIds?.length || a.quick) return '';
   const query = `${a.name ?? ''} ${String(a.prompt ?? '').slice(0, 2000)}`;
   const need = Math.min(2, new Set(words(query)).size);
-  const found = searchJobs(query, { projectId: a.projectId, except: a.id, limit: SIMILAR }).filter((j) => j.matched >= need && j.score > 1);
+  const found = searchJobs(query, { projectId: a.projectId, sameProject: true, except: a.id, limit: SIMILAR }).filter((j) => j.matched >= need && j.score > 1);
   if (!found.length) return '';
   const name = (id?: string) => (id ? state.projects.find((p) => p.id === id)?.name : undefined);
   return `
