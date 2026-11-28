@@ -89,7 +89,8 @@ restart open the new link. The Mac app does this for you.
 `npm run demo` starts it with simulated agents (no subscription usage) on port 4487, which is handy
 for trying the interface. Demo mode never asks your real Tailscale: it shows a made-up address
 (`my-mac.tail1234.ts.net`), so screens recorded from it are safe to share. `npm run mac` builds a Mac app that runs from this folder, and
-`npm run release` builds the downloadable `mac/build/Chief-<version>.dmg`.
+`npm run release` builds the downloadable `mac/build/Chief-<version>.dmg`. A Chief running from this folder reloads the page when its
+source changes. It doesn't watch the Mac app's build folders or follow links, so building a release while Chief runs is safe.
 
 ## Local models (LM Studio)
 
