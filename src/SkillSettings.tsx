@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
-import { FileCode, Github, Laptop, ShieldAlert, ShieldCheck, Upload } from 'lucide-react';
+import { BookOpen, FileCode, Github, Laptop, ShieldAlert, ShieldCheck, Upload } from 'lucide-react';
 import type { AppState, Project, SkillInfo, SkillReview, SkillScope } from '../shared/types';
 import { fmtSize } from '../shared/format';
 import { Seg } from './bits';
 import { api } from './store';
+import type { PlaybookSkill } from '../shared/playbookSkill';
+import { PlaybookPicker, reviewPlaybook, usePlaybookSkills } from './PlaybookSkills';
 
 type MacSkill = { dir: string; name: string; description: string; from: string; added: boolean };
 
@@ -24,6 +26,7 @@ export function SkillSettings({ app }: { app: AppState }) {
   };
   const reviews = app.skillReviews ?? [];
   const skills = app.skills ?? [];
+  const playbooks = usePlaybookSkills(app);
   return (
     <div className="skills">
       <h3>Skills</h3>
@@ -32,24 +35,24 @@ export function SkillSettings({ app }: { app: AppState }) {
         everything in it first, and choose which agents get it. Agents use only the skills listed here.
       </p>
       {reviews.map((r) => (
-        <ReviewCard key={r.id} r={r} projects={app.projects} busy={busy} act={act} />
+        <ReviewCard key={r.id} r={r} projects={app.projects} playbooks={playbooks} busy={busy} act={act} />
       ))}
       {skills.length > 0 && (
         <ul className="sk-list">
           {skills.map((s) => (
-            <SkillRow key={s.slug} s={s} projects={app.projects} busy={busy} act={act} />
+            <SkillRow key={s.slug} s={s} projects={app.projects} playbooks={playbooks} waiting={reviews.some((r) => r.replaces === s.slug)} busy={busy} act={act} />
           ))}
         </ul>
       )}
       {note && <p className="hint sk-error">{note}</p>}
-      <AddSkill busy={busy} act={act} />
+      <AddSkill busy={busy} act={act} playbooks={playbooks} />
     </div>
   );
 }
 
 type Act = (label: string, fn: () => Promise<unknown>) => Promise<void>;
 
-function ReviewCard({ r, projects, busy, act }: { r: SkillReview; projects: Project[]; busy: string; act: Act }) {
+function ReviewCard({ r, projects, playbooks, busy, act }: { r: SkillReview; projects: Project[]; playbooks: PlaybookSkill[]; busy: string; act: Act }) {
   const [scope, setScope] = useState<SkillScope>('all');
   const concerns = r.safety?.concerns ?? [];
   return (
@@ -58,7 +61,7 @@ function ReviewCard({ r, projects, busy, act }: { r: SkillReview; projects: Proj
         <b>{r.name}</b>
         <small className="muted">
           {r.replaces ? 'Update · ' : 'New · '}
-          {from(r.source, r.origin)} · {r.files.length} file{r.files.length === 1 ? '' : 's'}, {fmtSize(r.bytes)}
+          {from(r.source, r.origin, playbooks)} · {r.files.length} file{r.files.length === 1 ? '' : 's'}, {fmtSize(r.bytes)}
         </small>
       </div>
       {r.why && <p className="sk-why">Chief suggested it: {r.why}</p>}
@@ -116,7 +119,8 @@ function ReviewCard({ r, projects, busy, act }: { r: SkillReview; projects: Proj
   );
 }
 
-function SkillRow({ s, projects, busy, act }: { s: SkillInfo; projects: Project[]; busy: string; act: Act }) {
+function SkillRow({ s, projects, playbooks, waiting, busy, act }: { s: SkillInfo; projects: Project[]; playbooks: PlaybookSkill[]; waiting: boolean; busy: string; act: Act }) {
+  const pb = s.source === 'playbook' ? playbooks.find((p) => p.skill === s.slug) : undefined;
   const [text, setText] = useState<string | null>(null);
   const view = async () => {
     if (text !== null) return setText(null);
@@ -127,9 +131,19 @@ function SkillRow({ s, projects, busy, act }: { s: SkillInfo; projects: Project[
     <li className={s.scope === 'off' ? 'off' : ''}>
       <div className="sk-row-head">
         <b>{s.name}</b>
-        <small className="muted">{from(s.source, s.origin)}</small>
+        <small className="muted">{from(s.source, s.origin, playbooks)}</small>
       </div>
       <p className="sk-desc">{s.description}</p>
+      {pb?.changed && (
+        <div className="sk-changed">
+          <span className="grow">The playbook changed since. Agents still get the version you added{waiting ? '; the update is waiting above.' : '.'}</span>
+          {!waiting && (
+            <button className="btn small" disabled={!!busy} onClick={() => act('review', () => reviewPlaybook(pb.slug))}>
+              Look at the update
+            </button>
+          )}
+        </div>
+      )}
       <ScopePicker scope={s.scope} projects={projects} onChange={(scope) => act('scope', () => api('POST', `/skills/${s.slug}/scope`, { scope }))} />
       <div className="sk-actions">
         <button className="btn ghost small" onClick={view}>
@@ -176,8 +190,8 @@ function ScopePicker({ scope, projects, onChange }: { scope: SkillScope; project
   );
 }
 
-function AddSkill({ busy, act }: { busy: string; act: Act }) {
-  const [how, setHow] = useState<'' | 'mac' | 'github' | 'upload'>('');
+function AddSkill({ busy, act, playbooks }: { busy: string; act: Act; playbooks: PlaybookSkill[] }) {
+  const [how, setHow] = useState<'' | 'mac' | 'github' | 'playbook'>('');
   const [mac, setMac] = useState<MacSkill[] | null>(null);
   const [url, setUrl] = useState('');
   useEffect(() => {
@@ -187,7 +201,11 @@ function AddSkill({ busy, act }: { busy: string; act: Act }) {
       .then((list) => setMac(Array.isArray(list) ? list : []))
       .catch(() => setMac([]));
   }, [how, mac]);
-  const review = (body: object) => act('review', () => api('POST', '/skills/review', body)).then(() => setMac(null));
+  const review = (body: object) =>
+    act('review', () => api('POST', '/skills/review', body)).then(() => {
+      setMac(null);
+      if ('slug' in body) setHow('');
+    });
   const upload = (file?: File) => {
     if (!file) return;
     file.text().then((text) => review({ from: 'upload', text, name: file.name }));
@@ -201,6 +219,9 @@ function AddSkill({ busy, act }: { busy: string; act: Act }) {
         </button>
         <button className={`btn small ${how === 'github' ? 'primary' : 'ghost'}`} onClick={() => setHow(how === 'github' ? '' : 'github')}>
           <Github size={13} /> From GitHub
+        </button>
+        <button className={`btn small ${how === 'playbook' ? 'primary' : 'ghost'}`} onClick={() => setHow(how === 'playbook' ? '' : 'playbook')}>
+          <BookOpen size={13} /> From a playbook
         </button>
         <label className="btn small ghost">
           <Upload size={13} /> Upload a SKILL.md
@@ -216,6 +237,7 @@ function AddSkill({ busy, act }: { busy: string; act: Act }) {
           </button>
         </div>
       )}
+      {how === 'playbook' && <PlaybookPicker list={playbooks} busy={busy} review={(slug) => review({ from: 'playbook', slug })} />}
       {how === 'mac' && (
         <ul className="sk-mac">
           {mac === null && <li className="muted">Looking…</li>}
@@ -237,5 +259,11 @@ function AddSkill({ busy, act }: { busy: string; act: Act }) {
   );
 }
 
-const from = (source: SkillInfo['source'], origin: string) =>
-  source === 'mac' ? `from ${origin.includes('/.codex/') ? 'Codex' : 'Claude Code'} on this Mac` : source === 'github' ? origin.replace(/^https:\/\/github\.com\//, 'GitHub: ') : 'uploaded';
+const from = (source: SkillInfo['source'], origin: string, playbooks: PlaybookSkill[]) =>
+  source === 'playbook'
+    ? `from the playbook “${playbooks.find((p) => `playbook:${p.slug}` === origin)?.name ?? origin.replace(/^playbook:/, '')}”`
+    : source === 'mac'
+      ? `from ${origin.includes('/.codex/') ? 'Codex' : 'Claude Code'} on this Mac`
+      : source === 'github'
+        ? origin.replace(/^https:\/\/github\.com\//, 'GitHub: ')
+        : 'uploaded';

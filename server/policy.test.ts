@@ -101,6 +101,7 @@ t('read a skill the user added', 'Read', { file_path: `${H}/.chief/skills/pdf-to
 t("read a skill's helper script", 'Bash', sh('cat ~/.chief/skills/pdf-tools/scripts/make.sh'), false);
 t('write into a skill', 'Write', { file_path: `${H}/.chief/skills/pdf-tools/SKILL.md`, content: 'x' }, true);
 t('read a skill still under review', 'Read', { file_path: `${H}/.chief/skill-reviews/sr_1/SKILL.md` }, true);
+t('a worker reads a playbook itself (it gets one only as a skill the user added)', 'Read', { file_path: `${H}/.chief/playbooks/trip-planning.md` }, true);
 t("read Chief's n8n token", 'Read', { file_path: `${H}/.chief/n8n.json` }, true);
 t("read Chief's state", 'Read', { file_path: `${H}/.chief/state.json` }, true);
 t('read the Claude login', 'Read', { file_path: `${H}/.claude/.credentials.json` }, true);

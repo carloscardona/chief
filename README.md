@@ -267,6 +267,7 @@ A playbook is how a kind of job was done well, saved so Chief does it the same w
 - Type `/` in the chat to pick one: `/quick-product-comparison air fryers under $100` tells Chief to follow it. The same menu has `/playbooks`, `/save` (save the last job as a playbook) and `/new` (new conversation).
 - **Playbooks** in the sidebar shows them: read, edit the file, or delete. Edits made in any other editor show up too.
 - Bots can't create or change playbooks.
+- **Make it a skill** gives a playbook to workers too, after you look it over (see Skills).
 
 **Reviews.** A routine that worked once can keep running after the process behind it changes, so check-ins flag playbooks that need a look:
 - **Hit a problem on its last run:** an agent Chief started while following it failed, or Chief recorded a problem with `flag_playbook` because a step no longer worked.
@@ -458,6 +459,7 @@ A skill is a set of instructions for a kind of work (a `SKILL.md`, sometimes wit
 - **From this Mac:** the skills Claude Code and Codex have here: your own (`~/.claude/skills`, `~/.codex/skills`), the ones from your Claude account (Claude Code keeps them in `~/.claude/skills/synced`), and the ones Claude plugins bring. Each shows where it came from.
 - **From GitHub:** a link to a skill's folder or its `SKILL.md` (public repositories).
 - **Upload a `SKILL.md`.**
+- **From a playbook:** one of Chief's own playbooks (see Playbooks), also from the playbook itself with **Make it a skill**.
 
 Before anything is saved you see a review:
 - the whole `SKILL.md`;
@@ -465,6 +467,8 @@ Before anything is saved you see a review:
 - a safety read.
 
 The safety read flags anything that sends data away, reads keys or passwords, downloads and runs code, or tells the agent to ignore its rules. Some of these are caught by plain checks; the rest by the cheapest available model, which is advice only. Nothing is used until you press **Add skill**.
+
+**Playbooks as skills.** Only Chief reads playbooks; workers get the parts Chief copies into their briefs. As a skill, a playbook reaches the workers you choose directly, on any model. Its `SKILL.md` has the playbook's name, a description that starts with when to use it, and its steps; Chief's bookkeeping (uses, review dates) stays in the playbook. It's a copy, reviewed like any skill. Chief changes playbooks on its own, so a change never reaches the skill by itself: the skill says *The playbook changed since*, agents keep the version you added, and **Look at the update** opens a fresh review. Using a playbook or pressing Looks fine isn't a change. Deleting the playbook leaves the skill. Tests: `server/playbookSkills.test.ts`.
 
 Each skill goes to **all agents** (the default), **some projects**, or is **off**. **View** shows it and **Remove** deletes it. Looking at a skill again from the same place shows the new version for review.
 

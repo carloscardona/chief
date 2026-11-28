@@ -110,12 +110,14 @@ export interface SkillInfo {
   slug: string;
   name: string;
   description: string;
-  source: 'mac' | 'github' | 'upload';
-  /** Where it came from: a folder on this Mac or a GitHub address. */
+  source: 'mac' | 'github' | 'upload' | 'playbook';
+  /** Where it came from: a folder on this Mac, a GitHub address, or `playbook:<slug>`. */
   origin: string;
   scope: SkillScope;
   files: SkillFile[];
   bytes: number;
+  /** Made from a playbook: that playbook's `hash` then, to tell when it changed. */
+  playbookHash?: string;
   addedAt: number;
 }
 
@@ -138,6 +140,7 @@ export interface SkillReview {
   replaces?: string;
   /** Chief suggested it: why. */
   why?: string;
+  playbookHash?: string;
   createdAt: number;
 }
 
@@ -356,6 +359,9 @@ export interface PlaybookInfo {
   flagged?: string;
   /** Why it needs a look now, if it does. */
   review?: { kind: 'problem' | 'stale' | 'unused'; text: string };
+  /** A fingerprint of what it says (name, description, use when, steps), not of its bookkeeping:
+   *  a skill made from it keeps the one it was made from, to tell when the playbook changed. */
+  hash: string;
 }
 
 export type NoteKind = 'decision' | 'fact' | 'shipped' | 'flag';

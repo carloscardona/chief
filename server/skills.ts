@@ -25,7 +25,7 @@ export const MAX_BYTES = 2_000_000;
 const MAX_REVIEWS = 10;
 const RUNNABLE = /\.(sh|bash|zsh|fish|command|py|js|mjs|cjs|ts|rb|pl|php|swift|go|lua|applescript|scpt|exe|bin|jar)$/i;
 
-type Gathered = { files: Map<string, Buffer>; source: SkillInfo['source']; origin: string; leftOut?: string[] };
+export type Gathered = { files: Map<string, Buffer>; source: SkillInfo['source']; origin: string; leftOut?: string[]; playbookHash?: string };
 
 // ---------------------------------------------------------------- reading a skill
 
@@ -45,7 +45,14 @@ export function parseSkill(text: string, fallback: string): { name: string; desc
         while (i + 1 < lines.length && /^\s+\S/.test(lines[i + 1])) block.push(lines[++i].trim());
         v = block.join(' ');
       }
-      out[kv[1].toLowerCase()] = v.replace(/^(['"])([\s\S]*)\1$/, '$2').trim();
+      let unquoted = v.replace(/^(['"])([\s\S]*)\1$/, '$2');
+      if (/^"[\s\S]*"$/.test(v))
+        try {
+          unquoted = JSON.parse(v); // escapes like \" inside a double-quoted value
+        } catch {
+          /* keep it as written */
+        }
+      out[kv[1].toLowerCase()] = String(unquoted).trim();
     }
   }
   const body = m ? text.slice(m[0].length) : text;
@@ -282,6 +289,7 @@ export async function startReview(g: Gathered, why?: string): Promise<SkillRevie
     leftOut: g.leftOut?.length ? g.leftOut.slice(0, 20) : undefined,
     replaces: state.skills.find((s) => s.origin === g.origin)?.slug,
     why: why?.slice(0, 300),
+    playbookHash: g.playbookHash,
     createdAt: Date.now(),
   };
   r.safety = await safetyRead(g.files, md);
@@ -337,6 +345,7 @@ export function addSkill(reviewId: string, scope?: unknown): SkillInfo {
     scope: r.replaces ? (state.skills.find((s) => s.slug === slug)?.scope ?? sc) : sc,
     files: r.files,
     bytes: r.bytes,
+    playbookHash: r.playbookHash,
     addedAt: Date.now(),
   };
   state.skills = [...state.skills.filter((s) => s.slug !== slug), info];

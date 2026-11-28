@@ -3,6 +3,7 @@ import { BookOpen, Pencil, Trash2, X } from 'lucide-react';
 import type { AppState } from '../shared/types';
 import { api } from './store';
 import { MD } from './bits';
+import { MakeSkillButton } from './PlaybookSkills';
 
 const when = (t?: number) => (t ? new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric' }) : '');
 
@@ -87,6 +88,7 @@ export function PlaybooksModal({ app, onClose }: { app: AppState; onClose: () =>
                     <b className="grow">{info.name}</b>
                     {draft === null ? (
                       <>
+                        <MakeSkillButton app={app} slug={info.slug} onError={setErr} />
                         <button className="btn ghost small" onClick={() => setDraft(text)}>
                           <Pencil size={12} /> Edit
                         </button>

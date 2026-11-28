@@ -4,6 +4,7 @@ import path from 'node:path';
 import express from 'express';
 import { state } from './store.ts';
 import { checkWatch, deleteWatch, updateWatch } from './watches.ts';
+import { gatherFromPlaybook } from './playbookSkills.ts';
 import { SKILLS_DIR, addSkill, dismissReview, gatherFromGithub, gatherFromMac, gatherUpload, macSkills, removeSkill, setScope, startReview } from './skills.ts';
 
 const json = (fn: (req: express.Request) => unknown) => async (req: express.Request, res: express.Response) => {
@@ -44,7 +45,7 @@ skillRouter.get(
   json(() => macSkills()),
 );
 
-// A skill to look over: from this Mac, GitHub or an uploaded SKILL.md. Nothing is added yet.
+// A skill to look over: from this Mac, GitHub, an uploaded SKILL.md or a playbook. Nothing is added yet.
 skillRouter.post(
   '/skills/review',
   json(async (req) => {
@@ -56,8 +57,10 @@ skillRouter.post(
           ? await gatherFromGithub(String(b.url ?? ''))
           : b.from === 'upload'
             ? gatherUpload(String(b.text ?? ''), String(b.name ?? 'upload'))
-            : null;
-    if (!g) throw new Error('from must be mac, github or upload');
+            : b.from === 'playbook'
+              ? gatherFromPlaybook(String(b.slug ?? ''))
+              : null;
+    if (!g) throw new Error('from must be mac, github, upload or playbook');
     return startReview(g);
   }),
 );

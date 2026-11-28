@@ -2,6 +2,7 @@
 // Each one is a Markdown file in ~/.chief/playbooks/ with a short header, so the user can read and
 // edit them anywhere. Chief finds them by name and "use when", follows them in its briefs, and
 // improves them when it learns something.
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { PlaybookInfo } from '../shared/types.ts';
@@ -41,6 +42,10 @@ export function reviewReason(p: Omit<PlaybookInfo, 'review'> & { created?: numbe
   return null;
 }
 
+/** What a playbook says, fingerprinted: changes to its steps count, being used or reviewed doesn't. */
+export const contentHash = (p: { name: string; description: string; useWhen: string; body: string }) =>
+  crypto.createHash('sha256').update([p.name, p.description, p.useWhen, p.body.trim()].join('\0')).digest('hex').slice(0, 16);
+
 function parse(slug: string, raw: string, mtime: number): Playbook {
   const m = /^---\n([\s\S]*?)\n---\n?([\s\S]*)$/.exec(raw.replace(/\r\n/g, '\n'));
   const head: Record<string, string> = {};
@@ -48,7 +53,7 @@ function parse(slug: string, raw: string, mtime: number): Playbook {
     const kv = /^([a-z_]+):\s*(.*)$/.exec(line.trim());
     if (kv) head[kv[1]] = kv[2].replace(/^"(.*)"$/, '$1');
   }
-  return {
+  const p = {
     slug,
     name: head.name || slug.replace(/-/g, ' '),
     description: head.description || '',
@@ -61,6 +66,7 @@ function parse(slug: string, raw: string, mtime: number): Playbook {
     flagged: head.flagged || undefined,
     body: (m ? m[2] : raw).trim(),
   };
+  return { ...p, hash: contentHash(p) };
 }
 
 const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim();
@@ -152,7 +158,7 @@ export function savePlaybook(input: { slug?: string; name: string; description?:
   const old = read(slug);
   if (mode === 'create' && old) throw new Error(`There's already a playbook "${slug}" (${old.name}). Use update_playbook to change it, or pick another name.`);
   if (mode === 'update' && !old) throw new Error(`No playbook "${slug}" to update. Call list_playbooks for the names.`);
-  const p: Playbook = {
+  const p: Omit<Playbook, 'hash'> = {
     slug,
     name,
     description: input.description ?? old?.description ?? '',
@@ -167,7 +173,7 @@ export function savePlaybook(input: { slug?: string; name: string; description?:
     flagged: old?.flagged,
     body,
   };
-  const text = serialize(p, old?.created);
+  const text = serialize({ ...p, hash: '' }, old?.created);
   if (Buffer.byteLength(text) > MAX_BYTES) throw new Error(`That playbook is over ${MAX_BYTES / 1000} KB. Keep it to the steps, sources and lessons that matter.`);
   fs.writeFileSync(fileFor(slug), text);
   refreshPlaybooks();
