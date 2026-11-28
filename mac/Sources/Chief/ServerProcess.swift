@@ -57,12 +57,9 @@ final class ServerProcess {
         return text.split(separator: "\n").last.map(String.init)?.trimmingCharacters(in: .whitespaces)
     }
 
-    private func which(_ name: String) -> String? {
-        for dir in loginPath.split(separator: ":") {
-            let f = "\(dir)/\(name)"
-            if FileManager.default.isExecutableFile(atPath: f) { return f }
-        }
-        return nil
+    /// Every `name` on the PATH, in PATH order.
+    private func whichAll(_ name: String) -> [String] {
+        loginPath.split(separator: ":").map { "\($0)/\(name)" }.filter { FileManager.default.isExecutableFile(atPath: $0) }
     }
 
     /// The app replaces the old start-at-login service. Its plist is kept as a backup in ~/.chief.
@@ -119,7 +116,7 @@ final class ServerProcess {
             return (Config.bundledNode, ["server/index.mjs"])
         }
         let cli = Config.projectDir + "/node_modules/tsx/dist/esm/index.mjs"
-        guard let node = which("node") else { mode = .failed("Couldn’t find node on your PATH."); return nil }
+        guard let node = NodePick.choose(whichAll("node")) else { mode = .failed("Couldn’t find node on your PATH."); return nil }
         guard FileManager.default.fileExists(atPath: cli) else { mode = .failed("Couldn’t find Chief in \(Config.projectDir). Run npm install there."); return nil }
         return (node, ["--import", URL(fileURLWithPath: cli).absoluteString, "server/index.ts"])
     }

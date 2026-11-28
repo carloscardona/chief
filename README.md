@@ -210,6 +210,7 @@ PostToolUse hook adds the note. Tests are in `server/approvalEdit.test.ts`.
 
 `npm run mac` builds Chief.app (Swift, no Xcode needed) and installs it to `~/Applications/Chief.app`. The app:
 - **Runs Chief's server itself.** It starts it with your PATH, restarts it if it crashes, and stops it cleanly when you quit. It replaces the old start-at-login service; that service's plist is kept as `~/.chief/local.chief.plist.backup`.
+  It runs the server with the first `node` on your PATH that's on this Mac's own disk. A `node` on an external drive is used only if there's no other: each rebuild of the app is new to macOS, which can hold a program started from an external drive until it asks again whether Chief may use that drive.
 - **Shows Chief in its own window.** Closing the window keeps Chief running in the menu bar. **Quit** (⌘Q) stops Chief, schedules and check-ins included, and asks first.
 - **Has a menu-bar icon** that fills in while agents work and shows a red count when steps wait for your OK. Its menu has:
   - Approve / Decline for each waiting step;
@@ -656,7 +657,7 @@ Project folders themselves aren't copied. `README.txt` in each backup says how t
 
 ## Tests
 
-`npm test` runs the typecheck and every suite in `server/*.test.ts`. Each suite uses its own temporary `CHIEF_HOME`, so nothing touches your real `~/.chief`. The suites are meant for a Mac, where Chief runs. Elsewhere, checks that need macOS (the Keychain, `plutil`) are skipped and listed as skipped, and the Stop suite fails plainly if `lsof` is missing. Without `lsof`, Chief itself logs that it can't find what an agent left running.
+`npm test` runs the typecheck and every suite in `server/*.test.ts`. Each suite uses its own temporary `CHIEF_HOME`, so nothing touches your real `~/.chief`. The suites are meant for a Mac, where Chief runs. Elsewhere, checks that need macOS (the Keychain, `plutil`, the Mac app's `swiftc` checks) are skipped and listed as skipped, and the Stop suite fails plainly if `lsof` is missing. Without `lsof`, Chief itself logs that it can't find what an agent left running.
 
 ## Layout
 
