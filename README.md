@@ -528,9 +528,11 @@ A goal is an outcome Chief owns over weeks, not a task: "keep unread client emai
 
 - **The measure:** read once a day from a web page or a connector Chief can read itself (the same sources as the watch list), or recorded by hand when nothing can give it (Chief asks you, or you tell it). A goal whose measure can't be read when you set it isn't made.
 - **Cheap by design:** if the source hasn't changed, the last number stands, with no model involved. A bare number, a list (its length) or a count is taken by plain code. Only other text goes to the cheapest model, which is told what number to find. Every reading is checked: one that isn't a number, or is more than 1,000 times away from the last, is refused as a misreading and shown as a problem.
-- **The budget:** 5 jobs a week by default (0 to 50), and no paid models unless you allow a weekly amount for OpenRouter.
+- **The weekly plan:** on the goal's plan day (Monday by default, from 8 in the morning, or later in the week if the Mac slept through it), Chief reads the measure and drafts a few steps for the week. The plan shows in the chat with a notification, and you approve or decline it in the app. No tool can approve a plan, so an agent or a bot can't approve one, and the app's route needs the launch key. A new plan for the same week needs approving again.
+- **Jobs only within the plan and budget:** a job for a goal is refused, in plain words, until this week's plan is approved, and once the week's jobs are used up. The budget is 5 jobs a week by default (0 to 50), and no paid models unless you allow a weekly amount for OpenRouter. A goal whose jobs overspend that amount pauses itself and tells you. Each job still asks before risky steps, exactly as any other job.
+- **Limit:** the count covers jobs Chief starts for the goal (its instructions say to always name the goal). Work it starts without naming the goal isn't counted.
 - **What Chief sees:** each active goal's number, target, which way it moved this week, its plan and the jobs used, so it can bring goals up when they matter.
-- Bots can't set, change or record readings for goals. Deleting a project removes its goals. Tests: `server/goals.test.ts`.
+- Bots can't set, change or record readings for goals. Deleting a project removes its goals. Tests: `server/goals.test.ts`, `server/goalPlans.test.ts`.
 
 ## On your phone (Tailscale)
 
@@ -685,6 +687,7 @@ Project folders themselves aren't copied. `README.txt` in each backup says how t
 | `server/schedules.ts` | Reminders, recurring jobs and follow-ups, and the timer that fires them |
 | `server/watches.ts` | The watch list: read a source on a timer, ask the cheapest model only when it changed |
 | `server/goals.ts`, `server/goalTools.ts` | Goals: the model, reading the measure, and Chief's goal tools; with `goals.test.ts` |
+| `server/goalPlans.ts` | A goal's week: the plan you approve, and which jobs may start; with `goalPlans.test.ts` |
 | `server/skills.ts` | Skills: gathered from this Mac, GitHub or an upload, reviewed, and listed for the agents allowed to use them |
 | `server/listRoutes.ts` | The app's routes for watches and skills |
 | `server/oneShot.ts` | One question to the cheapest model (local, then Claude Haiku, then Codex) |

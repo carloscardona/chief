@@ -53,8 +53,9 @@ import { setAppServerEnv } from './appServer.ts';
 import { fire, startScheduler, updateSchedule } from './schedules.ts';
 import { startWatches } from './watches.ts';
 import { startGoals } from './goals.ts';
+import { startGoalPlans } from './goalPlans.ts';
 import { forgetProject as forgetSkillProject } from './skills.ts';
-import { skillRouter, watchRouter } from './listRoutes.ts';
+import { goalRouter, skillRouter, watchRouter } from './listRoutes.ts';
 import { fromOwner, isOwner, refreshTailnet, selfId, setServing, tailnet, whois, type Who } from './tailnet.ts';
 import { notify } from './notify.ts';
 import { addDevice, publicKey, pushTest, removeDevice, startPush } from './push.ts';
@@ -76,6 +77,7 @@ pm();
 startScheduler();
 startWatches();
 startGoals();
+startGoalPlans();
 startCheckins();
 startN8n();
 startNotebooks();
@@ -396,6 +398,7 @@ const text = (req: express.Request) => {
 
 app.use('/api', filesRouter);
 app.use('/api', watchRouter);
+app.use('/api', goalRouter);
 app.use('/api', skillRouter);
 
 app.post(

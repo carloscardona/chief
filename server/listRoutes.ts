@@ -4,6 +4,8 @@ import path from 'node:path';
 import express from 'express';
 import { state } from './store.ts';
 import { checkWatch, deleteWatch, updateWatch } from './watches.ts';
+import { deleteGoal, readGoal, updateGoal } from './goals.ts';
+import { decidePlan } from './goalPlans.ts';
 import { gatherFromPlaybook } from './playbookSkills.ts';
 import { SKILLS_DIR, addSkill, dismissReview, gatherFromGithub, gatherFromMac, gatherUpload, macSkills, removeSkill, setScope, startReview } from './skills.ts';
 
@@ -94,3 +96,36 @@ skillRouter.get('/skills/:slug/text', (req, res) => {
     res.status(404).json({ error: 'Its SKILL.md is missing.' });
   }
 });
+
+// ---------------------------------------------------------------- goals
+
+// The only way a goal's weekly plan is approved: the user, in the app. No tool can do this.
+export const goalRouter = express.Router({ caseSensitive: true });
+
+const needGoal = (id: string) => {
+  const g = state.goals.find((g) => g.id === id);
+  if (!g) throw new Error('No such goal');
+  return g;
+};
+
+goalRouter.post(
+  '/goals/:id',
+  json(async (req) => {
+    const g = needGoal(req.params.id);
+    const action = req.body?.action;
+    if (action === 'approve-plan' || action === 'decline-plan') decidePlan(g, action === 'approve-plan');
+    else if (action === 'read-now') return { result: await readGoal(g) };
+    else if (action === 'pause' || action === 'resume' || action === 'stop') updateGoal(g, { status: action === 'pause' ? 'paused' : action === 'stop' ? 'stopped' : 'active' });
+    else throw new Error('action must be approve-plan, decline-plan, read-now, pause, resume or stop');
+    return undefined;
+  }),
+);
+
+goalRouter.delete(
+  '/goals/:id',
+  json((req) => {
+    needGoal(req.params.id);
+    deleteGoal(req.params.id);
+    return undefined;
+  }),
+);

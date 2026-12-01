@@ -183,7 +183,7 @@ export async function createGoal(o: {
     readings: [],
     planDay: cleanDay(o.planDay),
     budget: cleanBudget({ jobsPerWeek: o.jobsPerWeek, usdPerWeek: o.usdPerWeek }),
-    week: { start: weekOf(now), jobs: 0, usd: 0 },
+    week: { start: weekOf(now), jobs: 0, usd: 0, agentIds: [] },
     status: 'active',
     nextRead: now + DAY,
     createdAt: now,

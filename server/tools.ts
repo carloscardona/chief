@@ -26,7 +26,8 @@ import { buildEnabled, buildSlots, connected, findWorkflow, labelOf, runWorkflow
 import { claudeOnlyGrants, connectorName, grantProblem, normalizeAccess } from './connectorHub.ts';
 import { createSchedule, describeSchedule, parseRepeat, parseWhen, updateSchedule } from './schedules.ts';
 import { createWatch, deleteWatch, describeWatch, updateWatch } from './watches.ts';
-import { goalTools } from './goalTools.ts';
+import { goalTools, needGoal } from './goalTools.ts';
+import { chargeJob, goalAllows } from './goalPlans.ts';
 import { describeScope, gatherFromGithub, startReview } from './skills.ts';
 
 interface Tool {
@@ -249,6 +250,7 @@ export const tools: Record<string, Tool> = {
         description:
           'Give the agent n8n tools to build, change, test or fix the user’s n8n workflows on that instance: "local" (this Mac) or "cloud" (hosted). Claude agents only. It can create new workflows as unpublished drafts freely; changing the user’s workflows, test runs and publishing each wait for the user’s yes. It only reaches that one instance.',
       },
+      goal_id: str('The goal this job works toward, if any. Counted against the goal’s weekly budget; refused until the user approves this week’s plan.'),
       browser: {
         type: 'boolean',
         description:
@@ -256,8 +258,10 @@ export const tools: Record<string, Tool> = {
       },
     },
     required: ['name', 'prompt', 'why_model'],
-    run: ({ project_id, task_id, name, prompt, provider, model, why_model, kind, access, n8n, browser }) => {
+    run: ({ project_id, task_id, name, prompt, provider, model, why_model, kind, access, n8n, browser, goal_id }) => {
       if (project_id) needProject(project_id);
+      const goal = goal_id ? needGoal(goal_id) : undefined;
+      if (goal && !project_id && goal.projectId) project_id = goal.projectId;
       const task = task_id ? state.tasks.find((t) => t.id === task_id) : undefined;
       if (task_id && !task) throw new Error(`No task with id ${task_id}`);
       // The task decides the project: an agent must work in its task's folder.
@@ -312,7 +316,10 @@ export const tools: Record<string, Tool> = {
             `Model "${model}" isn’t switched on for ${PROVIDER_LABEL[real]} in Settings › Models. On: ${on.join(', ') || 'none'}. Omit model for the default, or ask the user to switch it on.`,
           );
       }
+      const goalNo = goal ? goalAllows(goal, { provider: p }) : '';
+      if (goalNo) throw new Error(goalNo);
       const a = createWorker({ projectId: project_id, taskId: task_id, name, prompt, provider: p, model, modelWhy: why_model, kind, access: want, n8n: slot, browser: useBrowser });
+      if (goal) chargeJob(goal, a);
       return {
         agent_id: a.id,
         status: a.status,

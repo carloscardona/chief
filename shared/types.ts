@@ -128,8 +128,10 @@ export interface Goal {
   planDay: number;
   plan?: GoalPlan;
   budget: { jobsPerWeek: number; usdPerWeek: number };
-  /** Use so far in the current week (week = its Monday, YYYY-MM-DD). */
-  week: { start: string; jobs: number; usd: number };
+  /** Use so far in the current week (start = its Monday, YYYY-MM-DD; agentIds = the week's jobs). */
+  week: { start: string; jobs: number; usd: number; agentIds: string[] };
+  /** The week (its Monday) Chief was last asked to draft a plan, so it's asked once. */
+  planAsked?: string;
   status: 'active' | 'paused' | 'met' | 'stopped';
   nextRead: number;
   lastHash?: string;
@@ -267,6 +269,8 @@ export interface Agent {
   name: string;
   projectId?: string;
   taskId?: string;
+  /** The goal this job works toward (server/goals.ts), counted against its weekly budget. */
+  goalId?: string;
   provider: Provider;
   /** Model requested for this agent; empty means the provider's default. */
   model?: string;

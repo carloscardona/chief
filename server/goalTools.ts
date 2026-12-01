@@ -4,6 +4,7 @@ import type { GoalSource } from '../shared/types.ts';
 import { state } from './store.ts';
 import { inBotTurn } from './agents.ts';
 import { createGoal, deleteGoal, describeGoal, recordReading, updateGoal } from './goals.ts';
+import { proposePlan } from './goalPlans.ts';
 
 interface Tool {
   description: string;
@@ -75,7 +76,7 @@ export const goalTools: Record<string, Tool> = {
         usdPerWeek: a.usd_per_week,
         projectId: a.project_id,
       });
-      return { ...describeGoal(g), note: 'Goal set. The measure is read once a day; you draft a plan for each week and the user approves it.' };
+      return { ...describeGoal(g), note: 'Goal set. The measure is read once a day. Now propose this week’s plan with propose_goal_plan; the user approves it in Goals before any job starts.' };
     },
   },
   list_goals: {
@@ -113,6 +114,18 @@ export const goalTools: Record<string, Tool> = {
       const g = needGoal(a.goal_id);
       recordReading(g, Number(a.value), 'chief', a.note);
       return describeGoal(g);
+    },
+  },
+  propose_goal_plan: {
+    description:
+      'Propose this week’s plan for a goal: a few concrete steps, each something a worker can do. The user approves or declines it in Goals (you can’t approve it). Once approved, start the jobs with spawn_agent and goal_id; until then, jobs for the goal are refused. A new plan for the same week replaces the old one and needs approving again.',
+    schema: { goal_id: str('Goal id'), steps: { type: 'array', items: { type: 'string' }, description: 'The week’s steps, in order (1 to 10)' } },
+    required: ['goal_id', 'steps'],
+    run: (a) => {
+      noBots();
+      const g = needGoal(a.goal_id);
+      proposePlan(g, a.steps);
+      return { ...describeGoal(g), note: 'Plan sent to the user for approval. You will be told when they answer.' };
     },
   },
   delete_goal: {
