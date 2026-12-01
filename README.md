@@ -225,7 +225,7 @@ The app is signed for this Mac only. If you don't use the app, `npm run autostar
 ## Check-ins
 
 Every morning at 8:00 by default (Settings › Phone & alerts › Check-ins: off, morning, or morning and evening, at times you pick), Chief looks over everything:
-- goals first: plans waiting for your OK, goals moving the wrong way twice in a row or with no recent number, goals out of jobs for the week, and goals that reached their target;
+- goals first: plans waiting for your OK; reach goals moving the wrong way twice in a row, keep goals out of range or behind pace, and goals with no recent number; goals out of jobs for the week; and reach goals that got there;
 - overdue tasks, and tasks due in the next two days;
 - tasks in progress with nothing happening for 3+ days, and blocked tasks;
 - failed agents nobody followed up on;
@@ -533,7 +533,8 @@ A goal is an outcome Chief owns over weeks, not a task: "keep unread client emai
 - **Jobs only within the plan and budget:** a job for a goal is refused, in plain words, until this week's plan is approved, and once the week's jobs are used up. The budget is 5 jobs a week by default (0 to 50), and no paid models unless you allow a weekly amount for OpenRouter. A goal whose jobs overspend that amount pauses itself and tells you. Each job still asks before risky steps, exactly as any other job.
 - **Limit:** the count covers jobs Chief starts for the goal (its instructions say to always name the goal). Work it starts without naming the goal isn't counted.
 - **The Goals page** (in the sidebar, with a count of plans waiting for you): each goal's number against its target, a small line of its recent readings, which way it moved this week, this week's plan with **Approve** and **Decline**, and the jobs and money used. You can read the number now, pause, stop (keeping the history) or delete a goal there. In the demo, any message with the word "goal" sets a sample one.
-- **Reaching the target:** when a reading crosses it, the goal is marked met, you're told, and Chief stops planning work for it. Resume it in Goals to keep it there; it isn't marked met again while it stays there.
+- **Reach or keep:** a *reach* goal is something to get to once ("newsletter at 5,000"). When a reading crosses the target it's marked met, you're told, and Chief stops planning work for it. A reach goal already past its target isn't made; Chief offers a higher target or a keep goal instead. A *keep* goal is something to hold ("inbox under 20", "4 workouts a week"). It's never marked met, gets a plan every week, and check-ins raise it when it slips out of range. A met reach goal can be turned into a keep goal to hold it there.
+- **Numbers that restart:** a keep goal's number can start again each week or month ("workouts this week", "revenue this month"). It's judged on its pace through the period: raised when it's behind where it should be by now (once a quarter of the period has passed), and in the first 3 days of a new period if the last one ended short. The drop when a new period starts isn't counted as slipping. The Goals page shows this period's number.
 - **In check-ins:** goals come first (see Check-ins).
 - **What Chief sees:** each active goal's number, target, which way it moved this week, its plan and the jobs used, so it can bring goals up when they matter.
 - Bots can't set, change or record readings for goals. Deleting a project removes its goals. Tests: `server/goals.test.ts`, `server/goalPlans.test.ts`.

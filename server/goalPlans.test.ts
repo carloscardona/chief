@@ -137,7 +137,7 @@ goalTools.record_goal_reading.run({ goal_id: sg.id, value: 50 });
 goalTools.record_goal_reading.run({ goal_id: sg.id, value: 45 });
 t('one step the wrong way isn’t off track yet', !plans.offTrack(sg));
 goalTools.record_goal_reading.run({ goal_id: sg.id, value: 40 });
-t('two steps the wrong way are, and the check-in says so', plans.offTrack(sg) && items('Goals off track').some((x) => x.includes(sg.id) && /next week’s plan/.test(x)));
+t('two steps the wrong way are, and the check-in says so', !!plans.offTrack(sg) && items('Goals off track').some((x) => x.includes(sg.id) && /next week’s plan/.test(x)));
 for (const r of sg.readings) r.at -= 8 * 86_400_000;
 t(
   'a goal recorded by hand with no number for a week is raised',

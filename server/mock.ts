@@ -63,6 +63,7 @@ async function mockPM(o: TurnOpts, emit: (n: Norm) => void, sleep: (ms: number) 
       measure: 'unread client emails',
       target_op: 'at_most',
       target: 20,
+      kind: 'keep',
       start: 35,
     });
     await call('propose_goal_plan', { goal_id: goal.id, steps: ['Archive newsletters and receipts', 'Draft replies to the 5 oldest client emails', 'Set up filters for the 3 noisiest senders'] });

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Check, Pause, Play, RefreshCw, Square, Trash2, X } from 'lucide-react';
 import type { AppState, Goal } from '../shared/types';
-import { DAY_NAMES, fmtValue, isMet, targetText, trendText, weekOf } from '../shared/goals';
+import { DAY_NAMES, fmtValue, isMet, kindOf, pace, targetText, trendText, weekOf } from '../shared/goals';
 import { api } from './store';
 
 const day = (t?: number) => (t ? new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric' }) : '');
@@ -51,7 +51,10 @@ const order = (g: Goal) => (g.plan?.status === 'draft' && g.plan.week === weekOf
 function GoalCard({ app, g }: { app: AppState; g: Goal }) {
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
-  const last = g.readings.at(-1);
+  const pc = pace(g);
+  // A number that restarts shows this week's or month's value, not last period's.
+  const now = pc ? pc.value : g.readings.at(-1)?.value;
+  const kind = kindOf(g) === 'keep' ? `Keep it there${g.resets ? ` · restarts each ${g.resets}` : ''}` : 'Reach it once';
   const project = app.projects.find((p) => p.id === g.projectId);
   const plan = g.plan && g.plan.week === weekOf(Date.now()) ? g.plan : undefined;
   const act = async (action: string) => {
@@ -74,7 +77,7 @@ function GoalCard({ app, g }: { app: AppState; g: Goal }) {
           <b>{g.title}</b>
           <small>
             {g.measure.what}
-            {project ? ` · ${project.name}` : ''}
+            {project ? ` · ${project.name}` : ''} · {kind}
           </small>
         </div>
         <span className={`goal-status goal-status-${g.status}`}>{STATUS[g.status]}</span>
@@ -82,7 +85,7 @@ function GoalCard({ app, g }: { app: AppState; g: Goal }) {
 
       <div className="goal-numbers">
         <div>
-          <span className={`goal-now ${isMet(g) ? 'met' : ''}`}>{last ? fmtValue(last.value, g.measure.unit) : '–'}</span>
+          <span className={`goal-now ${now != null && isMet(g, now) ? 'met' : ''}`}>{now != null ? fmtValue(now, g.measure.unit) : '–'}</span>
           <small>
             target {targetText(g)} · {trendText(g)}
           </small>

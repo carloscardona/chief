@@ -123,6 +123,12 @@ export interface Goal {
   why?: string;
   measure: { source: GoalSource; what: string; unit?: string };
   target: { op: 'at_least' | 'at_most'; value: number };
+  /** reach: get there once, then the goal is met. keep: stay there; never met, planned every week.
+   *  Missing on goals made before keep goals existed: reach. */
+  kind?: 'reach' | 'keep';
+  /** A keep goal whose number starts again from zero each week or month (workouts this week,
+   *  revenue this month): judged on its pace through the period, not on its trend. */
+  resets?: 'week' | 'month';
   readings: GoalReading[];
   /** Day of the week Chief drafts the week's plan, 0 = Sunday. */
   planDay: number;

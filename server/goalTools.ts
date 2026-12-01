@@ -36,6 +36,17 @@ function sourceOf(url?: string, connectorTool?: string, args?: unknown): GoalSou
   return { kind: 'connector', connector, tool: rest.join('__'), args: args && typeof args === 'object' ? (args as Record<string, unknown>) : {} };
 }
 
+const KIND = {
+  type: 'string',
+  enum: ['reach', 'keep'],
+  description:
+    'reach: get there once ("newsletter at 5,000"); when a reading crosses the target the goal is met and planning stops. keep: stay there week after week ("inbox under 20", "4 workouts a week"); never met, planned every week, raised in check-ins when it slips. Default reach, or keep when resets is set.',
+};
+const RESETS = {
+  type: 'string',
+  enum: ['week', 'month', 'none'],
+  description: 'Only for a number that starts again from zero each week or month ("workouts this week", "revenue this month"): judged on its pace through the period. Makes it a keep goal.',
+};
 const TARGET = { type: 'string', enum: ['at_least', 'at_most'], description: 'Whether the measure should reach at least or stay at most the target.' };
 
 export const goalTools: Record<string, Tool> = {
@@ -49,6 +60,8 @@ export const goalTools: Record<string, Tool> = {
       unit: str('Unit shown after the number, e.g. "subscribers", "$"'),
       target_op: TARGET,
       target: { type: 'number', description: 'The target number' },
+      kind: KIND,
+      resets: RESETS,
       url: str('A web page the number is read from. Give this, connector_tool, or neither (recorded by hand).'),
       connector_tool: str('A connector read tool exactly as you see it, e.g. "gmail__search_emails"'),
       arguments: { type: 'object', description: 'Arguments for connector_tool. Keep them narrow, so the result is the number or a short list.' },
@@ -69,6 +82,8 @@ export const goalTools: Record<string, Tool> = {
         unit: a.unit,
         op: a.target_op,
         target: a.target,
+        kind: a.kind,
+        resets: a.resets,
         source: sourceOf(a.url, a.connector_tool, a.arguments),
         start: a.start,
         planDay: a.plan_day,
@@ -85,13 +100,15 @@ export const goalTools: Record<string, Tool> = {
     run: () => ({ goals: state.goals.map(describeGoal) }),
   },
   update_goal: {
-    description: 'Change a goal: title, why, target, plan day, weekly budget, or pause / resume / mark met / stop it. Only when the user asks for it.',
+    description: 'Change a goal: title, why, target, reach or keep, whether its number restarts, plan day, weekly budget, or pause / resume / mark met / stop it. Only when the user asks for it.',
     schema: {
       goal_id: str('Goal id'),
       title: str('New title'),
       why: str('New reason'),
       target_op: TARGET,
       target: { type: 'number' },
+      kind: KIND,
+      resets: RESETS,
       plan_day: { type: 'number', description: '0 = Sunday … 6 = Saturday' },
       jobs_per_week: { type: 'number' },
       usd_per_week: { type: 'number' },
@@ -101,7 +118,18 @@ export const goalTools: Record<string, Tool> = {
     run: (a) => {
       noBots();
       const g = needGoal(a.goal_id);
-      updateGoal(g, { title: a.title, why: a.why, op: a.target_op, target: a.target, planDay: a.plan_day, jobsPerWeek: a.jobs_per_week, usdPerWeek: a.usd_per_week, status: a.status });
+      updateGoal(g, {
+        title: a.title,
+        why: a.why,
+        op: a.target_op,
+        target: a.target,
+        kind: a.kind,
+        resets: a.resets,
+        planDay: a.plan_day,
+        jobsPerWeek: a.jobs_per_week,
+        usdPerWeek: a.usd_per_week,
+        status: a.status,
+      });
       return describeGoal(g);
     },
   },

@@ -322,7 +322,7 @@ export function snapshot(state: AppState): string {
     for (const g of goals.slice(0, 10)) {
       const last = g.readings.at(-1);
       lines.push(
-        `  goal ${g.id}${g.status === 'paused' ? ' [PAUSED]' : ''} "${clip(g.title, 80)}" now ${last ? last.value : '?'}, target ${targetText(g)}, ${trendText(g)}; plan ${g.plan ? `${g.plan.status} for week of ${g.plan.week}` : 'none yet'}; ${g.week.jobs}/${g.budget.jobsPerWeek} jobs this week${g.lastProblem ? `, problem: ${clip(g.lastProblem, 100)}` : ''}`,
+        `  goal ${g.id}${g.status === 'paused' ? ' [PAUSED]' : ''} "${clip(g.title, 80)}" now ${last ? last.value : '?'}, target ${targetText(g)}${g.kind === 'keep' ? ` (keep it there${g.resets ? `, restarts each ${g.resets}` : ''})` : ''}, ${trendText(g)}; plan ${g.plan ? `${g.plan.status} for week of ${g.plan.week}` : 'none yet'}; ${g.week.jobs}/${g.budget.jobsPerWeek} jobs this week${g.lastProblem ? `, problem: ${clip(g.lastProblem, 100)}` : ''}`,
       );
     }
   }

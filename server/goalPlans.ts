@@ -11,6 +11,7 @@ import { addEvent, changed, chatId, state } from './store.ts';
 import { notify } from './notify.ts';
 import { wakePM } from './agents.ts';
 import { readGoal, targetText, trendText, weekOf } from './goals.ts';
+import { isMet, kindOf, pace } from '../shared/goals.ts';
 
 /** Swappable in tests. */
 export const wake = { pm: wakePM };
@@ -119,7 +120,7 @@ export function planBrief(g: Goal, now = Date.now()) {
   const jobs = lastWeek.length ? lastWeek.map((a) => `- ${a.name}: ${a.status}${a.result ? ` (${a.result.replace(/\s+/g, ' ').slice(0, 160)})` : ''}`).join('\n') : '- none';
   return (
     `It’s time to plan this week for goal ${g.id} "${g.title}"${g.why ? ` (why it matters: ${g.why})` : ''}.\n` +
-    `Measure: ${g.measure.what}; now ${last ? last.value : 'unknown'}, target ${targetText(g)}, ${trendText(g, now)}.${g.lastProblem ? ` Problem reading it: ${g.lastProblem}.` : ''}\n` +
+    `Measure: ${g.measure.what}; now ${last ? last.value : 'unknown'}, target ${targetText(g)} (${kindOf(g) === 'keep' ? `keep it there${g.resets ? `; the number restarts each ${g.resets}` : ''}` : 'reach it once'}), ${trendText(g, now)}.${g.lastProblem ? ` Problem reading it: ${g.lastProblem}.` : ''}\n` +
     `Recent jobs for it:\n${jobs}\n` +
     `Budget this week: ${g.budget.jobsPerWeek} jobs${g.budget.usdPerWeek ? `, $${g.budget.usdPerWeek} for paid models` : ', no paid models'}.\n` +
     'Draft a short plan (a few concrete steps, each something a worker can do) with propose_goal_plan. The user approves it in Goals; start no jobs for this goal until they do.'
@@ -176,14 +177,27 @@ const ago = (t: number, now: number) => {
   return d <= 0 ? 'today' : d === 1 ? 'yesterday' : `${d} days ago`;
 };
 
-/** Moving away from the target over the last two changes of the number. */
-export function offTrack(g: Goal): boolean {
+/** Why the goal is slipping, or '' if it isn't.
+ *  - A number that restarts each week or month: behind pace once a quarter of the period has
+ *    passed, or (in the first 3 days of a new period) the last period ended out of range.
+ *  - A keep goal: out of range.
+ *  - A reach goal: moving away from the target over the last two changes of the number. */
+export function offTrack(g: Goal, now = Date.now()): string {
+  const last = g.readings.at(-1);
+  const pc = pace(g, now);
+  if (pc) {
+    if (pc.value != null && pc.fraction >= 0.25 && pc.behind) return `behind pace: ${trendText(g, now)}, now ${pc.value}, target ${targetText(g)} by the end of the ${pc.name}`;
+    const before = [...g.readings].reverse().find((r) => r.at < pc.start);
+    if (now - pc.start < 3 * DAY && before && !isMet(g, before.value)) return `the last ${pc.name} ended at ${before.value}, short of ${targetText(g)}`;
+    return '';
+  }
+  if (kindOf(g) === 'keep') return last && !isMet(g) ? `out of range: now ${last.value}, keep it ${targetText(g)}` : '';
   const vals: number[] = [];
   for (const r of g.readings) if (vals.at(-1) !== r.value) vals.push(r.value);
-  if (vals.length < 3) return false;
+  if (vals.length < 3) return '';
   const [a, b, c] = vals.slice(-3);
   const away = (from: number, to: number) => (g.target.op === 'at_least' ? to < from : to > from);
-  return away(a, b) && away(b, c);
+  return away(a, b) && away(b, c) ? `${trendText(g, now)}, now ${last!.value}, target ${targetText(g)}` : '';
 }
 
 /** What a check-in says about goals, first in its review. Plain code: no model involved. */
@@ -207,8 +221,8 @@ export function goalSections(now = Date.now(), since = now - DAY): { section: st
         return [
           `goal ${g.id} "${g.title}": no reading ${last ? `since ${ago(last.at, now)}` : 'yet'}${g.lastProblem ? ` (${g.lastProblem})` : ''}; ${g.measure.source.kind === 'manual' ? 'ask the user for today’s number' : 'tell the user what would fix it'}`,
         ];
-      if (offTrack(g)) return [`goal ${g.id} "${g.title}": ${trendText(g, now)}, now ${last.value}, target ${targetText(g)}; say what you’d change in next week’s plan`];
-      return [];
+      const why = offTrack(g, now);
+      return why ? [`goal ${g.id} "${g.title}": ${why}; say what you’d change in this or next week’s plan`] : [];
     }),
   );
   add(
@@ -221,7 +235,7 @@ export function goalSections(now = Date.now(), since = now - DAY): { section: st
     'Goals met',
     state.goals
       .filter((g) => g.status === 'met' && (g.metAt ?? 0) > since)
-      .map((g) => `goal ${g.id} "${g.title}" reached its target (${targetText(g)}); the user was told; ask whether to keep it there (resume) or stop it`),
+      .map((g) => `goal ${g.id} "${g.title}" reached its target (${targetText(g)}); the user was told; ask whether to make it a keep goal (update_goal kind keep) to hold it there, or leave it met`),
   );
   return out;
 }

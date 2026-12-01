@@ -121,6 +121,62 @@ t(
 goalTools.delete_goal.run({ goal_id: m.id });
 t('a goal can be removed', !state.goals.some((x) => x.id === m.id));
 
+// ---- keep goals, and numbers that restart
+const plans = await import('./goalPlans.ts');
+const at = (x: string) => new Date(x).getTime();
+t(
+  'a number that restarts can’t be a reach goal',
+  await throws(() => goalTools.create_goal.run({ title: 'R', measure: 'x', target_op: 'at_least', target: 1, start: 0, kind: 'reach', resets: 'month' }), /is a keep goal/),
+);
+t('a goal is reach or keep', await throws(() => goalTools.create_goal.run({ title: 'R', measure: 'x', target_op: 'at_least', target: 1, start: 0, kind: 'hold' }), /reach .* or keep/));
+const inbox: any = await goalTools.create_goal.run({ title: 'Inbox', measure: 'unread client emails', target_op: 'at_most', target: 20, start: 35, kind: 'keep' });
+const ib = state.goals.find((x) => x.id === inbox.id)!;
+goalTools.record_goal_reading.run({ goal_id: ib.id, value: 18 });
+t('a keep goal isn’t marked met when it gets there', ib.status === 'active' && !ib.metAt);
+t('…and says it’s in range', (goalTools.list_goals.run({}) as any).goals.find((x: any) => x.id === ib.id).in_range === true);
+t('a keep goal in range isn’t raised', plans.offTrack(ib) === '');
+goalTools.record_goal_reading.run({ goal_id: ib.id, value: 26 });
+t('a keep goal out of range is raised', /out of range: now 26, keep it at most 20/.test(plans.offTrack(ib)));
+t('a keep goal can’t be marked met', await throws(() => goalTools.update_goal.run({ goal_id: ib.id, status: 'met' }), /never met/));
+
+const rev: any = await goalTools.create_goal.run({ title: 'Revenue', measure: 'revenue this month', unit: '$', target_op: 'at_least', target: 10000, start: 0, resets: 'month' });
+const rv = state.goals.find((x) => x.id === rev.id)!;
+t('a number that restarts makes a keep goal by itself', rv.kind === 'keep' && rv.resets === 'month');
+rv.readings = [{ at: at('2026-12-15T09:00'), value: 2000, by: 'user' }];
+t(
+  'halfway through the month and well short: behind pace',
+  /behind pace: 50% through the month.*about 5000 \$ expected by now/.test(plans.offTrack(rv, at('2026-12-16T12:00'))),
+  plans.offTrack(rv, at('2026-12-16T12:00')),
+);
+rv.readings = [{ at: at('2026-12-15T09:00'), value: 6000, by: 'user' }];
+t('ahead of pace: not raised', plans.offTrack(rv, at('2026-12-16T12:00')) === '' && /on pace/.test(g.trendText(rv, at('2026-12-16T12:00'))));
+rv.readings = [{ at: at('2026-12-04T09:00'), value: 500, by: 'user' }];
+t('early in the month a small number isn’t raised yet', plans.offTrack(rv, at('2026-12-05T12:00')) === '');
+rv.readings = [{ at: at('2026-12-31T18:00'), value: 12000, by: 'user' }];
+t('reaching it mid-period isn’t “met”: the month restarts', rv.status === 'active' && /target reached so far/.test(g.trendText(rv, at('2026-12-31T20:00'))));
+t('the drop when a new month starts isn’t off track', plans.offTrack(rv, at('2027-01-02T09:00')) === '' && /no reading this month yet/.test(g.trendText(rv, at('2027-01-02T09:00'))));
+rv.readings = [{ at: at('2026-12-31T18:00'), value: 8000, by: 'user' }];
+t('a month that ended short is raised in the first days of the next', /last month ended at 8000, short of at least 10000 \$/.test(plans.offTrack(rv, at('2027-01-02T09:00'))));
+t('…once, not all month', plans.offTrack(rv, at('2027-01-06T09:00')) === '');
+
+const gym: any = await goalTools.create_goal.run({ title: 'Workouts', measure: 'workouts this week', target_op: 'at_least', target: 4, start: 0, resets: 'week' });
+const gy = state.goals.find((x) => x.id === gym.id)!;
+gy.readings = [{ at: at('2026-12-03T08:00'), value: 1, by: 'user' }];
+t('workouts: 1 by Thursday is behind pace for 4', /behind pace/.test(plans.offTrack(gy, at('2026-12-03T12:00'))));
+gy.readings = [{ at: at('2026-12-03T08:00'), value: 4, by: 'user' }];
+t('…4 by Thursday is the week done, and the goal keeps going', plans.offTrack(gy, at('2026-12-03T12:00')) === '' && gy.status === 'active');
+t('Chief’s brief says it’s a keep goal that restarts', /keep it there; the number restarts each week/.test(plans.planBrief(gy)));
+t(
+  'a reach goal already past its target isn’t made, and Chief is told why',
+  await throws(() => goalTools.create_goal.run({ title: 'Newsletter', measure: 'subscribers', target_op: 'at_least', target: 100, start: 120 }), /already at 120, past the target.*keep goal/),
+);
+const old2: any = await goalTools.create_goal.run({ title: 'Newsletter', measure: 'subscribers', target_op: 'at_least', target: 100, start: 90 });
+const ol = state.goals.find((x) => x.id === old2.id)!;
+goalTools.record_goal_reading.run({ goal_id: ol.id, value: 104 });
+t('a reach goal that gets there is met', ol.status === 'met');
+goalTools.update_goal.run({ goal_id: ol.id, kind: 'keep' });
+t('turning a met goal into a keep goal makes it active again', ol.kind === 'keep' && ol.status === 'active');
+
 fs.rmSync(process.env.CHIEF_HOME!, { recursive: true, force: true });
 console.log(fails ? `\n${fails} failed` : '\nall passed');
 process.exit(fails ? 1 : 0);

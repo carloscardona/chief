@@ -12,7 +12,7 @@ import { addEvent, changed, chatId, state, uid } from './store.ts';
 import { notify } from './notify.ts';
 import { describeSource, read } from './watches.ts';
 import { askCheapestJson } from './oneShot.ts';
-import { DAY_NAMES, fmtValue as fmt, isMet, targetText, trendText, weekOf } from '../shared/goals.ts';
+import { DAY_NAMES, fmtValue as fmt, isMet, kindOf, targetText, trendText, weekOf } from '../shared/goals.ts';
 
 export { isMet, targetText, trendText, weekOf };
 
@@ -71,7 +71,8 @@ function addReading(g: Goal, r: GoalReading) {
   g.lastProblem = undefined;
   g.updatedAt = Date.now();
   // Crossing the target counts; a goal resumed to keep it there isn't marked met again each day.
-  if (g.status === 'active' && !wasMet && isMet(g)) reached(g);
+  // (A goal being made isn't in the list yet: createGoal refuses one already past its target.)
+  if (g.status === 'active' && kindOf(g) === 'reach' && !wasMet && isMet(g) && state.goals.includes(g)) reached(g);
   changed();
 }
 
@@ -79,7 +80,7 @@ function addReading(g: Goal, r: GoalReading) {
 function reached(g: Goal) {
   g.status = 'met';
   g.metAt = Date.now();
-  const text = `It’s at ${fmt(g.readings.at(-1)!.value, g.measure.unit)}, target ${targetText(g)}. Chief stops planning work for it; resume it in Goals to keep it there.`;
+  const text = `It’s at ${fmt(g.readings.at(-1)!.value, g.measure.unit)}, target ${targetText(g)}. Chief stops planning work for it. To hold it there, ask Chief to make it a keep goal.`;
   const project = state.projects.find((p) => p.id === g.projectId);
   if (project) addEvent(chatId(project.id), { kind: 'reminder', text: `**Goal met: ${g.title}**\n\n${text}` });
   addEvent('pm', { kind: 'reminder', text: `**Goal met: ${g.title}**\n\n${text}`, thread: project?.id });
@@ -157,6 +158,16 @@ function cleanBudget(b: { jobsPerWeek?: unknown; usdPerWeek?: unknown }, base = 
   return { jobsPerWeek: jobs, usdPerWeek: Math.round(usd * 100) / 100 };
 }
 
+/** reach or keep, and whether the number restarts; a number that restarts is always a keep goal. */
+function cleanKind(kind: unknown, resets: unknown, base?: Pick<Goal, 'kind' | 'resets'>): Pick<Goal, 'kind' | 'resets'> {
+  const k = kind == null ? (base?.kind ?? (resets && resets !== 'none' ? 'keep' : 'reach')) : kind;
+  if (k !== 'reach' && k !== 'keep') throw new Error('A goal is either reach (get there once) or keep (stay there).');
+  const r = resets == null ? base?.resets : resets === 'none' || resets === '' ? undefined : resets;
+  if (r !== undefined && r !== 'week' && r !== 'month') throw new Error('A number restarts each week or month, or not at all (none).');
+  if (r && k === 'reach') throw new Error('A number that restarts each week or month is a keep goal: there’s nothing to reach once.');
+  return { kind: k, resets: r };
+}
+
 const cleanDay = (d: unknown) => {
   if (d == null) return 1;
   const n = Math.round(num(d));
@@ -174,6 +185,8 @@ export async function createGoal(o: {
   unit?: string;
   op: unknown;
   target: unknown;
+  kind?: unknown;
+  resets?: unknown;
   start?: unknown;
   planDay?: unknown;
   jobsPerWeek?: unknown;
@@ -189,6 +202,7 @@ export async function createGoal(o: {
     why: o.why?.trim().slice(0, 500) || undefined,
     measure: { source: o.source, what: o.what.trim().slice(0, 300), unit: o.unit?.trim().slice(0, 20) || undefined },
     target: cleanTarget(o.op, o.target),
+    ...cleanKind(o.kind, o.resets),
     readings: [],
     planDay: cleanDay(o.planDay),
     budget: cleanBudget({ jobsPerWeek: o.jobsPerWeek, usdPerWeek: o.usdPerWeek }),
@@ -206,19 +220,29 @@ export async function createGoal(o: {
     const result = await readGoal(g, now);
     if (!g.readings.length) throw new Error(`The measure couldn’t be read, so the goal wasn’t made: ${g.lastProblem ?? result}`);
   }
+  if (kindOf(g) === 'reach' && isMet(g))
+    throw new Error(
+      `It’s already at ${fmt(g.readings.at(-1)!.value, g.measure.unit)}, past the target, so there’s nothing to reach. Set a higher target, or make it a keep goal (kind keep) to hold it there.`,
+    );
   state.goals.push(g);
   changed();
   return g;
 }
 
-export function updateGoal(g: Goal, p: { title?: string; why?: string; op?: unknown; target?: unknown; planDay?: unknown; jobsPerWeek?: unknown; usdPerWeek?: unknown; status?: Goal['status'] }) {
+export function updateGoal(
+  g: Goal,
+  p: { title?: string; why?: string; op?: unknown; target?: unknown; kind?: unknown; resets?: unknown; planDay?: unknown; jobsPerWeek?: unknown; usdPerWeek?: unknown; status?: Goal['status'] },
+) {
   if (p.title?.trim()) g.title = p.title.trim().slice(0, 120);
   if (p.why != null) g.why = p.why.trim().slice(0, 500) || undefined;
   if (p.target != null || p.op != null) g.target = cleanTarget(p.op ?? g.target.op, p.target ?? g.target.value);
+  if (p.kind != null || p.resets != null) Object.assign(g, cleanKind(p.kind, p.resets, g));
+  if (kindOf(g) === 'keep' && g.status === 'met') g.status = 'active';
   if (p.planDay != null) g.planDay = cleanDay(p.planDay);
   if (p.jobsPerWeek != null || p.usdPerWeek != null) g.budget = cleanBudget({ jobsPerWeek: p.jobsPerWeek, usdPerWeek: p.usdPerWeek }, g.budget);
   if (p.status) {
     if (!['active', 'paused', 'met', 'stopped'].includes(p.status)) throw new Error('Status is active, paused, met or stopped.');
+    if (p.status === 'met' && kindOf(g) === 'keep') throw new Error('A keep goal is never met: pause or stop it instead.');
     g.status = p.status;
     if (g.status === 'active') g.nextRead = Math.min(g.nextRead, Date.now() + 60_000);
   }
@@ -245,9 +269,11 @@ export function describeGoal(g: Goal) {
     measure: g.measure.what,
     source: sourceText(g.measure.source),
     target: targetText(g),
+    kind: kindOf(g) === 'keep' ? `keep it there${g.resets ? `, restarts each ${g.resets}` : ''}` : 'reach it once',
     now: last ? fmt(last.value, g.measure.unit) : undefined,
     read_at: last ? new Date(last.at).toISOString() : undefined,
-    met: isMet(g),
+    met: kindOf(g) === 'reach' ? isMet(g) : undefined,
+    in_range: kindOf(g) === 'keep' ? isMet(g) : undefined,
     trend: trendText(g),
     status: g.status,
     plan_day: DAY_NAMES[g.planDay],
