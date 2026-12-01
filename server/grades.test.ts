@@ -154,6 +154,28 @@ t('the first check-in of a month has last month’s report card', !!section() &&
 state.checkins = [{ at: monthStart(now) + 60_000 } as any];
 t('…later ones that month don’t', !section());
 
+// ---- the check-in hands Chief the jobs graded bad that nobody rated
+state.checkins = [{ at: now - 3_600_000 } as any];
+worker('w9', { playbook: 'price-check' });
+state.outcomes = [
+  mk({ agentId: 'w9', agent: 'Price check', sentBack: 1, updatedAt: now - 60_000 }),
+  mk({ agentId: 'x2', agent: 'Old one', sentBack: 1, updatedAt: now - 3 * 86_400_000 }),
+  mk({ agentId: 'x3', agent: 'Broke', status: 'failed', updatedAt: now - 60_000 }),
+  mk({ agentId: 'x4', agent: 'Fine', updatedAt: now - 60_000 }),
+];
+const bad = () => review(now).find((s) => s.section.startsWith('Jobs graded bad'))?.items ?? [];
+t(
+  'the check-in lists a job sent back since the last one, with the playbook it followed',
+  bad().length === 1 && /agent w9 "Price check" .*it was sent back; it followed the playbook "price-check"/.test(bad()[0]),
+  bad(),
+);
+t(
+  '…and asks Chief to rate it and fix the playbook',
+  review(now).some((s) => /rate_agent.*update_playbook/.test(s.section)),
+);
+rateAgent('w9', 'good', 'chief', 'the follow-up was new work, not a fix');
+t('once Chief rates it, it’s off the list', bad().length === 0);
+
 fs.rmSync(process.env.CHIEF_HOME!, { recursive: true, force: true });
 console.log(fails ? `\n${fails} failed` : '\nall passed');
 process.exit(fails ? 1 : 0);

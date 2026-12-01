@@ -9,7 +9,7 @@ import { wakePM } from './agents.ts';
 import { markFlagged, playbooksToReview } from './playbooks.ts';
 import { allOpenFlags } from './notebook.ts';
 import { goalSections } from './goalPlans.ts';
-import { monthName, monthStart, reportCard, reportCardLines } from '../shared/grades.ts';
+import { badSignal, gradeOf, monthName, monthStart, reportCard, reportCardLines } from '../shared/grades.ts';
 
 const DAY = 86_400_000;
 const STALLED_DAYS = 3;
@@ -75,6 +75,20 @@ export function review(now = Date.now()): { section: string; items: string[] }[]
     const taskDone = a.taskId && state.tasks.find((t) => t.id === a.taskId)?.status === 'done';
     return !later && !taskDone;
   });
+  // Jobs graded bad by what happened to them (sent back, redone) that nobody has rated: Chief says
+  // why, so the record says what went wrong, and fixes the playbook the job followed. Failed ones
+  // are in the next section.
+  const since = state.checkins.at(-1)?.at ?? now - DAY;
+  add(
+    'Jobs graded bad since the last check-in that nobody rated (rate each with rate_agent and a short reason; if it followed a playbook, add the pitfall with update_playbook)',
+    state.outcomes
+      .filter((o) => o.status !== 'failed' && o.updatedAt >= since && gradeOf(o, now).by === 'signals' && gradeOf(o, now).grade === 'bad')
+      .slice(-10)
+      .map((o) => {
+        const pb = state.agents.find((a) => a.id === o.agentId)?.playbook;
+        return `agent ${o.agentId} "${o.agent}" (${o.provider}:${o.model}, ${o.kind}, ${projectName(o.projectId)}): ${badSignal(o)}${pb ? `; it followed the playbook "${pb}"` : ''}`;
+      }),
+  );
   add(
     'Agents that failed and weren’t followed up',
     failed.map((a) => `agent ${a.id} "${a.name}" (${projectName(a.projectId)}) ${a.status} ${ago(a.endedAt!, now)}: ${(a.error || 'no error given').replace(/\s+/g, ' ').slice(0, 200)}`),

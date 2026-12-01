@@ -227,6 +227,7 @@ The app is signed for this Mac only. If you don't use the app, `npm run autostar
 Every morning at 8:00 by default (Settings › Phone & alerts › Check-ins: off, morning, or morning and evening, at times you pick), Chief looks over everything:
 - goals first: plans waiting for your OK; reach goals moving the wrong way twice in a row, keep goals out of range or behind pace, and goals with no recent number; goals out of jobs for the week; and reach goals that got there;
 - on the first check-in of a month, last month's report card (see Grades and the track record);
+- jobs graded bad since the last check-in (sent back or redone) that nobody rated: Chief rates each with the reason, and adds the pitfall to the playbook the job followed;
 - overdue tasks, and tasks due in the next two days;
 - tasks in progress with nothing happening for 3+ days, and blocked tasks;
 - failed agents nobody followed up on;
