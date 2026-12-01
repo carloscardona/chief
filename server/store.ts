@@ -161,6 +161,7 @@ function load(): AppState {
     agents: saved.agents ?? [],
     schedules: saved.schedules ?? [],
     watches: saved.watches ?? [],
+    goals: saved.goals ?? [],
     skills: saved.skills ?? [],
     skillReviews: saved.skillReviews ?? [],
     approvals: saved.approvals ?? [],

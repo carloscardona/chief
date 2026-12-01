@@ -95,6 +95,49 @@ export interface Watch {
   updatedAt: number;
 }
 
+/** A standing objective Chief owns (server/goals.ts): a measure read on a timer, a target, a weekly
+ *  plan the user approves, and a budget of jobs. */
+export type GoalSource = WatchSource | { kind: 'manual' };
+
+export interface GoalReading {
+  at: number;
+  value: number;
+  /** code: read straight from the source; model: picked out by the cheapest model; user / chief: recorded by hand. */
+  by: 'code' | 'model' | 'user' | 'chief';
+  note?: string;
+}
+
+export interface GoalPlan {
+  /** The Monday the plan's week starts, local date YYYY-MM-DD. */
+  week: string;
+  steps: string[];
+  status: 'draft' | 'approved' | 'declined';
+  proposedAt: number;
+  decidedAt?: number;
+}
+
+export interface Goal {
+  id: string;
+  projectId?: string;
+  title: string;
+  why?: string;
+  measure: { source: GoalSource; what: string; unit?: string };
+  target: { op: 'at_least' | 'at_most'; value: number };
+  readings: GoalReading[];
+  /** Day of the week Chief drafts the week's plan, 0 = Sunday. */
+  planDay: number;
+  plan?: GoalPlan;
+  budget: { jobsPerWeek: number; usdPerWeek: number };
+  /** Use so far in the current week (week = its Monday, YYYY-MM-DD). */
+  week: { start: string; jobs: number; usd: number };
+  status: 'active' | 'paused' | 'met' | 'stopped';
+  nextRead: number;
+  lastHash?: string;
+  lastProblem?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
 /** A skill the user added (server/skills.ts): a SKILL.md plus helper files in ~/.chief/skills/<slug>,
  *  listed in the instructions of the agents allowed to use it. */
 export type SkillScope = 'all' | 'off' | { projects: string[] };
@@ -750,6 +793,7 @@ export interface AppState {
   agents: Agent[];
   schedules: Schedule[];
   watches: Watch[];
+  goals: Goal[];
   skills: SkillInfo[];
   skillReviews: SkillReview[];
   /** Pending approvals, and the most recent decided ones. */

@@ -66,8 +66,8 @@ export function sourceProblem(s: WatchSource): string {
   return '';
 }
 
-/** Read the source, shortened to what's kept. */
-async function read(s: WatchSource): Promise<string> {
+/** Read the source, shortened to what's kept. Goals read their measure with it too. */
+export async function read(s: WatchSource): Promise<string> {
   const p = sourceProblem(s);
   if (p) throw new Error(p);
   const text = s.kind === 'page' ? await sources.page(s) : await sources.connector(s);

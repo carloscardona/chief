@@ -7,6 +7,7 @@ import { describeRepeat, fmtWhen } from '../shared/describe.ts';
 import { state as appState } from './store.ts';
 import { grantsOf } from './connectorHub.ts';
 import { describeSource, everyText } from './watches.ts';
+import { targetText, trendText } from './goals.ts';
 import { describeScope, skillIndex } from './skills.ts';
 import { browserProblem } from './browser.ts';
 
@@ -314,6 +315,16 @@ export function snapshot(state: AppState): string {
   if (state.skills.length)
     lines.push(`skills (agents read them when a job fits; you can name one in a brief): ${state.skills.map((k) => `"${clip(k.name, 40)}" (${describeScope(k.scope)})`).join(', ')}`);
   if (state.skillReviews.length) lines.push(`skills waiting for the user's review in Settings › Skills: ${state.skillReviews.map((r) => `"${clip(r.name, 40)}"`).join(', ')}`);
+  const goals = state.goals.filter((g) => g.status === 'active' || g.status === 'paused');
+  if (goals.length) {
+    lines.push('goals (outcomes you own; list_goals for detail):');
+    for (const g of goals.slice(0, 10)) {
+      const last = g.readings.at(-1);
+      lines.push(
+        `  goal ${g.id}${g.status === 'paused' ? ' [PAUSED]' : ''} "${clip(g.title, 80)}" now ${last ? last.value : '?'}, target ${targetText(g)}, ${trendText(g)}; plan ${g.plan ? `${g.plan.status} for week of ${g.plan.week}` : 'none yet'}; ${g.week.jobs}/${g.budget.jobsPerWeek} jobs this week${g.lastProblem ? `, problem: ${clip(g.lastProblem, 100)}` : ''}`,
+      );
+    }
+  }
   if (state.watches.length) {
     lines.push('watches:');
     for (const w of state.watches.slice(0, 20))

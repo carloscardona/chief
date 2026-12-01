@@ -52,6 +52,7 @@ import { addCustomServer, connectorRpc, hubStatus, pmAccess, refreshCatalog, rem
 import { setAppServerEnv } from './appServer.ts';
 import { fire, startScheduler, updateSchedule } from './schedules.ts';
 import { startWatches } from './watches.ts';
+import { startGoals } from './goals.ts';
 import { forgetProject as forgetSkillProject } from './skills.ts';
 import { skillRouter, watchRouter } from './listRoutes.ts';
 import { fromOwner, isOwner, refreshTailnet, selfId, setServing, tailnet, whois, type Who } from './tailnet.ts';
@@ -74,6 +75,7 @@ connectTools(`http://${HOST}:${PORT}/mcp/${mcpToken}`, callTool, `http://${HOST}
 pm();
 startScheduler();
 startWatches();
+startGoals();
 startCheckins();
 startN8n();
 startNotebooks();
@@ -533,6 +535,7 @@ app.delete(
     state.tasks = state.tasks.filter((t) => t.projectId !== id);
     state.schedules = state.schedules.filter((s) => s.projectId !== id);
     state.watches = state.watches.filter((w) => w.projectId !== id);
+    state.goals = state.goals.filter((g) => g.projectId !== id);
     forgetSkillProject(id);
     state.projects = state.projects.filter((p) => p.id !== id);
     refreshNotebooks();

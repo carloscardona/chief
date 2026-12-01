@@ -26,6 +26,7 @@ import { buildEnabled, buildSlots, connected, findWorkflow, labelOf, runWorkflow
 import { claudeOnlyGrants, connectorName, grantProblem, normalizeAccess } from './connectorHub.ts';
 import { createSchedule, describeSchedule, parseRepeat, parseWhen, updateSchedule } from './schedules.ts';
 import { createWatch, deleteWatch, describeWatch, updateWatch } from './watches.ts';
+import { goalTools } from './goalTools.ts';
 import { describeScope, gatherFromGithub, startReview } from './skills.ts';
 
 interface Tool {
@@ -774,6 +775,7 @@ export const tools: Record<string, Tool> = {
     required: ['query'],
     run: ({ query, folder, glob, case_sensitive }) => searchFiles(String(query), folder, searchRoot(), glob, !case_sensitive),
   },
+  ...goalTools,
 };
 
 /** Where Chief's file search starts: the project it's talking about, else the workspaces folder. */

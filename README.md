@@ -522,6 +522,16 @@ Ask Chief to keep an eye on something: "tell me if a client emails about an invo
 - **When it can't check:** after 3 failed reads in a row it pauses itself and tells you why; check-ins mention it too.
 - Bots can't create or change watches. Tests: `server/watches.test.ts`.
 
+## Goals
+
+A goal is an outcome Chief owns over weeks, not a task: "keep unread client emails under 20", "get the newsletter to 5,000 subscribers". Tell Chief what you want and it agrees the details with you: what number to track, the target, and how many jobs a week it may use.
+
+- **The measure:** read once a day from a web page or a connector Chief can read itself (the same sources as the watch list), or recorded by hand when nothing can give it (Chief asks you, or you tell it). A goal whose measure can't be read when you set it isn't made.
+- **Cheap by design:** if the source hasn't changed, the last number stands, with no model involved. A bare number, a list (its length) or a count is taken by plain code. Only other text goes to the cheapest model, which is told what number to find. Every reading is checked: one that isn't a number, or is more than 1,000 times away from the last, is refused as a misreading and shown as a problem.
+- **The budget:** 5 jobs a week by default (0 to 50), and no paid models unless you allow a weekly amount for OpenRouter.
+- **What Chief sees:** each active goal's number, target, which way it moved this week, its plan and the jobs used, so it can bring goals up when they matter.
+- Bots can't set, change or record readings for goals. Deleting a project removes its goals. Tests: `server/goals.test.ts`.
+
 ## On your phone (Tailscale)
 
 Chief can be opened from your phone at your Mac's Tailscale address, e.g.
@@ -674,6 +684,7 @@ Project folders themselves aren't copied. `README.txt` in each backup says how t
 | `server/prompts.ts` | System prompts for Chief and workers |
 | `server/schedules.ts` | Reminders, recurring jobs and follow-ups, and the timer that fires them |
 | `server/watches.ts` | The watch list: read a source on a timer, ask the cheapest model only when it changed |
+| `server/goals.ts`, `server/goalTools.ts` | Goals: the model, reading the measure, and Chief's goal tools; with `goals.test.ts` |
 | `server/skills.ts` | Skills: gathered from this Mac, GitHub or an upload, reviewed, and listed for the agents allowed to use them |
 | `server/listRoutes.ts` | The app's routes for watches and skills |
 | `server/oneShot.ts` | One question to the cheapest model (local, then Claude Haiku, then Codex) |
