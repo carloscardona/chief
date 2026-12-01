@@ -710,7 +710,7 @@ The screen lists what goes and what stays, with sizes, before anything happens, 
 
 ## Tests
 
-`npm test` runs the typecheck and every suite in `server/*.test.ts`. Each suite uses its own temporary `CHIEF_HOME`, so nothing touches your real `~/.chief`. The suites are meant for a Mac, where Chief runs. Elsewhere, checks that need macOS (the Keychain, `plutil`, the Mac app's `swiftc` checks) are skipped and listed as skipped, and the Stop suite fails plainly if `lsof` is missing. Without `lsof`, Chief itself logs that it can't find what an agent left running.
+`npm test` runs the typecheck and every suite in `server/*.test.ts`. Each suite uses its own temporary `CHIEF_HOME`, so nothing touches your real `~/.chief`. Each suite gets 5 minutes (`SUITE_LIMIT` to change it): one that runs past that is stopped, with everything it started, and counted as failed, saying how many of its checks had passed. Node sometimes freezes on exit after a suite has finished, and this keeps that from stalling the whole run. The suites are meant for a Mac, where Chief runs. Elsewhere, checks that need macOS (the Keychain, `plutil`, the Mac app's `swiftc` checks) are skipped and listed as skipped, and the Stop suite fails plainly if `lsof` is missing. Without `lsof`, Chief itself logs that it can't find what an agent left running.
 
 ## Layout
 
