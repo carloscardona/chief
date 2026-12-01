@@ -9,6 +9,7 @@ import { wakePM } from './agents.ts';
 import { markFlagged, playbooksToReview } from './playbooks.ts';
 import { allOpenFlags } from './notebook.ts';
 import { goalSections } from './goalPlans.ts';
+import { monthName, monthStart, reportCard, reportCardLines } from '../shared/grades.ts';
 
 const DAY = 86_400_000;
 const STALLED_DAYS = 3;
@@ -41,6 +42,16 @@ export function review(now = Date.now()): { section: string; items: string[] }[]
 
   // Goals first: the outcomes Chief owns.
   for (const s of goalSections(now, state.checkins.at(-1)?.at ?? now - DAY)) add(s.section, s.items);
+
+  // The first check-in of a month: last month's report card, against the month before.
+  const lastCheck = state.checkins.at(-1)?.at ?? 0;
+  if (lastCheck < monthStart(now)) {
+    const last = monthStart(now, 1);
+    add(
+      `Report card for ${monthName(last)}: success rate and cost per job, against ${monthName(monthStart(now, 2))} (tell the user in a line or two what improved and what slipped)`,
+      reportCardLines(reportCard(state.outcomes, last, now)),
+    );
+  }
 
   add(
     'Overdue',

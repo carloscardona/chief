@@ -226,6 +226,7 @@ The app is signed for this Mac only. If you don't use the app, `npm run autostar
 
 Every morning at 8:00 by default (Settings › Phone & alerts › Check-ins: off, morning, or morning and evening, at times you pick), Chief looks over everything:
 - goals first: plans waiting for your OK; reach goals moving the wrong way twice in a row, keep goals out of range or behind pace, and goals with no recent number; goals out of jobs for the week; and reach goals that got there;
+- on the first check-in of a month, last month's report card (see Grades and the track record);
 - overdue tasks, and tasks due in the next two days;
 - tasks in progress with nothing happening for 3+ days, and blocked tasks;
 - failed agents nobody followed up on;
@@ -363,6 +364,7 @@ Every job an agent finishes gets a grade, good or bad. Chief keeps a track recor
 - **Your verdict counts first:** 👍 or 👎 on a finished agent's panel. Chief rates the reports it reviews too, but yours always win over its.
 - **Without a verdict, what happened decides:** a job that failed or was stopped, that was sent back with a follow-up after it finished, or that a later job of the same kind on the same task redid, is bad. A job left alone for a day after it finished is good. Until then it isn't graded yet.
 - **What a job cost:** money for OpenRouter, and tokens for every provider, so jobs on a subscription can be compared too.
+- **The report card** (above the track record): per kind of job, this month so far against last month: the share of jobs graded good, how many jobs, and the tokens and money per job, green where it got better. A job counts in the month it started. The first check-in of each month brings last month's report card, and Chief tells you in a line or two what improved and what slipped.
 - Work that only ran on a model because the chosen one was out of usage isn't held against that model. Tests: `server/grades.test.ts`, `server/scorecard.test.ts`.
 
 ## Getting a model ready
@@ -703,7 +705,7 @@ Project folders themselves aren't copied. `README.txt` in each backup says how t
 | `server/goals.ts`, `server/goalTools.ts` | Goals: the model, reading the measure, and Chief's goal tools; with `goals.test.ts` |
 | `server/goalPlans.ts` | A goal's week: the plan you approve, and which jobs may start; with `goalPlans.test.ts` |
 | `shared/goals.ts`, `src/Goals.tsx` | How a goal reads (target, trend, week), and the Goals page |
-| `shared/grades.ts`, `shared/scorecard.ts` | Every job's grade, and the track record Chief picks models from |
+| `shared/grades.ts`, `shared/scorecard.ts`, `src/ReportCard.tsx` | Every job's grade, the monthly report card, and the track record Chief picks models from |
 | `server/skills.ts` | Skills: gathered from this Mac, GitHub or an upload, reviewed, and listed for the agents allowed to use them |
 | `server/listRoutes.ts` | The app's routes for watches and skills |
 | `server/oneShot.ts` | One question to the cheapest model (local, then Claude Haiku, then Codex) |

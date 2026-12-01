@@ -4,12 +4,14 @@ import { PROVIDER_LABEL } from '../shared/models';
 import { scorecard, WINDOW_DAYS } from '../shared/scorecard';
 import { fmtUsd } from '../shared/spending';
 import { api } from './store';
+import { ReportCard } from './ReportCard';
 
 /** How each model did on each kind of job: what Chief reads when it picks a model for a worker. */
 export function TrackRecord({ app }: { app: AppState }) {
   const rows = scorecard(app.outcomes);
   return (
     <>
+      <ReportCard app={app} />
       <h3>Track record</h3>
       <p className="hint">
         How each model did on each kind of job over the last {WINDOW_DAYS} days. Chief reads this when it picks a model for a new agent, so models that do a kind of job well get picked for it more.

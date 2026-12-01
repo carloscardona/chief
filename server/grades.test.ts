@@ -107,6 +107,53 @@ t('…unless the user says it was good', gradeOf(o3).grade === 'good');
 const rows = scorecard([mk({ agentId: 'p' }), mk({ agentId: 'q', sentBack: 1 }), mk({ agentId: 'r', updatedAt: now }), mk({ agentId: 's', verdict: 'good', by: 'user' })], now);
 t('the track record counts every job’s grade, and the ones not graded yet', rows[0].good === 2 && rows[0].bad === 1 && rows[0].pending === 1 && rows[0].rated === 1, rows[0]);
 
+// ---- the report card: this month against last, per kind of job
+const { reportCard, reportCardLines, monthStart } = await import('../shared/grades.ts');
+const at = new Date(2026, 11, 15, 12).getTime(); // mid-December
+const dec = (d: number) => new Date(2026, 11, d, 9).getTime();
+const nov = (d: number) => new Date(2026, 10, d, 9).getTime();
+const job = (when: number, extra: Partial<O> = {}) => mk({ at: when, updatedAt: when, tokensIn: 30_000, tokensOut: 10_000, ...extra });
+const card = reportCard(
+  [
+    job(nov(3), { status: 'failed' }),
+    job(nov(10)),
+    job(new Date(2026, 10, 30, 23).getTime()), // late on the last day of November
+    job(dec(1), { tokensIn: 20_000, tokensOut: 5_000 }),
+    job(dec(2), { tokensIn: 20_000, tokensOut: 5_000 }),
+    job(dec(15), { updatedAt: at - 3_600_000 }), // finished an hour ago: not graded yet
+    job(new Date(2026, 9, 20).getTime()), // October: neither month
+    job(dec(5), { kind: 'coding', usd: 0.02, provider: 'openrouter', tokensIn: undefined, tokensOut: undefined }),
+  ],
+  at,
+  at,
+);
+const research = card.find((r) => r.kind === 'research')!;
+t('jobs land in the month they started', research.before.jobs === 3 && research.now.jobs === 3, research);
+t('the success rate is good out of graded, leaving out ones not graded yet', Math.round(research.before.rate! * 100) === 67 && research.now.rate === 1 && research.now.graded === 2);
+t('tokens per job, averaged', research.before.tokens === 40_000 && research.now.tokens === Math.round((25_000 * 2 + 40_000) / 3));
+const coding = card.find((r) => r.kind === 'coding')!;
+t(
+  'a month with no jobs has no rate, and old outcomes without tokens show none',
+  coding.before.jobs === 0 && coding.before.rate === undefined && coding.now.tokens === undefined && coding.now.usd === 0.02,
+);
+t('kinds with no jobs in either month are left out', !card.some((r) => r.kind === 'writing'));
+const lines = reportCardLines(card);
+t(
+  'Chief’s lines read earlier month first',
+  lines[0] === 'research: 67% → 100% good (3 → 3 jobs), 40k → 30k tokens a job' && /coding: – → 100% good \(0 → 1 jobs\), \$0\.000 → \$0\.020 a job on paid models/.test(lines[1]),
+  lines,
+);
+t('months begin on the 1st, at midnight', monthStart(at) === new Date(2026, 11, 1).getTime() && monthStart(at, 1) === new Date(2026, 10, 1).getTime());
+
+// ---- the first check-in of a month brings last month's report card
+const { review } = await import('./checkins.ts');
+state.outcomes = [mk({ at: monthStart(now, 1) + 86_400_000, updatedAt: monthStart(now, 1) + 86_400_000, tokensIn: 1000, tokensOut: 0 })];
+state.checkins = [{ at: monthStart(now) - 3_600_000 } as any];
+const section = () => review(now).find((s) => s.section.startsWith('Report card'));
+t('the first check-in of a month has last month’s report card', !!section() && /research: – → 100% good \(0 → 1 jobs\)/.test(section()!.items[0]), section());
+state.checkins = [{ at: monthStart(now) + 60_000 } as any];
+t('…later ones that month don’t', !section());
+
 fs.rmSync(process.env.CHIEF_HOME!, { recursive: true, force: true });
 console.log(fails ? `\n${fails} failed` : '\nall passed');
 process.exit(fails ? 1 : 0);
