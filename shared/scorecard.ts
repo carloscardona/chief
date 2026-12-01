@@ -107,7 +107,7 @@ export function trackRecordLine(rows: ScoreRow[], maxChars = 1800): string {
     list.push(`${r.provider}:${r.model} (${parts.join(', ')})`);
     byKind.set(r.kind, list);
   }
-  let line = `track record, last ${WINDOW_DAYS} days (good/bad: the user's verdict, else yours, else what happened: failed, stopped, sent back or redone is bad; left alone for a day is good):`;
+  let line = `track record, last ${WINDOW_DAYS} days (good/bad: the user's verdict, else yours, else what happened: failed, sent back or redone is bad; left alone for a day is good; stopped isn't counted):`;
   for (const [kind, list] of byKind) {
     let seg = ` ${kind}: `;
     let added = 0;

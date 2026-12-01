@@ -1,7 +1,7 @@
 // Run with: npx tsx server/grades.test.ts
 // Every job gets a grade (shared/grades.ts): the user's verdict, else Chief's, else what happened to
 // it. Sent back with a follow-up, redone by a later job of the same kind on the same task, failed or
-// stopped is bad; left alone for a day is good. The track record counts the grades.
+// is bad; left alone for a day is good; stopped isn't counted. The track record counts the grades.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -43,7 +43,15 @@ const g = (o: O) => gradeOf(o, now);
 t('a job left alone for a day after it finished is good', g(mk()).grade === 'good' && g(mk()).by === 'signals');
 t('…before that it isn’t graded yet', g(mk({ updatedAt: now - 3_600_000 })).grade === 'pending');
 t('a failed job is bad', g(mk({ status: 'failed' })).grade === 'bad' && badSignal(mk({ status: 'failed' })) === 'it failed');
-t('a stopped job is bad', g(mk({ status: 'stopped' })).grade === 'bad');
+t('a stopped job isn’t counted either way', g(mk({ status: 'stopped' })).grade === 'none' && badSignal(mk({ status: 'stopped' })) === '');
+t('…unless it was also sent back or redone', g(mk({ status: 'stopped', redoneBy: 'b' })).grade === 'bad');
+t(
+  'the track record and report card leave stopped jobs out of good and bad',
+  (() => {
+    const r = scorecard([mk({ agentId: 'st', status: 'stopped' })], now)[0];
+    return r.good === 0 && r.bad === 0 && r.pending === 0;
+  })(),
+);
 t('a job sent back is bad, at once', g(mk({ sentBack: 2, updatedAt: now })).grade === 'bad' && badSignal(mk({ sentBack: 2 })) === 'it was sent back 2 times');
 t('a job another one redid is bad', g(mk({ redoneBy: 'b' })).grade === 'bad');
 t('Chief’s verdict counts over what happened', g(mk({ sentBack: 1, verdict: 'good', by: 'chief' })).grade === 'good' && g(mk({ verdict: 'bad', by: 'chief' })).by === 'chief');

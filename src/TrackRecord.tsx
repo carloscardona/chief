@@ -16,8 +16,8 @@ export function TrackRecord({ app }: { app: AppState }) {
       <p className="hint">
         How each model did on each kind of job over the last {WINDOW_DAYS} days. Chief reads this when it picks a model for a new agent, so models that do a kind of job well get picked for it more.
         Every job gets a grade. Rate a finished agent’s result from its panel (👍 or 👎); Chief rates the reports it reviews too, but yours always count over its. A job nobody rated is graded by what
-        happened to it: failed, stopped, sent back with a follow-up or redone by another job is bad; left alone for a day after it finished is good. Work that only moved to a model because another ran
-        out of usage isn’t counted.
+        happened to it: failed, sent back with a follow-up or redone by another job is bad; left alone for a day after it finished is good; stopped isn’t counted. Work that only moved to a model
+        because another ran out of usage isn’t counted.
       </p>
       {rows.length ? (
         <div className="track-wrap">

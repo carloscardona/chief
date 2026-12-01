@@ -1,19 +1,20 @@
 // Every job gets a grade. The user's verdict counts first, then Chief's; without either, the grade
-// comes from what happened to the job: it failed or was stopped, it was sent back with a follow-up,
-// or another job redid it on the same task. A job left alone for a day after it finished is good.
+// comes from what happened to the job: it failed, it was sent back with a follow-up, or another job
+// redid it on the same task. A job left alone for a day after it finished is good. A job someone
+// stopped isn't graded unless one of those happened too: stopping it may just mean a change of mind.
 // Shared so the server (Chief's snapshot, check-ins) and the app (the track record) agree.
 import type { Outcome } from './types.ts';
 
 /** How long a finished job waits without being sent back or redone before it counts as good. */
 export const SETTLE_MS = 24 * 3_600_000;
 
-export type Grade = 'good' | 'bad' | 'pending';
+/** pending: finished less than a day ago. none: stopped, so not counted either way. */
+export type Grade = 'good' | 'bad' | 'pending' | 'none';
 export type GradedBy = 'user' | 'chief' | 'signals';
 
 /** Why a job was graded bad by what happened to it, in a few words; '' if it wasn't. */
 export function badSignal(o: Outcome): string {
   if (o.status === 'failed') return 'it failed';
-  if (o.status === 'stopped') return 'it was stopped';
   if (o.redoneBy) return 'another job redid it';
   if (o.sentBack) return `it was sent back${o.sentBack > 1 ? ` ${o.sentBack} times` : ''}`;
   return '';
@@ -23,6 +24,7 @@ export function gradeOf(o: Outcome, now = Date.now()): { grade: Grade; by: Grade
   if (o.verdict && o.by === 'user') return { grade: o.verdict, by: 'user' };
   if (o.verdict) return { grade: o.verdict, by: 'chief' };
   if (badSignal(o)) return { grade: 'bad', by: 'signals' };
+  if (o.status === 'stopped') return { grade: 'none', by: 'signals' };
   return { grade: now - (o.updatedAt || o.at) >= SETTLE_MS ? 'good' : 'pending', by: 'signals' };
 }
 
@@ -55,7 +57,7 @@ export const monthName = (t: number) => new Date(t).toLocaleDateString('en-US', 
 
 function stats(list: Outcome[], now: number): MonthStats {
   const grades = list.map((o) => gradeOf(o, now).grade);
-  const graded = grades.filter((g) => g !== 'pending').length;
+  const graded = grades.filter((g) => g === 'good' || g === 'bad').length;
   const good = grades.filter((g) => g === 'good').length;
   const withTokens = list.filter((o) => o.tokensIn != null || o.tokensOut != null);
   const avg = (xs: number[]) => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : 0);
