@@ -47,6 +47,25 @@ export function goalAllows(g: Goal, job: { provider: string }, now = Date.now())
   return '';
 }
 
+/** Which goal a new job is for. Where goals are active (the job's project, or outside any project for
+ *  goals without one) the job has to say: a goal's id, counted against its budget, or "none" for other
+ *  work. So a job Chief forgets to name is refused rather than left uncounted. */
+export function goalForJob(goalId: unknown, projectId: string | undefined): Goal | undefined {
+  const id = String(goalId ?? '').trim();
+  if (id.toLowerCase() === 'none') return undefined;
+  if (id) {
+    const g = state.goals.find((x) => x.id === id);
+    if (!g) throw new Error(`No goal with id ${id}. Call list_goals to see valid ids, or set goal_id "none" if this job isn’t for a goal.`);
+    return g;
+  }
+  const open = state.goals.filter((g) => g.status === 'active' && g.projectId === projectId);
+  if (!open.length) return undefined;
+  const where = projectId ? 'This project has' : 'Outside any project there';
+  throw new Error(
+    `${where} ${open.length === 1 ? 'an active goal' : 'active goals'}: ${open.map((g) => `${g.id} "${g.title}"`).join(', ')}. Say whether this job works toward one: set goal_id to its id (counted against its weekly budget), or to "none" if it’s other work.`,
+  );
+}
+
 /** A job started for the goal: count it, and say so once the week's jobs are used up. */
 export function chargeJob(g: Goal, agent: Agent) {
   agent.goalId = g.id;

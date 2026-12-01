@@ -71,6 +71,18 @@ t(
 );
 t('a plan can’t be answered twice', (await post({ action: 'decline-plan' }, { 'x-chief-key': key })).status === 400);
 
+// ---- a job has to say which goal it's for
+const other = (o: any = {}) => tools.spawn_agent.run({ name: 'Other work', prompt: 'Tidy the folder', why_model: 'everyday work', project_id: goal.projectId, ...o });
+t('a job where a goal is active must name it or say "none"', await throws(() => other(), new RegExp(`active goal.*${goal.id}.*"none"`)));
+t('…so a job Chief forgets to name isn’t left uncounted', !state.agents.some((a) => a.name === 'Other work'));
+t('an unknown goal id is refused', await throws(() => other({ goal_id: 'gl_nope' }), /No goal with id gl_nope/));
+const jobsBefore = goal.week.jobs;
+const free: any = other({ goal_id: 'none' });
+t('"none" starts other work, not counted against the goal', !!free.agent_id && goal.week.jobs === jobsBefore && !state.agents.find((a) => a.id === free.agent_id)?.goalId);
+Object.assign(goal, { status: 'paused' });
+t('a paused goal doesn’t hold up other work', !!(other() as any).agent_id);
+Object.assign(goal, { status: 'active' });
+
 // ---- the week's budget
 goal.budget.jobsPerWeek = 2;
 const first: any = spawn();
