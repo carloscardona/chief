@@ -476,6 +476,8 @@ export interface Outcome {
   /** The agent's name then. */
   agent: string;
   projectId?: string;
+  /** The task it worked on, to tell when a later job redid it. */
+  taskId?: string;
   kind: JobKind;
   provider: Provider;
   model: string;
@@ -488,8 +490,15 @@ export interface Outcome {
   minutes: number;
   /** Money spent per use (OpenRouter only). */
   usd: number;
+  /** Tokens, all turns (missing on outcomes from before 0.1.22). */
+  tokensIn?: number;
+  tokensOut?: number;
   /** It ran here because the provider Chief picked was out: not held against this model. */
   fellBack?: boolean;
+  /** Follow-ups after it finished: the work wasn't usable as delivered (shared/grades.ts). */
+  sentBack?: number;
+  /** A later job of the same kind on the same task, which redid this one. */
+  redoneBy?: string;
   verdict?: 'good' | 'bad';
   by?: 'user' | 'chief';
   reason?: string;

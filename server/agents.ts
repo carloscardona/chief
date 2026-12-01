@@ -11,7 +11,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { Access, Agent, AgentEvent, BotMessage, PMQueued, Provider, RealProvider } from '../shared/types.ts';
 import { rememberJob } from './jobLog.ts';
-import { asKind, onOutcomeNote, recordOutcome } from './outcomes.ts';
+import { asKind, noteRedo, noteSentBack, onOutcomeNote, recordOutcome } from './outcomes.ts';
 import { attachFiles } from './uploads.ts';
 import { describeTool } from '../shared/describe.ts';
 import { HOME, WORKSPACES, addEvent, bus, changed, chatId, deleteArchivedEvents, deleteEvents, evId, getAgent, readArchivedEvents, readEvents, state, uid, archiveEvents } from './store.ts';
@@ -448,6 +448,7 @@ export function createWorker(opts: {
     activity: 'Waiting for a free slot',
   });
   state.agents.push(agent);
+  noteRedo(agent);
   addEvent(evId(agent), { kind: 'manager', text: opts.quick?.shown ?? opts.prompt });
   const task = state.tasks.find((t) => t.id === opts.taskId);
   if (task && task.status === 'todo') {
@@ -463,6 +464,7 @@ export function createWorker(opts: {
 export function messageAgent(id: string, text: string, from: 'user' | 'manager', mode: 'continue' | 'fresh' = 'continue') {
   const agent = getAgent(id);
   if (!agent || agent.role !== 'worker') throw new Error(`No worker agent with id ${id}`);
+  if (agent.status === 'done') noteSentBack(id);
   addEvent(id, { kind: from, text });
   if (agent.status === 'running' || agent.status === 'queued') {
     inbox.set(id, [...(inbox.get(id) ?? []), text]);

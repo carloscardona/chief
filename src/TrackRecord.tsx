@@ -13,8 +13,9 @@ export function TrackRecord({ app }: { app: AppState }) {
       <h3>Track record</h3>
       <p className="hint">
         How each model did on each kind of job over the last {WINDOW_DAYS} days. Chief reads this when it picks a model for a new agent, so models that do a kind of job well get picked for it more.
-        Rate a finished agent’s result from its panel (👍 or 👎); Chief rates the reports it reviews too, but yours always count over its. Work that only moved to a model because another ran out of
-        usage isn’t counted.
+        Every job gets a grade. Rate a finished agent’s result from its panel (👍 or 👎); Chief rates the reports it reviews too, but yours always count over its. A job nobody rated is graded by what
+        happened to it: failed, stopped, sent back with a follow-up or redone by another job is bad; left alone for a day after it finished is good. Work that only moved to a model because another ran
+        out of usage isn’t counted.
       </p>
       {rows.length ? (
         <div className="track-wrap">
@@ -24,7 +25,7 @@ export function TrackRecord({ app }: { app: AppState }) {
                 <th>Job</th>
                 <th>Model</th>
                 <th title="Agents of this kind on this model">Runs</th>
-                <th title="Rated good / not good">👍 / 👎</th>
+                <th title="Graded good / bad: a verdict if there is one, else what happened to the job">Good / bad</th>
                 <th title="Turns that ended in an error">Failed</th>
                 <th title="Average tool calls per agent">Steps</th>
                 <th title="Average minutes working per agent">Min</th>
@@ -41,6 +42,7 @@ export function TrackRecord({ app }: { app: AppState }) {
                   <td>{r.runs}</td>
                   <td>
                     <span className="good">{r.good}</span> / <span className="bad">{r.bad}</span>
+                    {r.pending > 0 && <small title="Finished less than a day ago, not graded yet"> +{r.pending}</small>}
                   </td>
                   <td className={r.failed ? 'bad' : ''}>{r.failed}</td>
                   <td>{r.avgSteps}</td>

@@ -107,7 +107,7 @@ t(
   rows.length === 3,
   rows.map((r) => `${r.kind}:${r.model}`),
 );
-t('counts good, bad and failed', row('research', 'sonnet')?.good === 2 && row('research', 'cheap')?.bad === 1 && row('research', 'cheap')?.failed === 1);
+t('counts good and bad (a failed job is bad), and failed', row('research', 'sonnet')?.good === 2 && row('research', 'cheap')?.bad === 2 && row('research', 'cheap')?.failed === 1);
 t('averages steps and adds up cost', row('research', 'sonnet')?.avgSteps === 15 && row('research', 'cheap')?.usd === 0.03);
 t('fallback runs don’t count against the model', !row('research', 'gpt'));
 t('older than 90 days doesn’t count', !row('coding', 'sonnet'));
@@ -125,7 +125,7 @@ t('a failed turn the user still rated good isn’t a failure', scorecard([mk('da
 const line = trackRecordLine(rows);
 t(
   'Chief’s line names kind, provider:model and the record',
-  /research: claude:sonnet \(2 runs, 2 good, 0 bad, ~15 steps, ~2 min\); openrouter:cheap \(2 runs, 0 good, 1 bad, 1 failed, ~10 steps, ~2 min, \$0\.03 total\)\. coding: codex:gpt \(1 run, 1 good/.test(
+  /research: claude:sonnet \(2 runs, 2 good, 0 bad, ~15 steps, ~2 min\); openrouter:cheap \(2 runs, 0 good, 2 bad, 1 failed, ~10 steps, ~2 min, \$0\.03 total\)\. coding: codex:gpt \(1 run, 1 good/.test(
     line,
   ),
   line,

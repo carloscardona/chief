@@ -25,6 +25,7 @@ export function recordOutcome(agent: Agent, status: Outcome['status'], minutes: 
   Object.assign(o, {
     agent: agent.name,
     projectId: agent.projectId,
+    taskId: agent.taskId,
     kind: asKind(agent.kind),
     provider: agent.provider,
     model,
@@ -33,9 +34,27 @@ export function recordOutcome(agent: Agent, status: Outcome['status'], minutes: 
     steps: agent.toolCalls,
     minutes: Math.round((o.minutes + Math.max(0, minutes)) * 10) / 10,
     usd: agent.provider === 'openrouter' ? Math.round(agent.costUsd * 1e6) / 1e6 : 0,
+    tokensIn: agent.tokensIn || 0,
+    tokensOut: agent.tokensOut || 0,
     fellBack: agent.fellBackFrom ? true : undefined,
     updatedAt: now,
   });
+}
+
+/** A follow-up to a worker whose job had finished: its work wasn't usable as delivered. */
+export function noteSentBack(agentId: string) {
+  const o = state.outcomes.find((x) => x.agentId === agentId);
+  if (o?.status !== 'done') return;
+  o.sentBack = (o.sentBack ?? 0) + 1;
+  changed();
+}
+
+/** A new job on a task: earlier finished jobs of the same kind on it were redone. Jobs that only
+ *  share a name don't count, and neither do the other kinds of job a task holds (research, then coding). */
+export function noteRedo(agent: Agent) {
+  if (!agent.taskId || agent.quick) return;
+  const kind = asKind(agent.kind);
+  for (const o of state.outcomes) if (o.taskId === agent.taskId && o.agentId !== agent.id && o.kind === kind && !o.redoneBy) o.redoneBy = agent.id;
 }
 
 /** A verdict on a worker's result, from the user (always wins) or Chief. null clears it. */

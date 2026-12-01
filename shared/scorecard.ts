@@ -1,7 +1,9 @@
 // The track record: how each model did on each kind of job, from the outcomes Chief keeps (one per
 // worker) and the verdicts the user or Chief gave. Chief sees it in its snapshot when it picks a
-// model for a new worker; the user sees it in Settings › Models.
+// model for a new worker; the user sees it in Settings › Models. Every job counts with its grade
+// (shared/grades.ts): a verdict if someone gave one, else what happened to the job.
 import type { JobKind, Outcome } from './types.ts';
+import { gradeOf } from './grades.ts';
 import { fmtUsd } from './spending.ts';
 
 export const WINDOW_DAYS = 90;
@@ -13,9 +15,14 @@ export interface ScoreRow {
   provider: string;
   model: string;
   runs: number;
+  /** Graded good or bad: by a verdict, or by what happened to the job. Failed jobs are bad. */
   good: number;
   bad: number;
   failed: number;
+  /** Finished less than a day ago with no verdict: not graded yet. */
+  pending: number;
+  /** Rated by the user or Chief, rather than graded by what happened. */
+  rated: number;
   avgSteps: number;
   avgMinutes: number;
   usd: number;
@@ -42,8 +49,8 @@ export function applyVerdict(o: Outcome, verdict: 'good' | 'bad' | null, by: 'us
   return true;
 }
 
-/** Score for ordering, best first: share of good runs, minus bad and failed ones. */
-const score = (r: ScoreRow) => (r.good - r.bad - r.failed) / Math.max(1, r.runs);
+/** Score for ordering, best first: share of good runs, minus bad ones. */
+const score = (r: ScoreRow) => (r.good - r.bad) / Math.max(1, r.runs);
 
 /** Rows per kind of job and model, best first within each kind. Runs that only landed on a model
  *  because the chosen provider was out (fellBack) don't count. */
@@ -62,14 +69,17 @@ export function scorecard(outcomes: Outcome[] | undefined, now = Date.now()): Sc
     const recent = g.sort((a, b) => (b.updatedAt || b.at) - (a.updatedAt || a.at)).slice(0, PER_GROUP);
     const n = recent.length;
     const sum = (f: (o: Outcome) => number) => recent.reduce((s, o) => s + (f(o) || 0), 0);
+    const grades = recent.map((o) => gradeOf(o, now));
     rows.push({
       kind: recent[0].kind,
       provider: recent[0].provider,
       model: recent[0].model,
       runs: n,
-      good: recent.filter((o) => o.verdict === 'good').length,
-      bad: recent.filter((o) => o.verdict === 'bad').length,
+      good: grades.filter((g) => g.grade === 'good').length,
+      bad: grades.filter((g) => g.grade === 'bad').length,
       failed: recent.filter((o) => o.status === 'failed' && o.verdict !== 'good').length,
+      pending: grades.filter((g) => g.grade === 'pending').length,
+      rated: grades.filter((g) => g.by !== 'signals').length,
       avgSteps: Math.round(sum((o) => o.steps) / n),
       avgMinutes: Math.round((sum((o) => o.minutes) / n) * 10) / 10,
       usd: Math.round(sum((o) => o.usd) * 1e4) / 1e4,
@@ -81,21 +91,23 @@ export function scorecard(outcomes: Outcome[] | undefined, now = Date.now()): Sc
 }
 
 /** The line Chief reads: per kind of job, each model's record, best first. A model shows once it
- *  has two runs of that kind, or one that someone rated. Capped so the snapshot stays small. */
+ *  has two runs of that kind, or one that someone rated. Capped so the snapshot stays small. Bad
+ *  includes failed ones, and jobs sent back or redone. */
 export function trackRecordLine(rows: ScoreRow[], maxChars = 1800): string {
-  const shown = rows.filter((r) => r.runs >= 2 || r.good + r.bad > 0);
+  const shown = rows.filter((r) => r.runs >= 2 || r.rated > 0);
   if (!shown.length) return '';
   const byKind = new Map<string, string[]>();
   for (const r of shown) {
     const parts = [`${r.runs} run${r.runs === 1 ? '' : 's'}`, `${r.good} good`, `${r.bad} bad`];
     if (r.failed) parts.push(`${r.failed} failed`);
+    if (r.pending) parts.push(`${r.pending} not graded yet`);
     parts.push(`~${r.avgSteps} steps`, `~${r.avgMinutes} min`);
     if (r.usd > 0) parts.push(`${fmtUsd(r.usd)} total`);
     const list = byKind.get(r.kind) ?? [];
     list.push(`${r.provider}:${r.model} (${parts.join(', ')})`);
     byKind.set(r.kind, list);
   }
-  let line = `track record, last ${WINDOW_DAYS} days (good/bad are verdicts from the user or you):`;
+  let line = `track record, last ${WINDOW_DAYS} days (good/bad: the user's verdict, else yours, else what happened: failed, stopped, sent back or redone is bad; left alone for a day is good):`;
   for (const [kind, list] of byKind) {
     let seg = ` ${kind}: `;
     let added = 0;
