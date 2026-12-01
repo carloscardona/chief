@@ -46,12 +46,29 @@ export async function checkForUpdate(): Promise<void> {
     const newer = !rel?.draft && !rel?.prerelease && isNewer(tag, u.current);
     u.latest = newer ? tag.replace(/^v/, '') : undefined;
     u.url = newer ? url : undefined;
+    u.download = newer ? installer(rel, u.latest!) : undefined;
     u.problem = undefined;
   } catch (e: any) {
     u.problem = e?.name === 'TimeoutError' ? 'GitHub didn’t answer' : String(e?.message ?? e).slice(0, 200);
   }
   u.checkedAt = Date.now();
   changed();
+}
+
+/** The release's installer to download: Chief-X.Y.Z.dmg (so the file says its version), else Chief.dmg.
+ *  Only a file on Chief's own releases, never a link from anywhere else. */
+function installer(rel: any, version: string): string | undefined {
+  const assets: any[] = Array.isArray(rel?.assets) ? rel.assets : [];
+  const at = (name: string) => assets.find((a) => a?.name === name)?.browser_download_url;
+  const link = at(`Chief-${version}.dmg`) ?? at('Chief.dmg');
+  if (typeof link !== 'string') return undefined;
+  try {
+    // Read as a browser would (so "../" can't climb out of the releases), then check where it lands.
+    const u = new URL(link);
+    return u.href.startsWith(`${RELEASES}download/`) && u.href === link ? link : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** The notice for this version was closed: show it again only for a later one. */

@@ -34,8 +34,13 @@ export function UpdateSettings({ app, s, save }: { app: AppState; s: Settings; s
           <RefreshCw size={13} /> {busy ? 'Checking…' : 'Check now'}
         </button>
         {u?.latest && u.url && (
-          <a className="btn small primary" href={u.url} target="_blank" rel="noreferrer">
+          <a className="btn small primary" href={u.download ?? u.url} target="_blank" rel="noreferrer">
             Download {u.latest}
+          </a>
+        )}
+        {u?.latest && u.download && (
+          <a className="btn small ghost" href={u.url} target="_blank" rel="noreferrer">
+            What’s new
           </a>
         )}
         {status && !busy && (

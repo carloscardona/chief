@@ -64,6 +64,28 @@ reply = { status: 200, body: { tag_name: 'v0.2.0', html_url: url, prerelease: tr
 await checkForUpdate();
 t('a pre-release isn’t offered', !state.update.latest);
 
+// ---- Download starts the installer
+const dl = (name: string, link?: string) => ({ name, browser_download_url: link ?? `https://github.com/carloscardona/chief/releases/download/v0.1.8/${name}` });
+reply = { status: 200, body: { tag_name: 'v0.1.8', html_url: url, assets: [dl('Chief.dmg'), dl('Chief-0.1.8.dmg')] } };
+await checkForUpdate();
+t(
+  'Download goes straight to the versioned installer, and the page stays for what’s new',
+  state.update.download === 'https://github.com/carloscardona/chief/releases/download/v0.1.8/Chief-0.1.8.dmg' && state.update.url === url,
+  state.update,
+);
+reply = { status: 200, body: { tag_name: 'v0.1.8', html_url: url, assets: [dl('Chief.dmg')] } };
+await checkForUpdate();
+t('…else the plain Chief.dmg', !!state.update.download?.endsWith('/v0.1.8/Chief.dmg'));
+reply = { status: 200, body: { tag_name: 'v0.1.8', html_url: url, assets: [dl('Chief-0.1.8.dmg', 'https://evil.example/Chief-0.1.8.dmg')] } };
+await checkForUpdate();
+t('an installer link outside Chief’s releases is never used', !state.update.download && state.update.url === url);
+reply = { status: 200, body: { tag_name: 'v0.1.8', html_url: url, assets: [dl('Chief-0.1.8.dmg', 'https://github.com/carloscardona/chief/releases/download/../../../someone/else.dmg')] } };
+await checkForUpdate();
+t('…nor one that climbs out of them with ../', !state.update.download);
+reply = { status: 200, body: { tag_name: 'v0.1.8', html_url: url } };
+await checkForUpdate();
+t('with no installer listed, Download opens the release page as before', !state.update.download && state.update.url === url);
+
 // ---- closing the notice
 reply = { status: 200, body: { tag_name: 'v0.1.8', html_url: url } };
 await checkForUpdate();

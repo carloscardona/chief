@@ -895,8 +895,10 @@ export interface UpdateInfo {
   current: string;
   /** The newest release on GitHub, when one is newer than `current`. */
   latest?: string;
-  /** Its release page, to download it. */
+  /** Its release page, with what's new. */
   url?: string;
+  /** The installer itself (Chief-X.Y.Z.dmg), so Download starts it. Always a file on Chief's own releases. */
+  download?: string;
   checkedAt?: number;
   /** Why the last check didn't work. */
   problem?: string;
