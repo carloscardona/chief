@@ -4807,3 +4807,127 @@ a.btn {
   flex: 1;
   min-width: 160px;
 }
+
+/* Goals */
+.modal.goals {
+  width: min(720px, calc(100vw - 32px));
+}
+.goal-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.goal-card {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 14px 16px;
+  background: var(--raised);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.goal-card.goal-stopped,
+.goal-card.goal-paused {
+  opacity: 0.75;
+}
+.goal-head,
+.goal-foot,
+.goal-plan-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.goal-head .grow,
+.goal-numbers > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.goal-head b {
+  font-size: 14px;
+}
+.goal-head small,
+.goal-numbers small,
+.goal-foot small,
+.goal-plan-head small {
+  font-size: 12px;
+  color: var(--text-2);
+}
+.goal-status {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--raised-2);
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.goal-status-active {
+  background: var(--blue-soft);
+  color: var(--blue);
+}
+.goal-status-met {
+  background: var(--green-soft);
+  color: var(--green);
+}
+.goal-numbers {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.goal-now {
+  font-size: 26px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.goal-now.met {
+  color: var(--green);
+}
+.goal-spark {
+  flex: none;
+}
+.goal-spark .line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.75;
+  stroke-linejoin: round;
+}
+.goal-spark .target {
+  stroke: var(--text-3);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+.goal-plan {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.goal-plan-head b {
+  font-size: 12.5px;
+  flex: 1;
+}
+.goal-plan ol {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.goal-plan p {
+  margin: 0;
+  font-size: 12.5px;
+}
+.goal-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+.goal-problem {
+  margin: 0;
+  font-size: 12px;
+  color: var(--red);
+}

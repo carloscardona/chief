@@ -11,6 +11,9 @@ import type { Goal, GoalReading, GoalSource } from '../shared/types.ts';
 import { changed, state, uid } from './store.ts';
 import { describeSource, read } from './watches.ts';
 import { askCheapestJson } from './oneShot.ts';
+import { DAY_NAMES, fmtValue as fmt, isMet, targetText, trendText, weekOf } from '../shared/goals.ts';
+
+export { isMet, targetText, trendText, weekOf };
 
 const DAY = 86_400_000;
 const KEEP_READINGS = 200;
@@ -124,15 +127,6 @@ export function recordReading(g: Goal, value: number, by: 'user' | 'chief', note
 
 // ---------------------------------------------------------------- making and changing goals
 
-const localDate = (t: number) => new Date(t).toLocaleDateString('en-CA');
-/** The Monday of the week `t` falls in, as a local date. */
-export function weekOf(t: number): string {
-  const d = new Date(t);
-  d.setHours(12, 0, 0, 0);
-  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
-  return localDate(d.getTime());
-}
-
 function cleanTarget(op: unknown, value: unknown): Goal['target'] {
   const v = num(value);
   if (!Number.isFinite(v)) throw new Error('A goal needs a target number.');
@@ -224,21 +218,6 @@ export function deleteGoal(id: string) {
 
 // ---------------------------------------------------------------- describing
 
-const fmt = (v: number, unit?: string) => `${Number.isInteger(v) ? v : v.toFixed(2)}${unit ? ` ${unit}` : ''}`;
-export const targetText = (g: Goal) => `${g.target.op === 'at_least' ? 'at least' : 'at most'} ${fmt(g.target.value, g.measure.unit)}`;
-export const isMet = (g: Goal, v = g.readings.at(-1)?.value) => v != null && (g.target.op === 'at_least' ? v >= g.target.value : v <= g.target.value);
-
-/** How the measure moved over the last week, in a few words. */
-export function trendText(g: Goal, now = Date.now()): string {
-  const last = g.readings.at(-1);
-  if (!last) return 'no readings yet';
-  const before = [...g.readings].reverse().find((r) => r.at <= now - 6 * DAY) ?? g.readings[0];
-  if (before === last || before.value === last.value) return 'no change this week';
-  const d = last.value - before.value;
-  const better = g.target.op === 'at_least' ? d > 0 : d < 0;
-  return `${d > 0 ? 'up' : 'down'} ${fmt(Math.abs(d), g.measure.unit)} this week (${better ? 'toward' : 'away from'} the target)`;
-}
-
 export const sourceText = (s: GoalSource) => (s.kind === 'manual' ? 'recorded by hand' : describeSource(s));
 
 export function describeGoal(g: Goal) {
@@ -256,7 +235,7 @@ export function describeGoal(g: Goal) {
     met: isMet(g),
     trend: trendText(g),
     status: g.status,
-    plan_day: ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][g.planDay],
+    plan_day: DAY_NAMES[g.planDay],
     plan: g.plan ? { week: g.plan.week, status: g.plan.status, steps: g.plan.steps } : undefined,
     budget: `${g.week.jobs} of ${g.budget.jobsPerWeek} jobs used this week${g.budget.usdPerWeek ? `, $${g.week.usd.toFixed(2)} of $${g.budget.usdPerWeek} on paid models` : ', no paid models'}`,
     project: project ? `${project.id} "${project.name}"` : undefined,

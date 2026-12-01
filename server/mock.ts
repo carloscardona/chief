@@ -55,6 +55,35 @@ async function mockPM(o: TurnOpts, emit: (n: Norm) => void, sleep: (ms: number) 
   const user = /<user_message>\n([\s\S]*?)\n<\/user_message>/.exec(o.prompt)?.[1]?.trim();
   await sleep(500);
 
+  // Goals, so the demo can show them: a message about a goal sets one (recorded by hand) and drafts
+  // a plan; an approved plan starts a job for it.
+  if (user && /\bgoal\b/i.test(user)) {
+    const goal = await call('create_goal', {
+      title: user.replace(/^(my |a |new )?goal:?\s*/i, '').slice(0, 60) || 'Inbox under 20',
+      measure: 'unread client emails',
+      target_op: 'at_most',
+      target: 20,
+      start: 35,
+    });
+    await call('propose_goal_plan', { goal_id: goal.id, steps: ['Archive newsletters and receipts', 'Draft replies to the 5 oldest client emails', 'Set up filters for the 3 noisiest senders'] });
+    await say(`I've set the goal **${goal.title}** (35 now, target at most 20) and drafted this week's plan. Approve it in **Goals** and I'll start the work.`, emit, sleep);
+    emit({ kind: 'result', text: '', isError: false, costUsd: 0, tokensIn: 1800, tokensOut: 240 });
+    return;
+  }
+  const approved = /approved this week’s plan for goal (gl_\w+)/.exec(o.prompt)?.[1];
+  if (approved) {
+    await call('spawn_agent', {
+      goal_id: approved,
+      name: 'Inbox sorter',
+      prompt: 'Archive newsletters and receipts, then list the oldest client emails.',
+      why_model: 'Routine sorting',
+      kind: 'other',
+    });
+    await say('Plan approved, so I started the first job for it. I’ll report when it’s done.', emit, sleep);
+    emit({ kind: 'result', text: '', isError: false, costUsd: 0, tokensIn: 1800, tokensOut: 240 });
+    return;
+  }
+
   if (user) {
     const name = user
       .split(/[.!?\n]/)[0]
