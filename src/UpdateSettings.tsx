@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { Check, RefreshCw } from 'lucide-react';
 import type { AppState, Settings } from '../shared/types';
 import { api } from './store';
 import { Field, Seg } from './bits';
@@ -14,6 +14,8 @@ export function UpdateSettings({ app, s, save }: { app: AppState; s: Settings; s
     setBusy(false);
   };
   const status = !u?.checkedAt ? '' : u.problem ? `Couldn’t check: ${u.problem}.` : u.latest ? `Chief ${u.latest} is available.` : `You have the latest version${u.current ? ` (${u.current})` : ''}.`;
+  // When it last asked, so pressing Check now visibly does something even when nothing changed.
+  const when = !u?.checkedAt ? '' : Date.now() - u.checkedAt < 60_000 ? 'just now' : new Date(u.checkedAt).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   return (
     <>
       <h3>Updates</h3>
@@ -36,10 +38,13 @@ export function UpdateSettings({ app, s, save }: { app: AppState; s: Settings; s
             Download {u.latest}
           </a>
         )}
+        {status && !busy && (
+          <span className={u?.problem ? 'bad' : 'muted'}>
+            {!u?.problem && !u?.latest && <Check size={13} />} {status} Checked {when}.
+          </span>
+        )}
       </div>
-      <p className="hint">
-        Chief asks GitHub for its newest release and shows a notice with a download link; it never installs anything by itself. Nothing about you is sent.{status ? ` ${status}` : ''}
-      </p>
+      <p className="hint">Chief asks GitHub for its newest release and shows a notice with a download link; it never installs anything by itself. Nothing about you is sent.</p>
     </>
   );
 }
