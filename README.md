@@ -691,6 +691,23 @@ Once a day, Chief copies what it can't rebuild into `~/.chief-backups/<date>/` (
 
 Project folders themselves aren't copied. `README.txt` in each backup says how to restore it.
 
+## Removing Chief
+
+**Settings › Safety › Remove Chief** takes Chief off this Mac properly. Dragging the app to the Trash would leave things behind, some of them still running. Pick what to keep:
+
+- **Remove the app, keep my data:** reinstall later and pick up where you left off.
+- **Remove everything, save a takeaway:** first copies your playbooks, skills, chats, memory, projects and track record to `~/Downloads/Chief takeaway <date>/`, with a note on what's what.
+- **Remove everything:** nothing of Chief is left. Type `remove` to confirm.
+
+The screen lists what goes and what stays, with sizes, before anything happens, and Chief asks once more on the Mac's own screen, so another program on the Mac (an agent's script) can't remove it through the API. Whichever you pick, what's running or reachable always goes: running agents are stopped, phone access through Tailscale is turned off, and Chief's secrets are deleted from the Keychain (they can't be brought back). Chief's folders (`~/.chief` and `~/.chief-backups`) go to the Trash, never straight to deletion, and only those: Chief refuses to remove any other folder, and your project folders are never touched. Then the app turns off starting at login, clears its own settings and web data, moves itself to the Trash and quits. In the demo nothing is removed. Tests: `server/uninstall.test.ts`.
+
+**If you already deleted the app**, remove the rest by hand:
+- quit what may still be running: restart the Mac, or log out and back in;
+- turn off phone access if you'd turned it on: `tailscale serve --https=443 off`;
+- delete the Keychain secrets: in Keychain Access, search for "Chief" and delete its items, or run `security delete-generic-password -s Chief` until it says none is left;
+- remove the login item in System Settings › General › Login Items;
+- move `~/.chief`, `~/.chief-backups`, `~/Library/Preferences/local.chief.app.plist`, `~/Library/Caches/local.chief.app` and `~/Library/WebKit/local.chief.app` to the Trash.
+
 ## Tests
 
 `npm test` runs the typecheck and every suite in `server/*.test.ts`. Each suite uses its own temporary `CHIEF_HOME`, so nothing touches your real `~/.chief`. The suites are meant for a Mac, where Chief runs. Elsewhere, checks that need macOS (the Keychain, `plutil`, the Mac app's `swiftc` checks) are skipped and listed as skipped, and the Stop suite fails plainly if `lsof` is missing. Without `lsof`, Chief itself logs that it can't find what an agent left running.
@@ -707,6 +724,7 @@ Project folders themselves aren't copied. `README.txt` in each backup says how t
 | `server/watches.ts` | The watch list: read a source on a timer, ask the cheapest model only when it changed |
 | `server/goals.ts`, `server/goalTools.ts` | Goals: the model, reading the measure, and Chief's goal tools; with `goals.test.ts` |
 | `server/goalPlans.ts` | A goal's week: the plan you approve, and which jobs may start; with `goalPlans.test.ts` |
+| `server/uninstall.ts`, `src/RemoveChief.tsx` | Removing Chief from the Mac: what goes and what stays |
 | `shared/goals.ts`, `src/Goals.tsx` | How a goal reads (target, trend, week), and the Goals page |
 | `shared/grades.ts`, `shared/scorecard.ts`, `src/ReportCard.tsx` | Every job's grade, the monthly report card, and the track record Chief picks models from |
 | `server/skills.ts` | Skills: gathered from this Mac, GitHub or an upload, reviewed, and listed for the agents allowed to use them |

@@ -253,7 +253,15 @@ export const bus = new EventEmitter();
 bus.setMaxListeners(200);
 
 let saveTimer: NodeJS.Timeout | null = null;
+/** Set while Chief is being removed (uninstall.ts): nothing is written to its folder again. */
+let halted = false;
+export function haltWrites() {
+  halted = true;
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = null;
+}
 function writeState() {
+  if (halted) return;
   saveTimer = null;
   const {
     health: _h,
@@ -324,7 +332,7 @@ export function readEvents(agentId: string): AgentEvent[] {
 export function addEvent(agentId: string, ev: Omit<AgentEvent, 'id' | 'agentId' | 'ts'> & { ts?: number }): AgentEvent {
   const full: AgentEvent = { id: uid('ev'), agentId, ts: Date.now(), ...ev };
   readEvents(agentId).push(full);
-  fs.appendFile(path.join(EVENTS_DIR, `${agentId}.jsonl`), JSON.stringify(full) + '\n', () => {});
+  if (!halted) fs.appendFile(path.join(EVENTS_DIR, `${agentId}.jsonl`), JSON.stringify(full) + '\n', () => {});
   bus.emit('event', full);
   return full;
 }

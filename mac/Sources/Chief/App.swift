@@ -1,5 +1,6 @@
 import AppKit
 import ServiceManagement
+import WebKit
 
 /// Chief's Mac app: runs the server, shows it in a window, and lives in the menu bar.
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -46,6 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         server.onChange = { [weak self] in self?.serverChanged() }
         events.onSummary = { [weak self] s in self?.summaryChanged(s) }
         events.onNotice = { [weak self] n in self?.notifications.show(n) }
+        events.onRemoved = { [weak self] in self?.removeSelf() }
         events.onConnected = { [weak self] c in
             guard let self else { return }
             self.statusBar.connected = c
@@ -70,6 +72,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         // Opened by hand: show the window. Started at login: stay in the menu bar.
         if !launchedAtLogin() { openWindow(nil) }
+    }
+
+    /// Chief was removed from Settings: the server has done its part (agents, phone access, Keychain,
+    /// and the data if asked). The app undoes its own: starting at login, its settings and web data,
+    /// then moves itself to the Trash and quits.
+    private func removeSelf() {
+        guard !quitting else { return }
+        quitting = true
+        try? SMAppService.mainApp.unregister()
+        if let id = Bundle.main.bundleIdentifier {
+            UserDefaults.standard.removePersistentDomain(forName: id)
+            let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?.appendingPathComponent(id)
+            if let caches { try? FileManager.default.removeItem(at: caches) }
+        }
+        let store = WKWebsiteDataStore.default()
+        store.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) { [weak self] in
+            NSWorkspace.shared.recycle([Bundle.main.bundleURL]) { _, _ in
+                self?.server.stop { exit(0) }
+            }
+        }
     }
 
     private func launchedAtLogin() -> Bool {

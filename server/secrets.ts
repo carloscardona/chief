@@ -104,6 +104,22 @@ export function forget(name: string) {
   }
 }
 
+/** Remove every secret Chief keeps in the Keychain (when Chief itself is removed). Returns how many. */
+export function forgetAll(): number {
+  if (!usingKeychain()) return 0;
+  cache.clear();
+  let n = 0;
+  // Each call removes one item of Chief's service; stop when none is left.
+  for (; n < 200; n++) {
+    try {
+      execFileSync(SECURITY, ['delete-generic-password', '-s', SERVICE], { timeout: 10_000, stdio: 'ignore' });
+    } catch {
+      break;
+    }
+  }
+  return n;
+}
+
 /** A small JSON file in ~/.chief with one key kept in the Keychain (the file holds only its name)
  *  and a few plain fields beside it. Used for the OpenRouter key. */
 export function keyFile(file: string, secret: string) {

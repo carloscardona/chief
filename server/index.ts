@@ -56,6 +56,7 @@ import { startGoals } from './goals.ts';
 import { startGoalPlans } from './goalPlans.ts';
 import { forgetProject as forgetSkillProject } from './skills.ts';
 import { goalRouter, skillRouter, watchRouter } from './listRoutes.ts';
+import { uninstallRouter } from './uninstall.ts';
 import { fromOwner, isOwner, refreshTailnet, selfId, setServing, tailnet, whois, type Who } from './tailnet.ts';
 import { notify } from './notify.ts';
 import { addDevice, publicKey, pushTest, removeDevice, startPush } from './push.ts';
@@ -350,6 +351,7 @@ app.get('/api/stream', (req, res) => {
     let t: NodeJS.Timeout | null = null;
     const onState = () => void (t ??= setTimeout(() => ((t = null), push()), 300));
     const onNotify = (n: unknown) => send('notify', n);
+    const onRemoved = (r: unknown) => send('removed', r); // Chief was removed: the app does its part, then quits
     if (notifies) {
       // Hand over what came up while the app was away (the last 10 minutes), minus answered approvals.
       for (const h of heldForApp.splice(0)) {
@@ -358,13 +360,13 @@ app.get('/api/stream', (req, res) => {
         send('notify', h.n);
       }
     }
-    bus.on('state', onState).on('notify', onNotify);
+    bus.on('state', onState).on('notify', onNotify).on('removed', onRemoved);
     const beat = setInterval(() => res.write(': ping\n\n'), 25_000);
     req.on('close', () => {
       if (notifies) macClients--;
       clearInterval(beat);
       if (t) clearTimeout(t);
-      bus.off('state', onState).off('notify', onNotify);
+      bus.off('state', onState).off('notify', onNotify).off('removed', onRemoved);
     });
     return;
   }
@@ -399,6 +401,7 @@ const text = (req: express.Request) => {
 app.use('/api', filesRouter);
 app.use('/api', watchRouter);
 app.use('/api', goalRouter);
+app.use('/api', uninstallRouter);
 app.use('/api', skillRouter);
 
 app.post(

@@ -6,6 +6,7 @@ import { Field, Seg } from './bits';
 import { TrackRecord } from './TrackRecord';
 import { FilesSettings } from './FilesSettings';
 import { UpdateSettings } from './UpdateSettings';
+import { RemoveChief } from './RemoveChief';
 import { SkillSettings } from './SkillSettings';
 import { PhoneSettings } from './PhoneSettings';
 import { BotSettings } from './BotSettings';
@@ -532,6 +533,7 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
                 )}
 
                 <FilesSettings s={s} save={save} />
+                <RemoveChief />
               </>
             )}
 

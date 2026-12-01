@@ -26,6 +26,8 @@ struct Notice: Decodable {
 final class EventStream: NSObject, URLSessionDataDelegate {
     var onSummary: ((Summary) -> Void)?
     var onNotice: ((Notice) -> Void)?
+    /// Chief was removed (Settings › Safety › Remove Chief): the app does its part and quits.
+    var onRemoved: (() -> Void)?
     var onConnected: ((Bool) -> Void)?
     /// Whether the app shows notifications (then the server stops its own banners).
     var notifies = false
@@ -94,6 +96,7 @@ final class EventStream: NSObject, URLSessionDataDelegate {
         switch event {
         case "summary": if let s = try? JSONDecoder().decode(Summary.self, from: json) { onSummary?(s) }
         case "notify": if let n = try? JSONDecoder().decode(Notice.self, from: json) { onNotice?(n) }
+        case "removed": onRemoved?()
         default: break
         }
     }

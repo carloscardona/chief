@@ -4932,3 +4932,82 @@ a.btn {
   font-size: 12px;
   color: var(--red);
 }
+
+/* Settings › Safety › Remove Chief */
+.remove-chief {
+  margin-top: 28px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.remove-chief .bad {
+  color: var(--red);
+}
+.remove-choices {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0 12px;
+}
+.remove-choice {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  cursor: pointer;
+}
+.remove-choice.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.remove-choice span {
+  display: grid;
+  gap: 2px;
+}
+.remove-choice small,
+.remove-items small {
+  color: var(--text-2);
+}
+.remove-items {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 12px;
+  display: grid;
+  gap: 5px;
+  font-size: 12.5px;
+}
+.remove-items li {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  overflow-wrap: anywhere;
+}
+.remove-items .mono {
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+.remove-tag {
+  flex: none;
+  width: 62px;
+  font-size: 11px;
+  font-weight: 600;
+}
+.remove-remove .remove-tag {
+  color: var(--red);
+}
+.remove-keep .remove-tag {
+  color: var(--green);
+}
+.remove-save .remove-tag {
+  color: var(--blue);
+}
+.remove-typed {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 8px;
+  font-size: 12.5px;
+}
+.remove-typed input {
+  width: 110px;
+}
