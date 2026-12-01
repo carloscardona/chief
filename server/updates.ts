@@ -9,14 +9,17 @@ const RELEASES = `https://github.com/${REPO}/releases/`;
 const LATEST = process.env.CHIEF_UPDATE_URL || `https://api.github.com/repos/${REPO}/releases/latest`;
 const DAY = 86_400_000;
 
-/** The version running now: the Mac app passes its own; from source, package.json's. */
-export function currentVersion(): string {
-  if (process.env.CHIEF_VERSION) return process.env.CHIEF_VERSION;
+/** The version running now. Running from source (a developer build of the Mac app, or `npm run dev`),
+ *  package.json's: the code is whatever is in the folder, newer than the app it was built as. The
+ *  downloaded app has no package.json, so it passes its own version. */
+export function currentVersion(dir = process.cwd()): string {
   try {
-    return JSON.parse(fs.readFileSync(path.join(process.cwd(), 'package.json'), 'utf8')).version ?? '';
+    const v = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')).version;
+    if (typeof v === 'string' && v) return v;
   } catch {
-    return '';
+    // not running from source
   }
+  return process.env.CHIEF_VERSION ?? '';
 }
 
 /** "0.1.10" is newer than "0.1.9". Anything that isn't a plain version is never newer. */

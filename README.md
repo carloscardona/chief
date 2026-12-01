@@ -37,7 +37,7 @@ Security** and choose **Open Anyway** for Chief.
 **Updates.** Once a day the app asks GitHub for Chief's newest release. When there is one, the
 chat shows "Chief 0.1.8 is available" with a Download link: install it the same way, replacing the
 old copy (your data in `~/.chief` is kept). Nothing updates by itself, and nothing about you is
-sent. Turn it off, or check now, in **Settings › Phone & alerts › Updates**.
+sent. A developer build (`npm run mac`, or `npm run dev`) runs the code in its folder, so it compares the folder's version (`package.json`), not the one the app was built as. Turn it off, or check now, in **Settings › Phone & alerts › Updates**.
 
 ### What setup asks
 

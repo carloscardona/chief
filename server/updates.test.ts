@@ -21,9 +21,17 @@ const server = http.createServer((_req, res) => {
 await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
 process.env.CHIEF_UPDATE_URL = `http://127.0.0.1:${(server.address() as any).port}/latest`;
 process.env.CHIEF_VERSION = '0.1.7';
+// The downloaded app runs where there's no package.json, so the version it passes counts.
+const repoDir = process.cwd();
+process.chdir(process.env.CHIEF_HOME);
 
 const { state } = await import('./store.ts');
-const { isNewer, checkForUpdate, dismissUpdate } = await import('./updates.ts');
+const { isNewer, checkForUpdate, dismissUpdate, currentVersion } = await import('./updates.ts');
+
+// ---- which version is running
+const pkg = JSON.parse(fs.readFileSync(path.join(repoDir, 'package.json'), 'utf8')).version;
+t('the downloaded app: the version it passes', currentVersion() === '0.1.7');
+t('running from source (a developer build): the project’s own version, not the app it was built as', currentVersion(repoDir) === pkg && pkg !== '0.1.7', pkg);
 
 // ---- comparing versions
 t('0.1.8 is newer than 0.1.7', isNewer('v0.1.8', '0.1.7'));
