@@ -167,3 +167,61 @@ export function startGoalPlans() {
   setTimeout(() => void tick(), 30_000).unref();
   setInterval(() => void tick(), 5 * 60_000).unref();
 }
+
+// ---------------------------------------------------------------- check-ins
+
+const DAY = 86_400_000;
+const ago = (t: number, now: number) => {
+  const d = Math.floor((now - t) / DAY);
+  return d <= 0 ? 'today' : d === 1 ? 'yesterday' : `${d} days ago`;
+};
+
+/** Moving away from the target over the last two changes of the number. */
+export function offTrack(g: Goal): boolean {
+  const vals: number[] = [];
+  for (const r of g.readings) if (vals.at(-1) !== r.value) vals.push(r.value);
+  if (vals.length < 3) return false;
+  const [a, b, c] = vals.slice(-3);
+  const away = (from: number, to: number) => (g.target.op === 'at_least' ? to < from : to > from);
+  return away(a, b) && away(b, c);
+}
+
+/** What a check-in says about goals, first in its review. Plain code: no model involved. */
+export function goalSections(now = Date.now(), since = now - DAY): { section: string; items: string[] }[] {
+  const out: { section: string; items: string[] }[] = [];
+  const add = (section: string, items: string[]) => items.length && out.push({ section, items });
+  const active = state.goals.filter((g) => g.status === 'active');
+  for (const g of active) refreshWeek(g, now);
+  add(
+    'Goals: plans waiting for the user’s OK',
+    active
+      .filter((g) => planFor(g, now)?.status === 'draft')
+      .map((g) => `goal ${g.id} "${g.title}": this week’s plan (${g.plan!.steps.length} steps) proposed ${ago(g.plan!.proposedAt, now)}; remind the user to approve or decline it in Goals`),
+  );
+  add(
+    'Goals off track',
+    active.flatMap((g) => {
+      const last = g.readings.at(-1);
+      const stale = g.measure.source.kind === 'manual' ? 7 : 3;
+      if (!last || now - last.at > stale * DAY)
+        return [
+          `goal ${g.id} "${g.title}": no reading ${last ? `since ${ago(last.at, now)}` : 'yet'}${g.lastProblem ? ` (${g.lastProblem})` : ''}; ${g.measure.source.kind === 'manual' ? 'ask the user for today’s number' : 'tell the user what would fix it'}`,
+        ];
+      if (offTrack(g)) return [`goal ${g.id} "${g.title}": ${trendText(g, now)}, now ${last.value}, target ${targetText(g)}; say what you’d change in next week’s plan`];
+      return [];
+    }),
+  );
+  add(
+    'Goals out of jobs this week',
+    active
+      .filter((g) => g.budget.jobsPerWeek > 0 && g.week.jobs >= g.budget.jobsPerWeek)
+      .map((g) => `goal ${g.id} "${g.title}" used all ${g.budget.jobsPerWeek} jobs this week; mention it, and offer to raise its budget only if the plan isn’t done`),
+  );
+  add(
+    'Goals met',
+    state.goals
+      .filter((g) => g.status === 'met' && (g.metAt ?? 0) > since)
+      .map((g) => `goal ${g.id} "${g.title}" reached its target (${targetText(g)}); the user was told; ask whether to keep it there (resume) or stop it`),
+  );
+  return out;
+}

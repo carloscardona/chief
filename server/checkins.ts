@@ -8,6 +8,7 @@ import { notify } from './notify.ts';
 import { wakePM } from './agents.ts';
 import { markFlagged, playbooksToReview } from './playbooks.ts';
 import { allOpenFlags } from './notebook.ts';
+import { goalSections } from './goalPlans.ts';
 
 const DAY = 86_400_000;
 const STALLED_DAYS = 3;
@@ -37,6 +38,9 @@ export function review(now = Date.now()): { section: string; items: string[] }[]
   const busy = (taskId: string) => workers.some((a) => a.taskId === taskId && (a.status === 'running' || a.status === 'queued'));
   const out: { section: string; items: string[] }[] = [];
   const add = (section: string, items: string[]) => items.length && out.push({ section, items });
+
+  // Goals first: the outcomes Chief owns.
+  for (const s of goalSections(now, state.checkins.at(-1)?.at ?? now - DAY)) add(s.section, s.items);
 
   add(
     'Overdue',
@@ -180,6 +184,7 @@ export function runCheckin(why: 'scheduled' | 'now', slot?: string): CheckinRun 
   wakePM(
     `Check-in (${why === 'now' ? 'the user asked for one now' : `the ${new Date(now).getHours() < 14 ? 'morning' : 'evening'} check-in`}). Chief's review found these:\n\n${list}\n\n` +
       'For open flags waiting on the user: put them first in your note, each with what’s needed. For flags waiting on someone else or an agent, check whether they can be resolved (resolve_flag) or nudged.\n' +
+      'For goals: put plans waiting for the user’s OK and goals off track first, each in a line. Don’t start jobs for a goal outside its approved plan.\n' +
       'For playbooks to review: tell the user which one and why in a line, and offer to update it with them; they can also press "Looks fine" in Playbooks. Don’t change a playbook unasked. For playbooks not used in a while, just mention them once.\n' +
       'Handle what you can without the user: retry an agent once if its failure looks temporary (a timeout, a usage limit, a restart), restart stalled work that only needs a nudge, and update tasks that are actually done. Don’t start anything big, costly or outward-facing.\n' +
       'Then write the user a short check-in, the way a good assistant would: what needs them first (decisions, approvals, deadlines), then what you did about the rest, in a few lines. It is sent to their phone. No preamble, and skip anything that turned out to be fine.',

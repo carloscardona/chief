@@ -8,7 +8,8 @@
 // A measure the source can't give is recorded by hand ("manual"): the user or Chief says the number.
 import { createHash } from 'node:crypto';
 import type { Goal, GoalReading, GoalSource } from '../shared/types.ts';
-import { changed, state, uid } from './store.ts';
+import { addEvent, changed, chatId, state, uid } from './store.ts';
+import { notify } from './notify.ts';
 import { describeSource, read } from './watches.ts';
 import { askCheapestJson } from './oneShot.ts';
 import { DAY_NAMES, fmtValue as fmt, isMet, targetText, trendText, weekOf } from '../shared/goals.ts';
@@ -65,10 +66,24 @@ export function readingProblem(g: Goal, value: number): string {
 }
 
 function addReading(g: Goal, r: GoalReading) {
+  const wasMet = isMet(g);
   g.readings = [...g.readings, r].slice(-KEEP_READINGS);
   g.lastProblem = undefined;
   g.updatedAt = Date.now();
+  // Crossing the target counts; a goal resumed to keep it there isn't marked met again each day.
+  if (g.status === 'active' && !wasMet && isMet(g)) reached(g);
   changed();
+}
+
+/** The target is reached: the goal is marked met (no more plans or jobs) and the user is told. */
+function reached(g: Goal) {
+  g.status = 'met';
+  g.metAt = Date.now();
+  const text = `It’s at ${fmt(g.readings.at(-1)!.value, g.measure.unit)}, target ${targetText(g)}. Chief stops planning work for it; resume it in Goals to keep it there.`;
+  const project = state.projects.find((p) => p.id === g.projectId);
+  if (project) addEvent(chatId(project.id), { kind: 'reminder', text: `**Goal met: ${g.title}**\n\n${text}` });
+  addEvent('pm', { kind: 'reminder', text: `**Goal met: ${g.title}**\n\n${text}`, thread: project?.id });
+  notify({ title: `Goal met: ${g.title}`, body: text, reason: 'scheduled' });
 }
 
 const running = new Set<string>();

@@ -133,6 +133,8 @@ export interface Goal {
   /** The week (its Monday) Chief was last asked to draft a plan, so it's asked once. */
   planAsked?: string;
   status: 'active' | 'paused' | 'met' | 'stopped';
+  /** When the target was reached. */
+  metAt?: number;
   nextRead: number;
   lastHash?: string;
   lastProblem?: string;

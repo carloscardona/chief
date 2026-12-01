@@ -119,6 +119,53 @@ t(
   /now 4200, target at least 5000.*Budget this week: 5 jobs, no paid models.*start no jobs for this goal until they do/s.test(plans.planBrief(ng)),
 );
 
+// ---- check-ins lead with goals
+const { review } = await import('./checkins.ts');
+const items = (section: string) => review().find((x) => x.section === section)?.items ?? [];
+t(
+  'a check-in starts with goals',
+  review()[0]?.section.startsWith('Goals'),
+  review().map((x) => x.section),
+);
+t(
+  '…including a plan waiting for the user',
+  items('Goals: plans waiting for the user’s OK').some((x) => x.includes(goal.id) && /remind the user to approve/.test(x)),
+);
+const slow: any = await goalTools.create_goal.run({ title: 'Readers', measure: 'weekly readers', target_op: 'at_least', target: 100, start: 50 });
+const sg = state.goals.find((x) => x.id === slow.id)!;
+goalTools.record_goal_reading.run({ goal_id: sg.id, value: 50 });
+goalTools.record_goal_reading.run({ goal_id: sg.id, value: 45 });
+t('one step the wrong way isn’t off track yet', !plans.offTrack(sg));
+goalTools.record_goal_reading.run({ goal_id: sg.id, value: 40 });
+t('two steps the wrong way are, and the check-in says so', plans.offTrack(sg) && items('Goals off track').some((x) => x.includes(sg.id) && /next week’s plan/.test(x)));
+for (const r of sg.readings) r.at -= 8 * 86_400_000;
+t(
+  'a goal recorded by hand with no number for a week is raised',
+  items('Goals off track').some((x) => x.includes(sg.id) && /no reading since 8 days ago.*ask the user/.test(x)),
+);
+goal.week.jobs = goal.budget.jobsPerWeek;
+t(
+  'a goal out of jobs for the week is raised',
+  items('Goals out of jobs this week').some((x) => x.includes(goal.id)),
+);
+goalTools.record_goal_reading.run({ goal_id: sg.id, value: 120 });
+t('reaching the target marks the goal met and tells the user', sg.status === 'met' && !!sg.metAt && chat().some((x) => /Goal met: Readers.*120, target at least 100/s.test(x)));
+t(
+  '…and the next check-in mentions it',
+  items('Goals met').some((x) => x.includes(sg.id)),
+);
+t('a met goal starts no more jobs', /is met/.test(plans.goalAllows(sg, { provider: 'claude' })));
+goalTools.update_goal.run({ goal_id: sg.id, status: 'active' });
+goalTools.record_goal_reading.run({ goal_id: sg.id, value: 125 });
+t('a goal resumed to keep it there isn’t marked met again each reading', sg.status === 'active');
+t(
+  'nothing about goals once there’s nothing to say',
+  (() => {
+    for (const x of state.goals) x.status = 'stopped';
+    return !review().some((x) => x.section.startsWith('Goals') && x.section !== 'Goals met');
+  })(),
+);
+
 server.close();
 fs.rmSync(process.env.CHIEF_HOME!, { recursive: true, force: true });
 console.log(fails ? `\n${fails} failed` : '\nall passed');
