@@ -19,7 +19,7 @@ export function ModelSettings({ app, s, save }: { app: AppState; s: Settings; sa
   const localOn = (id: string) => modelState('local', id, s.models, app.health) !== 'off';
   const lm = (lh.models ?? []).filter(localOn);
   const autoLocal = (lh.loaded ?? []).filter(localOn)[0] || (s.lastLocalModel && lm.includes(s.lastLocalModel) ? s.lastLocalModel : '') || lm[0] || '';
-  // Defaults that will reset on Save because their model is switched off.
+  // Defaults that go back to the default because their model is switched off.
   const offNow = (p: RealProvider, id: string) => !!id && modelState(p, id, s.models, app.health) === 'off';
   const resets = [
     (s.pmProvider === 'claude' || s.pmProvider === 'codex') && offNow(s.pmProvider, s.pmModel) && 'Chief’s model',
@@ -39,7 +39,7 @@ export function ModelSettings({ app, s, save }: { app: AppState; s: Settings; sa
       <h3>Models</h3>
       <p className="hint">Switch on the models Chief may use. Only these are offered below and when Chief picks a model for an agent. How each has done is on the Track record page.</p>
       <ModelPicker app={app} prefs={s.models} onChange={(models) => save({ models })} />
-      {resets.length > 0 && <p className="hint warn">When you save, {resets.join(', ')} will go back to the default, because that model is switched off.</p>}
+      {resets.length > 0 && <p className="hint warn">{resets.join(', ')} goes back to the default, because that model is switched off.</p>}
 
       <h3>Defaults</h3>
       <div className="grid2">
@@ -195,7 +195,7 @@ function LocalSearch({ app, value, onChange }: { app: AppState; value: Settings[
           <button
             className="btn ghost small"
             disabled={busy || value !== saved}
-            title={value !== saved ? 'Save first, then test' : 'Run one search'}
+            title={value !== saved ? 'Saving the choice first…' : 'Run one search'}
             onClick={() =>
               run('/search/test', {}, (r) =>
                 r.results.length ? `Search works. A test search for “${r.query}” found: ${r.results.map((x: any) => x.title).join(' · ')}` : `A test search for “${r.query}” found nothing.`,
@@ -204,7 +204,7 @@ function LocalSearch({ app, value, onChange }: { app: AppState; value: Settings[
           >
             Test search
           </button>
-          {value !== saved && <span className="muted">Save first, then test.</span>}
+          {value !== saved && <span className="muted">Saving…</span>}
         </div>
       )}
       {note && <p className="hint">{note}</p>}

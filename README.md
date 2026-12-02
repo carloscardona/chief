@@ -588,9 +588,7 @@ Push keys and the devices list live in `~/.chief/push.json`.
 
 How each model has done (the report card and track record) is on the **Track record** page in the sidebar, and recent answers to approvals are folded under the approvals in Mission control.
 
-**Saving.** Most sections save when you press Save: the footer lists each unsaved change, with
-**Save N changes** and **Discard changes** (these only appear once something has changed).
-Connectors, Skills, Browser, and Bots and n8n save as you make each change, and their footer says so.
+**Saving.** Every change saves itself as you make it, a moment after the last one (so typing a number or a time sends it once), and the footer says what was saved. Changes that make Chief less safe, such as turning approvals off or setting agents to Unrestricted, still need a yes on the Mac's screen; if you don't give it, the footer says so and the setting goes back to what it was.
 
 - **How much agents may do on their own** — *Careful* (file edits only), *Balanced* (Claude Code's
   auto mode / Codex workspace sandbox; the default), *Unrestricted* (no permission checks).

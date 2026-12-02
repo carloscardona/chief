@@ -3145,13 +3145,6 @@ a.btn {
 .settings-tab span {
   flex: 1;
 }
-.dirty-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--accent);
-  flex: none;
-}
 .settings-body {
   min-height: 0;
 }
@@ -3168,17 +3161,10 @@ a.btn {
   align-items: center;
   gap: 5px;
 }
-.settings-foot.dirty {
-  background: var(--accent-soft);
-}
 .settings-changes {
   min-width: 0;
   max-height: 84px;
   overflow-y: auto;
-}
-.settings-changes ul {
-  margin: 2px 0 0;
-  padding-left: 16px;
 }
 .settings-changes .err {
   color: var(--red);

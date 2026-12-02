@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Bot, Brain, Cpu, Globe, KeyRound, Plug, ShieldCheck, SlidersHorizontal, Smartphone, Sparkles, Trash2, X } from 'lucide-react';
 import type { AppState, Settings } from '../shared/types';
 import { api } from './store';
@@ -32,8 +32,6 @@ export const AUTONOMY: { id: Settings['autonomy']; title: string; body: string }
 ];
 
 type Section = 'general' | 'accounts' | 'models' | 'safety' | 'memory' | 'connectors' | 'skills' | 'browser' | 'phone' | 'automations';
-/** Sections whose controls save right away (no Save button involved). */
-const INSTANT: Section[] = ['connectors', 'skills', 'browser', 'automations'];
 
 /** Two groups: Chief itself, and what it connects to. Each tab is about one thing. */
 const SECTIONS: { id: Section; title: string; icon: typeof Cpu; group: 'Chief' | 'Connections' }[] = [
@@ -127,11 +125,16 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
   // Opened on the phone (through the Tailscale address): what matters there comes first.
   const onPhone = !!app.remote.host && location.hostname === app.remote.host;
   const [section, setSection] = useState<Section>(onPhone ? 'phone' : 'general');
-  // Changes wait here until Save, so you see exactly what you're saving.
+  // Every change saves itself, a moment after the last one (so typing a number or a time sends it
+  // once). Until the server's settings show it, the change is kept here so the screen doesn't jump
+  // back; if the server refuses it (a safety change you didn't confirm on the Mac), it's dropped
+  // and the old setting shows again.
   const [draft, setDraft] = useState<Partial<Settings>>({});
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
   const [saved, setSaved] = useState('');
+  const pending = useRef<Partial<Settings>>({});
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const s: Settings = {
     ...app.settings,
     ...draft,
@@ -139,94 +142,131 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
     checkins: { ...app.settings.checkins, ...(draft.checkins ?? {}) },
     paused: { ...app.settings.paused, ...(draft.paused ?? {}) },
   };
-  const save = (patch: Partial<Settings>) => {
-    setSaved('');
-    setSaveError('');
-    setDraft((d) => ({ ...d, ...patch }));
-  };
-  const changes: { key: string; section: Section; text: string }[] = [];
-  for (const [k, v] of Object.entries(draft) as [keyof Settings, any][]) {
-    const was = app.settings[k] as any;
-    if (k === 'paused') {
-      const name: Record<string, string> = { claude: 'Claude', codex: 'Codex', local: 'Local models', openrouter: 'OpenRouter' };
-      for (const p of ALL_PROVIDERS) if (!!v?.[p] !== !!was?.[p]) changes.push({ key: `paused.${p}`, section: 'accounts', text: `${name[p]}: ${v?.[p] ? 'pause' : 'resume'}` });
-      continue;
-    }
-    if (k === 'checkins') {
-      const names: Record<string, string> = { mode: 'Check-ins', morning: 'Morning check-in', evening: 'Evening check-in', allClear: 'Tell me when all is clear' };
-      const showC = (f: string, x: any) => (f === 'mode' ? ({ off: 'Off', morning: 'Every morning', twice: 'Morning and evening' } as any)[x] : f === 'allClear' ? (x ? 'yes' : 'no') : x);
-      for (const f of ['mode', 'morning', 'evening', 'allClear'] as const)
-        if (v?.[f] !== undefined && v[f] !== was[f]) changes.push({ key: `checkins.${f}`, section: 'general', text: `${names[f]}: ${showC(f, was[f])} → ${showC(f, v[f])}` });
-      continue;
-    }
-    if (k === 'models') {
-      const name: Record<string, string> = { claude: 'Claude', codex: 'Codex', local: 'Local', openrouter: 'OpenRouter' };
-      for (const p of ALL_PROVIDERS) {
-        const before = catalog(p, was, app.health);
-        const after = catalog(p, v, app.health);
-        const turned = after.filter((m) => before.some((b) => b.id === m.id) && isOn(p, m, v) !== isOn(p, m, was));
-        const on = turned.filter((m) => isOn(p, m, v)).map((m) => m.label);
-        const off = turned.filter((m) => !isOn(p, m, v)).map((m) => m.label);
-        const added = after.filter((m) => !before.some((b) => b.id === m.id)).map((m) => m.id);
-        const removed = before.filter((m) => !after.some((a) => a.id === m.id)).map((m) => m.id);
-        const parts = [on.length && `on ${on.join(', ')}`, off.length && `off ${off.join(', ')}`, added.length && `add ${added.join(', ')}`, removed.length && `remove ${removed.join(', ')}`].filter(
-          Boolean,
-        );
-        if (parts.length) changes.push({ key: `models.${p}`, section: 'models', text: `${name[p]} models: ${parts.join('; ')}` });
+  /** What a set of changes means, in words: shown once they're saved. */
+  const describe = (patch: Partial<Settings>) => {
+    const changes: { key: string; section: Section; text: string }[] = [];
+    for (const [k, v] of Object.entries(patch) as [keyof Settings, any][]) {
+      const was = app.settings[k] as any;
+      if (k === 'paused') {
+        const name: Record<string, string> = { claude: 'Claude', codex: 'Codex', local: 'Local models', openrouter: 'OpenRouter' };
+        for (const p of ALL_PROVIDERS) if (!!v?.[p] !== !!was?.[p]) changes.push({ key: `paused.${p}`, section: 'accounts', text: `${name[p]}: ${v?.[p] ? 'pause' : 'resume'}` });
+        continue;
       }
-      continue;
+      if (k === 'checkins') {
+        const names: Record<string, string> = { mode: 'Check-ins', morning: 'Morning check-in', evening: 'Evening check-in', allClear: 'Tell me when all is clear' };
+        const showC = (f: string, x: any) => (f === 'mode' ? ({ off: 'Off', morning: 'Every morning', twice: 'Morning and evening' } as any)[x] : f === 'allClear' ? (x ? 'yes' : 'no') : x);
+        for (const f of ['mode', 'morning', 'evening', 'allClear'] as const)
+          if (v?.[f] !== undefined && v[f] !== was[f]) changes.push({ key: `checkins.${f}`, section: 'general', text: `${names[f]}: ${showC(f, was[f])} → ${showC(f, v[f])}` });
+        continue;
+      }
+      if (k === 'models') {
+        const name: Record<string, string> = { claude: 'Claude', codex: 'Codex', local: 'Local', openrouter: 'OpenRouter' };
+        for (const p of ALL_PROVIDERS) {
+          const before = catalog(p, was, app.health);
+          const after = catalog(p, v, app.health);
+          const turned = after.filter((m) => before.some((b) => b.id === m.id) && isOn(p, m, v) !== isOn(p, m, was));
+          const on = turned.filter((m) => isOn(p, m, v)).map((m) => m.label);
+          const off = turned.filter((m) => !isOn(p, m, v)).map((m) => m.label);
+          const added = after.filter((m) => !before.some((b) => b.id === m.id)).map((m) => m.id);
+          const removed = before.filter((m) => !after.some((a) => a.id === m.id)).map((m) => m.id);
+          const parts = [on.length && `on ${on.join(', ')}`, off.length && `off ${off.join(', ')}`, added.length && `add ${added.join(', ')}`, removed.length && `remove ${removed.join(', ')}`].filter(
+            Boolean,
+          );
+          if (parts.length) changes.push({ key: `models.${p}`, section: 'models', text: `${name[p]} models: ${parts.join('; ')}` });
+        }
+        continue;
+      }
+      if (k === 'quietHours') {
+        if (v?.on !== was?.on) changes.push({ key: 'quietHours.on', section: 'general', text: `Quiet hours: ${v?.on ? 'on' : 'off'}` });
+        if (v?.from !== was?.from || v?.to !== was?.to) changes.push({ key: 'quietHours.time', section: 'general', text: `Quiet hours: ${was?.from}–${was?.to} → ${v?.from}–${v?.to}` });
+        if (v?.approvals !== was?.approvals)
+          changes.push({ key: 'quietHours.approvals', section: 'general', text: `Approvals during quiet hours: ${v?.approvals === 'hold' ? 'wait until morning' : 'still notify'}` });
+        continue;
+      }
+      if (k === 'memoryReview') {
+        if (v?.on !== was?.on) changes.push({ key: 'memoryReview.on', section: 'memory', text: `Nightly memory review: ${v?.on ? 'on' : 'off'}` });
+        if (v?.at !== was?.at) changes.push({ key: 'memoryReview.at', section: 'memory', text: `Memory review time: ${was?.at} → ${v?.at}` });
+        continue;
+      }
+      if (k === 'pastJobs') {
+        for (const text of pastJobsChanges(v, was)) changes.push({ key: `pastJobs.${text}`, section: 'memory', text });
+        continue;
+      }
+      if (k === 'agentLimits') {
+        const names: Record<string, [string, (x: number) => string]> = {
+          minutes: ['Time per agent turn', (x) => (x ? `${x} min` : 'no limit')],
+          toolCalls: ['Tool calls per agent turn', (x) => (x ? String(x) : 'no limit')],
+          costUsd: ['Cost per Claude or OpenRouter agent turn', (x) => (x ? `$${x}` : 'no limit')],
+        };
+        for (const f of ['minutes', 'toolCalls', 'costUsd'] as const)
+          if (v?.[f] !== undefined && v[f] !== was?.[f]) changes.push({ key: `agentLimits.${f}`, section: 'models', text: `${names[f][0]}: ${names[f][1](was?.[f])} → ${names[f][1](v[f])}` });
+        continue;
+      }
+      if (k === 'connectors') {
+        for (const c of ['email', 'calendar', 'airtable'] as const)
+          if (v?.[c] !== undefined && v[c] !== was[c])
+            changes.push({ key: `connectors.${c}`, section: 'connectors', text: `${{ email: 'Gmail', calendar: 'Google Calendar', airtable: 'Airtable' }[c]}: ${v[c] ? 'on' : 'off'}` });
+        continue;
+      }
+      if (v === was) continue;
+      changes.push({ key: k, section: SECTION_OF[k] ?? 'models', text: `${LABEL[k] ?? k}: ${show(k, was)} → ${show(k, v)}` });
     }
-    if (k === 'quietHours') {
-      if (v?.on !== was?.on) changes.push({ key: 'quietHours.on', section: 'general', text: `Quiet hours: ${v?.on ? 'on' : 'off'}` });
-      if (v?.from !== was?.from || v?.to !== was?.to) changes.push({ key: 'quietHours.time', section: 'general', text: `Quiet hours: ${was?.from}–${was?.to} → ${v?.from}–${v?.to}` });
-      if (v?.approvals !== was?.approvals)
-        changes.push({ key: 'quietHours.approvals', section: 'general', text: `Approvals during quiet hours: ${v?.approvals === 'hold' ? 'wait until morning' : 'still notify'}` });
-      continue;
-    }
-    if (k === 'memoryReview') {
-      if (v?.on !== was?.on) changes.push({ key: 'memoryReview.on', section: 'memory', text: `Nightly memory review: ${v?.on ? 'on' : 'off'}` });
-      if (v?.at !== was?.at) changes.push({ key: 'memoryReview.at', section: 'memory', text: `Memory review time: ${was?.at} → ${v?.at}` });
-      continue;
-    }
-    if (k === 'pastJobs') {
-      for (const text of pastJobsChanges(v, was)) changes.push({ key: `pastJobs.${text}`, section: 'memory', text });
-      continue;
-    }
-    if (k === 'agentLimits') {
-      const names: Record<string, [string, (x: number) => string]> = {
-        minutes: ['Time per agent turn', (x) => (x ? `${x} min` : 'no limit')],
-        toolCalls: ['Tool calls per agent turn', (x) => (x ? String(x) : 'no limit')],
-        costUsd: ['Cost per Claude or OpenRouter agent turn', (x) => (x ? `$${x}` : 'no limit')],
-      };
-      for (const f of ['minutes', 'toolCalls', 'costUsd'] as const)
-        if (v?.[f] !== undefined && v[f] !== was?.[f]) changes.push({ key: `agentLimits.${f}`, section: 'models', text: `${names[f][0]}: ${names[f][1](was?.[f])} → ${names[f][1](v[f])}` });
-      continue;
-    }
-    if (k === 'connectors') {
-      for (const c of ['email', 'calendar', 'airtable'] as const)
-        if (v?.[c] !== undefined && v[c] !== was[c])
-          changes.push({ key: `connectors.${c}`, section: 'connectors', text: `${{ email: 'Gmail', calendar: 'Google Calendar', airtable: 'Airtable' }[c]}: ${v[c] ? 'on' : 'off'}` });
-      continue;
-    }
-    if (v === was) continue;
-    changes.push({ key: k, section: SECTION_OF[k] ?? 'models', text: `${LABEL[k] ?? k}: ${show(k, was)} → ${show(k, v)}` });
-  }
-  const dirty = (id: Section) => changes.some((c) => c.section === id);
-  const commit = async () => {
+    return changes;
+  };
+  const flush = async () => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    const sent = pending.current;
+    pending.current = {};
+    if (!Object.keys(sent).length) return;
+    const said = describe(sent).map((c) => c.text);
     setSaving(true);
-    setSaveError('');
     try {
-      await api('POST', '/settings', draft);
-      setSaved(`Saved ${changes.length} change${changes.length === 1 ? '' : 's'}.`);
-      setDraft({});
+      await api('POST', '/settings', sent);
+      setSaveError('');
+      setSaved(said.length ? `Saved: ${said.join('; ')}` : 'Saved.');
+      // In case the server stored it slightly differently (a number tidied), stop holding it soon anyway.
+      setTimeout(() => drop(sent), 1500);
     } catch (e: any) {
+      setSaved('');
       setSaveError(e.message);
+      // Refused: show the setting as it really is again.
+      drop(sent);
     } finally {
       setSaving(false);
     }
   };
+  /** Stop holding these changes (unless they were changed again since). */
+  function drop(sent: Partial<Settings>) {
+    setDraft((d) => {
+      const n = { ...d };
+      for (const k of Object.keys(sent) as (keyof Settings)[]) if (!(k in pending.current)) delete n[k];
+      return n;
+    });
+  }
+  const save = (patch: Partial<Settings>) => {
+    setSaveError('');
+    setDraft((d) => ({ ...d, ...patch }));
+    pending.current = { ...pending.current, ...patch };
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(flush, 500);
+  };
+  // Once the server's settings show a change, it no longer needs holding here.
+  useEffect(() => {
+    setDraft((d) => {
+      const n = { ...d };
+      let changed = false;
+      for (const k of Object.keys(d) as (keyof Settings)[])
+        if (!(k in pending.current) && JSON.stringify(app.settings[k]) === JSON.stringify(d[k])) {
+          delete n[k];
+          changed = true;
+        }
+      return changed ? n : d;
+    });
+  }, [app.settings]);
+  // Closing sends anything still waiting.
   const close = () => {
-    if (changes.length && !confirm(`You have ${changes.length} unsaved change${changes.length === 1 ? '' : 's'}. Close without saving?`)) return;
+    void flush();
     onClose();
   };
   useEffect(() => {
@@ -255,7 +295,6 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
                   <button key={x.id} className={`settings-tab ${section === x.id ? 'on' : ''}`} onClick={() => setSection(x.id)}>
                     <x.icon size={15} />
                     <span>{x.title}</span>
-                    {dirty(x.id) && <i className="dirty-dot" title="Unsaved changes" />}
                   </button>
                 ))}
               </div>
@@ -349,22 +388,13 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
           </div>
         </div>
 
-        <SettingsFooter
-          changes={changes}
-          saveError={saveError}
-          saved={saved}
-          instant={INSTANT.includes(section)}
-          saving={saving}
-          onOpen={setSection}
-          onDiscard={() => (setDraft({}), setSaveError(''))}
-          onSave={commit}
-        />
+        <SettingsFooter saving={saving} saved={saved} error={saveError} />
       </section>
     </>
   );
 }
 
-/** The nightly memory review: on/off and time (saved with Save), its suggestions (Keep/Skip, right away). */
+/** The nightly memory review: on/off and time, and its suggestions (Keep/Skip). */
 function MemoryReview({ app, value, onChange }: { app: AppState; value: Settings['memoryReview']; onChange: (v: Settings['memoryReview']) => void }) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
