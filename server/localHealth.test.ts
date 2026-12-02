@@ -1,5 +1,5 @@
 // Run with: npx tsx server/localHealth.test.ts
-// Settings › Models tells apart "LM Studio isn't on this Mac" (it offers to get it) from "LM Studio
+// Settings › AI accounts tells apart "LM Studio isn't on this Mac" (it offers to get it) from "LM Studio
 // is here but has no models yet" (it says to download one). A fake `lms` stands in for LM Studio.
 import fs from 'node:fs';
 import os from 'node:os';

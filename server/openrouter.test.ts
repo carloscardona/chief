@@ -205,7 +205,7 @@ try {
 } catch (e: any) {
   threw = e.message;
 }
-t('removed: runs refused with a reason', /Settings › Models/.test(threw), threw);
+t('removed: runs refused with a reason, pointing to AI accounts', /Settings › AI accounts/.test(threw), threw);
 
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');
 process.exit(fails ? 1 : 0);

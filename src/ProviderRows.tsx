@@ -17,7 +17,7 @@ function Detail({ text, ok }: { text: string; ok: boolean }) {
   return <span className={`provider-detail ${ok ? 'ok' : ''}`}>{parts.map((p, i) => (i % 2 ? <code key={i}>{p}</code> : p))}</span>;
 }
 
-/** Settings › Models › Subscriptions: one row per way Chief runs agents. A ready one can be paused;
+/** Settings › AI accounts › Subscriptions: one row per way Chief runs agents. A ready one can be paused;
  *  one that isn't ready shows the one thing to do next, as a button. */
 export function ProviderRows({ app, s, save }: { app: AppState; s: Settings; save: (b: Partial<Settings>) => void }) {
   return (

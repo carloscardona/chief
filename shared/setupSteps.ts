@@ -15,11 +15,11 @@ export interface SetupStep {
 
 export const SETUP_STEPS: SetupStep[] = [
   { id: 'welcome', label: 'Welcome', kind: 'intro' },
-  { id: 'accounts', label: 'Account', kind: 'required', where: 'Settings › Models' },
+  { id: 'accounts', label: 'Account', kind: 'required', where: 'Settings › AI accounts' },
   { id: 'safety', label: 'Safety', kind: 'preset', where: 'Settings › Safety' },
   { id: 'connectors', label: 'Connectors', kind: 'optional', where: 'Settings › Connectors' },
-  { id: 'extras', label: 'Extras', kind: 'preset', where: 'Settings › Phone & alerts and Settings › Models' },
-  { id: 'phone', label: 'Phone', kind: 'optional', where: 'Settings › Phone & alerts' },
+  { id: 'extras', label: 'Extras', kind: 'preset', where: 'Settings › General and Settings › Models' },
+  { id: 'phone', label: 'Phone', kind: 'optional', where: 'Settings › Phone' },
   { id: 'done', label: 'Summary', kind: 'summary' },
 ];
 

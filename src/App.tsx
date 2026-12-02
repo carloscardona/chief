@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { BookOpen, Bot, Briefcase, FolderKanban, LayoutGrid, MessageCircle, Settings as Cog, Target, Trash2 } from 'lucide-react';
+import { BookOpen, Bot, Briefcase, FolderKanban, LayoutGrid, MessageCircle, Settings as Cog, Target, TrendingUp, Trash2 } from 'lucide-react';
 import type { AppState } from '../shared/types';
 import { api, connect, useStore } from './store';
 import { ERRANDS, Logo, providerName } from './bits';
@@ -10,6 +10,7 @@ import { AgentDrawer } from './AgentDrawer';
 import { SettingsModal } from './Settings';
 import { PlaybooksModal } from './Playbooks';
 import { GoalsModal } from './Goals';
+import { TrackRecordModal } from './TrackRecordPage';
 import { weekOf } from '../shared/goals';
 import { Resizer, usePanels, useWindowDrag } from './layout';
 import { Locked } from './Locked';
@@ -41,6 +42,7 @@ export function App() {
   const [settings, setSettings] = useState(false);
   const [playbooks, setPlaybooks] = useState(false);
   const [goals, setGoals] = useState(false);
+  const [record, setRecord] = useState(false);
   /** Phone layout: which of the three panes is on screen. */
   const [tab, setTab] = useState<'chat' | 'mission' | 'projects'>('chat');
   const layout = usePanels();
@@ -101,6 +103,7 @@ export function App() {
         onSettings={() => setSettings(true)}
         onPlaybooks={() => setPlaybooks(true)}
         onGoals={() => setGoals(true)}
+        onRecord={() => setRecord(true)}
         resizer={<Resizer side="left" width={layout.panels.left.w} onWidth={(w) => layout.setWidth('left', w)} />}
       />
       <Chat
@@ -126,6 +129,7 @@ export function App() {
       {settings && <SettingsModal app={app} onClose={() => setSettings(false)} />}
       {playbooks && <PlaybooksModal app={app} onClose={() => setPlaybooks(false)} />}
       {goals && <GoalsModal app={app} onClose={() => setGoals(false)} />}
+      {record && <TrackRecordModal app={app} onClose={() => setRecord(false)} />}
       <nav className="tabbar">
         <button className={tab === 'chat' ? 'on' : ''} onClick={() => setTab('chat')}>
           <MessageCircle size={20} />
@@ -157,6 +161,7 @@ function Sidebar({
   onSettings,
   onPlaybooks,
   onGoals,
+  onRecord,
   resizer,
 }: {
   app: AppState;
@@ -165,6 +170,7 @@ function Sidebar({
   onSettings: () => void;
   onPlaybooks: () => void;
   onGoals: () => void;
+  onRecord: () => void;
   resizer: React.ReactNode;
 }) {
   const workers = app.agents.filter((a) => a.role === 'worker');
@@ -284,6 +290,10 @@ function Sidebar({
           ) : (
             activeGoals > 0 && <span className="muted">{activeGoals}</span>
           )}
+        </button>
+        <button className="nav-item" onClick={onRecord} title="Is Chief getting better? This month's report card and how each model did">
+          <TrendingUp size={15} />
+          <span className="grow">Track record</span>
         </button>
         <button className="nav-item" onClick={onPlaybooks}>
           <BookOpen size={15} />

@@ -297,8 +297,8 @@ export const tools: Record<string, Tool> = {
       } else if (n8n !== undefined && n8n !== false && n8n !== '') throw new Error('n8n must be "local" or "cloud".');
       if (slot) {
         if (inBotTurn()) throw new Error('A bot asked for this, so the agent can’t get n8n access. Ask the user if it should.');
-        if (!connected().includes(slot)) throw new Error(`The ${slot} n8n isn’t connected. The user can connect it in Settings › n8n.`);
-        if (!buildEnabled(slot)) throw new Error(`Building and fixing workflows is switched off for the ${slot} n8n. The user can turn it on in Settings › n8n.`);
+        if (!connected().includes(slot)) throw new Error(`The ${slot} n8n isn’t connected. The user can connect it in Settings › Bots and n8n.`);
+        if (!buildEnabled(slot)) throw new Error(`Building and fixing workflows is switched off for the ${slot} n8n. The user can turn it on in Settings › Bots and n8n.`);
         if (state.settings.approvals === 'off') throw new Error('n8n access needs approvals on (publishing and changing workflows wait for the user’s yes), and they are off in Settings.');
         if (p !== 'claude' && p !== 'mock') throw new Error('Only Claude agents can be given n8n access. Use provider "claude".');
       }
@@ -811,7 +811,7 @@ async function runN8n(a: RunArgs & { why?: string }) {
   const asks = w.mode === 'ask' || repeated;
   if (asks && inBotTurn())
     throw new Error(
-      `A bot asked for this, and "${w.name}" ${repeated ? 'just ran with the same input, so running it again' : ''} needs the user's OK. Tell the bot the user has to ask for it${repeated ? '' : ' (or set the workflow to run without asking in Settings › n8n)'}.`,
+      `A bot asked for this, and "${w.name}" ${repeated ? 'just ran with the same input, so running it again' : ''} needs the user's OK. Tell the bot the user has to ask for it${repeated ? '' : ' (or set the workflow to run without asking in Settings › Bots and n8n)'}.`,
     );
   const go = async (auto: boolean): Promise<RunResult> => {
     addEvent(evId(pm()), { kind: 'notice', text: `Running ${label}…` });

@@ -5,14 +5,15 @@ import type { AppState, Approval } from '../shared/types';
 import { editFields, editKind } from '../shared/approvalEdit';
 import { api, useNow } from './store';
 
-/** Agents waiting for the user's yes. */
+/** Agents waiting for the user's yes, and (folded away, in Mission control) the recent answers. */
 export function Approvals({ app, projectId, agentId, onOpenAgent }: { app: AppState; projectId?: string | null; agentId?: string; onOpenAgent?: (id: string) => void }) {
   const pending = app.approvals.filter((a) => a.status === 'pending' && inView(a.projectId, projectId ?? null) && (!agentId || a.agentId === agentId));
+  const answered = agentId ? [] : app.approvals.filter((a) => a.status !== 'pending' && inView(a.projectId, projectId ?? null));
   const now = useNow(pending.length > 0, 15_000);
-  if (!pending.length) return null;
+  if (!pending.length && !answered.length) return null;
   return (
     <section className="approvals">
-      {!agentId && (
+      {pending.length > 0 && !agentId && (
         <h3 className="approvals-title">
           <ShieldAlert size={13} /> Waiting for you
         </h3>
@@ -20,6 +21,12 @@ export function Approvals({ app, projectId, agentId, onOpenAgent }: { app: AppSt
       {pending.map((a) => (
         <Card key={a.id} a={a} app={app} now={now} showAgent={!agentId} onOpenAgent={onOpenAgent} />
       ))}
+      {answered.length > 0 && (
+        <details className="approvals-past">
+          <summary>Recent answers</summary>
+          <ApprovalHistory list={answered} />
+        </details>
+      )}
     </section>
   );
 }
@@ -124,8 +131,8 @@ function Card({ a, app, now, showAgent, onOpenAgent }: { a: Approval; app: AppSt
             <button
               className="btn ghost small"
               disabled={busy}
-              title="Approve, and let this workflow run without asking from now on (change it in Settings › n8n)"
-              onClick={() => confirm(`Approve now, and let “${a.tool.slice(4)}” run without asking from now on?\n\nYou can change it back in Settings › n8n.`) && answer('approve', true)}
+              title="Approve, and let this workflow run without asking from now on (change it in Settings › Bots and n8n)"
+              onClick={() => confirm(`Approve now, and let “${a.tool.slice(4)}” run without asking from now on?\n\nYou can change it back in Settings › Bots and n8n.`) && answer('approve', true)}
             >
               Always allow this workflow
             </button>
@@ -252,8 +259,8 @@ function EditForm({ a, onCancel }: { a: Approval; onCancel: () => void }) {
 }
 
 /** The last answers, with what changed when a step was approved with changes. */
-export function ApprovalHistory({ app }: { app: AppState }) {
-  const done = app.approvals
+export function ApprovalHistory({ list }: { list: Approval[] }) {
+  const done = list
     .filter((a) => a.status !== 'pending')
     .slice(-12)
     .reverse();

@@ -290,7 +290,7 @@ export function decide(id: string, decision: 'approve' | 'deny', always = false,
   if (decision === 'approve' && always && a.tool.startsWith('n8n:')) {
     // For an n8n workflow, "always" means: this workflow runs without asking from now on.
     const id = (a.input as any)?.workflow_id;
-    if (!id) throw new Error('Set this workflow to “Runs without asking” in Settings › n8n.');
+    if (!id) throw new Error('Set this workflow to “Runs without asking” in Settings › Bots and n8n.');
     setMode(String(id), 'auto');
     a.always = true;
     return finish(a.id, 'approved', 'user', note);

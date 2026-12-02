@@ -1,5 +1,5 @@
 // Subscription usage limits. When Claude or Codex says its limit is used up, Chief remembers until
-// when, moves work to another provider if that's allowed (Settings › Fallback), and otherwise holds
+// when, moves work to another provider if that's allowed (Settings › AI accounts), and otherwise holds
 // it and starts it again once the limit resets.
 import { claudeOnlyGrants } from './connectorHub.ts';
 import type { Agent, Provider, ProviderLimit, RealProvider } from '../shared/types.ts';

@@ -4,7 +4,7 @@ import type { AppState, Settings } from '../shared/types';
 import { api } from './store';
 import { Field, Seg } from './bits';
 
-/** Settings › Phone & alerts › Updates: whether Chief looks for a newer version, and "Check now". */
+/** Settings › General › Updates: whether Chief looks for a newer version, and "Check now". */
 export function UpdateSettings({ app, s, save }: { app: AppState; s: Settings; save: (p: Partial<Settings>) => void }) {
   const [busy, setBusy] = useState(false);
   const u = app.update;

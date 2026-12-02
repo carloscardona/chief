@@ -21,7 +21,7 @@ const MODES: [N8nMode, string][] = [
 
 const when = (t: number) => new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
-/** Settings › n8n: Chief runs your n8n workflows (on this Mac, a hosted one, or both), and sends
+/** Settings › Bots and n8n: Chief runs your n8n workflows (on this Mac, a hosted one, or both), and sends
  *  its events to an n8n Webhook node. */
 export function N8nSettings({ app }: { app: AppState }) {
   const n = app.n8n;

@@ -5,7 +5,7 @@ import { api } from './store';
 
 const when = (t: number) => new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
-/** Settings › Bots: let another program message Chief with its own key. */
+/** Settings › Bots and n8n: let another program message Chief with its own key. */
 export function BotSettings({ app }: { app: AppState }) {
   const [key, setKey] = useState('');
   const [note, setNote] = useState('');

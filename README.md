@@ -37,7 +37,7 @@ Security** and choose **Open Anyway** for Chief.
 **Updates.** Once a day the app asks GitHub for Chief's newest release. When there is one, the
 chat shows "Chief 0.1.8 is available". **Download** downloads the new Chief-X.Y.Z.dmg straight away (only ever from Chief's own GitHub releases), and **What's new** opens its release notes. Install it the same way, replacing the
 old copy (your data in `~/.chief` is kept). Nothing updates by itself, and nothing about you is
-sent. A developer build (`npm run mac`, or `npm run dev`) runs the code in its folder, so it compares the folder's version (`package.json`), not the one the app was built as. Turn it off, or check now, in **Settings › Phone & alerts › Updates**, which shows what the last check found and when.
+sent. A developer build (`npm run mac`, or `npm run dev`) runs the code in its folder, so it compares the folder's version (`package.json`), not the one the app was built as. Turn it off, or check now, in **Settings › General › Updates**, which shows what the last check found and when.
 
 ### What setup asks
 
@@ -49,7 +49,7 @@ sent. A developer build (`npm run mac`, or `npm run dev`) runs the code in its f
 - **How careful agents should be,** and whether they ask before risky steps.
 - **Which connectors Chief may read** (everything starts off). The step looks for them when it opens, and Chief also looks as soon as you sign in to Claude Code or Codex, so the apps on your account show up without pressing Look again. Claude Code fetches your claude.ai connectors as it starts, and on a slow or freshly signed-in Mac it can report none before they arrive. So when a look finds none, Chief looks again about every 45 seconds, up to 3 times. A list Claude Code gave before stays (and is kept across restarts of Chief) while the same account is signed in, with a note saying when it was listed; signing out of Claude or in to another account clears it. An empty list says what the last look found. If Codex isn't installed, the step simply leaves out ChatGPT apps instead of showing an error.
 - **Extras:** a daily check-in and local models.
-- **Your phone (optional):** a checklist for Tailscale: installed on the Mac, signed in, HTTPS on, phone access on, then a QR code for the phone. Each step has a link to the right page, and Chief notices when it's done. The same checklist is in **Settings › Phone & alerts**.
+- **Your phone (optional):** a checklist for Tailscale: installed on the Mac, signed in, HTTPS on, phone access on, then a QR code for the phone. Each step has a link to the right page, and Chief notices when it's done. The same checklist is in **Settings › Phone**.
 
 How setup works:
 - **Chief needs an AI account before it can answer,** but you can add it later. That step says
@@ -67,7 +67,7 @@ How setup works:
 - **Use recommended settings** (top right) keeps all of that and opens Chief. If no AI account is
   ready, it asks first.
 
-Every choice is also in Settings. **Settings › Models › Run setup again** walks you through it again.
+Every choice is also in Settings. **Settings › AI accounts › Run setup again** walks you through it again.
 Chief keeps its data in `~/.chief` and doesn't change anything else on your Mac. It installs Codex
 into `~/.chief/tools`.
 
@@ -224,7 +224,7 @@ The app is signed for this Mac only. If you don't use the app, `npm run autostar
 
 ## Check-ins
 
-Every morning at 8:00 by default (Settings › Phone & alerts › Check-ins: off, morning, or morning and evening, at times you pick), Chief looks over everything:
+Every morning at 8:00 by default (Settings › General › Check-ins: off, morning, or morning and evening, at times you pick), Chief looks over everything:
 - goals first: plans waiting for your OK; reach goals moving the wrong way twice in a row, keep goals out of range or behind pace, and goals with no recent number; goals out of jobs for the week; and reach goals that got there;
 - on the first check-in of a month, last month's report card (see Grades and the track record);
 - jobs graded bad since the last check-in (sent back or redone) that nobody rated: Chief rates each with the reason, and adds the pitfall to the playbook the job followed;
@@ -242,7 +242,7 @@ Each project has its own conversation with Chief, next to the main chat.
 - **Pick a project** in the sidebar and the Chief column switches to that project's conversation. **← Main chat** goes back. On a phone, a project page has **Talk to Chief about this**.
 - **It keeps its own history and session.** Chief continues the same Claude or Codex session for each project, so it remembers what you said there. Starting the main chat over (**New conversation**) never touches a project's conversation, and **Start over** in a project starts only that one over. The project, its tasks, agents and notebook are always kept.
 - **Chief knows which project you mean.** A turn in a project's conversation gets the project's brief, open tasks, notebook and latest agent reports, and new tasks and agents go to that project unless you say otherwise. Chief can still answer about any other project.
-- **Reports come back where you asked.** An agent's report goes to the conversation Chief started it from: a question asked in the main chat is answered there, even if the work is filed under a project. Work Chief starts in a project's conversation, or for a project it just created, reports there. Once Chief has answered it there, the main chat gets a small card with the project, the gist ("Top pick: Uplift V3, $399 on sale.") and **Open conversation**: one card per answer, however many agents reported. If Chief answers the same project again before you write in the main chat (it sent an agent back to finish, say), the newer card replaces the older one. Chief doesn't bring that result into later, unrelated answers in the main chat. A quick question about your connectors ("any email today?") Chief answers itself, without also starting an agent. When you ask how to get Codex, local models or OpenRouter going, it points you to the buttons in Settings › Models. A dot in the sidebar marks projects with replies you haven't seen. Approvals stay in one inbox for everything.
+- **Reports come back where you asked.** An agent's report goes to the conversation Chief started it from: a question asked in the main chat is answered there, even if the work is filed under a project. Work Chief starts in a project's conversation, or for a project it just created, reports there. Once Chief has answered it there, the main chat gets a small card with the project, the gist ("Top pick: Uplift V3, $399 on sale.") and **Open conversation**: one card per answer, however many agents reported. If Chief answers the same project again before you write in the main chat (it sent an agent back to finish, say), the newer card replaces the older one. Chief doesn't bring that result into later, unrelated answers in the main chat. A quick question about your connectors ("any email today?") Chief answers itself, without also starting an agent. When you ask how to get Codex, local models or OpenRouter going, it points you to the buttons in Settings › AI accounts. A dot in the sidebar marks projects with replies you haven't seen. Approvals stay in one inbox for everything.
 - **Creating a project in the main chat** copies the talk that led to it (and Chief's answer) into the project's conversation, under "From the main chat".
 - **Projects from before this existed** get their earlier talk back: on start-up Chief looks through the main chat and its archive for turns about each project and copies them in. The main chat itself isn't changed.
 - **Chief answers one conversation at a time.** A message in one waits a moment if Chief is answering in another; the chat says where it's busy.
@@ -300,15 +300,15 @@ For small text jobs (summarize these files, sort these emails, pull fields out a
 
 ## Bot inbox
 
-Settings › Bots gives another program (a bot of yours, a script) its own key. With it, the program can `POST /api/bot/message` (`{"from","text"}`), poll `GET /api/bot/messages/<id>` for Chief's reply, and read a trimmed `GET /api/bot/status`. The key opens nothing else: not the app, settings, stop/undo, approvals or MCP. Only a fingerprint of the key is stored (`~/.chief/bot.json`, mode 600). Requests from browsers are refused, and the limits are 20 messages and 120 reads a minute.
+Settings › Bots and n8n gives another program (a bot of yours, a script) its own key. With it, the program can `POST /api/bot/message` (`{"from","text"}`), poll `GET /api/bot/messages/<id>` for Chief's reply, and read a trimmed `GET /api/bot/status`. The key opens nothing else: not the app, settings, stop/undo, approvals or MCP. Only a fingerprint of the key is stored (`~/.chief/bot.json`, mode 600). Requests from browsers are refused, and the limits are 20 messages and 120 reads a minute.
 
-**Bot webhook.** Settings › Bots › *Bot webhook* takes an address (https, or plain http only for this Mac or the tailnet), a header name and a key. When everything a bot message started is finished (the agents Chief started for it, and any follow-ups Chief started while reading their reports), Chief POSTs `{id, from, request, status: done|failed, reply, project, tasks, finished_at}` to it. `reply` is the agents' own reports (up to 8,000 characters), or Chief's answer if it started no work. It tries up to 4 times on network errors and 5xx, not on 4xx. Polling shows the same as `final_reply`. The config is in `~/.chief/bot-webhook.json` (mode 600). The key is never logged or shown.
+**Bot webhook.** Settings › Bots and n8n › *Bot webhook* takes an address (https, or plain http only for this Mac or the tailnet), a header name and a key. When everything a bot message started is finished (the agents Chief started for it, and any follow-ups Chief started while reading their reports), Chief POSTs `{id, from, request, status: done|failed, reply, project, tasks, finished_at}` to it. `reply` is the agents' own reports (up to 8,000 characters), or Chief's answer if it started no work. It tries up to 4 times on network errors and 5xx, not on 4xx. Polling shows the same as `final_reply`. The config is in `~/.chief/bot-webhook.json` (mode 600). The key is never logged or shown.
 
 Bot messages get turns of their own, shown in the chat as "From <bot>". In those turns Chief has no email or calendar, can't grant that access to agents, keeps private details out of replies, and asks you before anything outward-facing.
 
 ## n8n
 
-Settings › n8n connects n8n, the automation app: the one on this Mac (default `http://localhost:5678`), a hosted one (n8n Cloud, `https://…app.n8n.cloud`), or both. With both, each has its own workflows, modes and building switch, Chief sees names tagged *(local)* or *(cloud)*, and a building agent works on one instance only (see [docs/n8n.md](docs/n8n.md#local-and-cloud)). There are two parts, and each works without the other.
+Settings › Bots and n8n connects n8n, the automation app: the one on this Mac (default `http://localhost:5678`), a hosted one (n8n Cloud, `https://…app.n8n.cloud`), or both. With both, each has its own workflows, modes and building switch, Chief sees names tagged *(local)* or *(cloud)*, and a building agent works on one instance only (see [docs/n8n.md](docs/n8n.md#local-and-cloud)). There are two parts, and each works without the other.
 
 **Workflows Chief can run.**
 - **Set up in n8n:**
@@ -323,7 +323,7 @@ Settings › n8n connects n8n, the automation app: the one on this Mac (default 
 - **Where the token is kept:** only in Chief's server, in `~/.chief/n8n.json` (mode 600). Agents never see it, and n8n can't reach back into Chief.
 
 **Building and fixing workflows.**
-- **Turning it on:** use *Let Chief build and fix workflows* in Settings › n8n (off by default; needs approvals on).
+- **Turning it on:** use *Let Chief build and fix workflows* in Settings › Bots and n8n (off by default; needs approvals on).
 - **How it works:** when you ask for a workflow, or for a fix, Chief hands the job to a Claude agent with n8n's building tools: the SDK reference, node search, validation, create and update, test, publish, and execution history. The tools come through Chief's own proxy (`server/n8nproxy.ts`, at `/mcp/n8n/<agent token>`), so the agent never sees the token.
 - **What needs your OK:**
   - **No OK needed:** reading and checking; creating a new workflow, which starts unpublished; editing an unpublished workflow Chief built.
@@ -360,7 +360,7 @@ Settings › Models has a model picker with a tab for each provider: **Claude**,
 
 ## Grades and the track record
 
-Every job an agent finishes gets a grade, good or bad. Chief keeps a track record of them per kind of job (research, coding, writing, data, lookup) and per model, and reads it when it picks a model for a new agent. You see it in Settings › Models.
+Every job an agent finishes gets a grade, good or bad. Chief keeps a track record of them per kind of job (research, coding, writing, data, lookup) and per model, and reads it when it picks a model for a new agent. You see it on the **Track record** page in the sidebar.
 
 - **Your verdict counts first:** 👍 or 👎 on a finished agent's panel. Chief rates the reports it reviews too, but yours always win over its.
 - **Without a verdict, what happened decides:** a job that failed, that was sent back with a follow-up after it finished, or that a later job of the same kind on the same task redid, is bad. A job left alone for a day after it finished is good. Until then it isn't graded yet. A job you or Chief stopped isn't counted either way, since stopping it may just mean a change of mind, unless it was also sent back or redone.
@@ -370,7 +370,7 @@ Every job an agent finishes gets a grade, good or bad. Chief keeps a track recor
 
 ## Getting a model ready
 
-Settings › Models lists Claude, Codex, local models and OpenRouter. One that isn't ready shows a
+Settings › AI accounts lists Claude, Codex, local models and OpenRouter. One that isn't ready shows a
 button for its next step instead of a command to copy:
 - **Claude or Codex:** **Install**, **Update** or **Sign in** opens Terminal with the official
   command, and the row turns green when it's done.
@@ -380,7 +380,7 @@ button for its next step instead of a command to copy:
 
 ## Pausing a model
 
-Settings › Models has a **Pause** button on each provider that's ready (Claude, Codex, local, OpenRouter). Pausing doesn't sign anything out. Chief just stops giving it new work:
+Settings › AI accounts has a **Pause** button on each provider that's ready (Claude, Codex, local, OpenRouter). Pausing doesn't sign anything out. Chief just stops giving it new work:
 - **Agents already running on it** finish their current step.
 - **New work, and follow-ups** for its agents, go to the other cloud provider. This happens even if fallback is set to "wait", since a pause doesn't end by itself.
 - **If Chief itself runs on it,** Chief moves too, taking the recent chat.
@@ -582,9 +582,15 @@ Push keys and the devices list live in `~/.chief/push.json`.
 
 ## Settings worth knowing
 
+**Where things are.** Settings has two groups, each tab about one thing:
+- **Chief:** **General** (check-ins, desktop notifications, quiet hours, updates, removing Chief), **AI accounts** (Claude, Codex, local models and OpenRouter: signing in, pausing, the LM Studio address, what happens when one runs out of usage, Run setup again), **Models** (which models Chief may use, the defaults, limits per agent turn, web search for local agents), **Safety** (how much agents may do, asking before risky steps, file limits) and **Memory**.
+- **Connections:** **Connectors**, **Skills**, **Browser**, **Phone** (phone access and phone notifications) and **Bots and n8n**.
+
+How each model has done (the report card and track record) is on the **Track record** page in the sidebar, and recent answers to approvals are folded under the approvals in Mission control.
+
 **Saving.** Most sections save when you press Save: the footer lists each unsaved change, with
 **Save N changes** and **Discard changes** (these only appear once something has changed).
-Connectors, Skills, Bots and n8n save as you make each change, and their footer says so.
+Connectors, Skills, Browser, and Bots and n8n save as you make each change, and their footer says so.
 
 - **How much agents may do on their own** — *Careful* (file edits only), *Balanced* (Claude Code's
   auto mode / Codex workspace sandbox; the default), *Unrestricted* (no permission checks).
@@ -658,7 +664,7 @@ Chief keeps a log of past jobs on this Mac (`~/.chief/jobs.jsonl`), so what a jo
 - **Resume agents after a restart** (Settings › Models, on):
   - **When:** if Chief restarts while agents are working or queued, it carries on with them by itself, once each, if they were active in the last 6 hours.
   - **Safety:** they're told what was already done (from the ledger), and steps that need your OK still ask.
-- **Quiet hours** (Settings › Phone & alerts, off until you turn them on):
+- **Quiet hours** (Settings › General, off until you turn them on):
   - **What's held:** notifications wait and arrive as one summary when quiet hours end.
   - **What still comes through:** reminders you set for a time always go off. Approvals still notify you, or wait until morning if you choose, in which case they can time out and the agent skips that step.
 

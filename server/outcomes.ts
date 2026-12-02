@@ -1,6 +1,6 @@
 // The track record: how each worker's job turned out (one entry per worker, updated as each turn
 // ends), and the verdicts on it from the user or Chief. shared/scorecard.ts sums it up for Chief's
-// snapshot and Settings › Models.
+// snapshot and the Track record page.
 import { JOB_KINDS, type Agent, type JobKind, type Outcome } from '../shared/types.ts';
 import { applyVerdict } from '../shared/scorecard.ts';
 import { changed, getAgent, state } from './store.ts';

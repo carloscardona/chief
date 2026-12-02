@@ -1,43 +1,21 @@
 import { useEffect, useState } from 'react';
-import { Bell, Bot, Brain, Cpu, Globe, Mail, Plug, RefreshCw, ShieldCheck, Sparkles, Trash2, Workflow, X } from 'lucide-react';
-import type { AppState, RealProvider, Settings } from '../shared/types';
+import { Bot, Brain, Cpu, Globe, KeyRound, Plug, ShieldCheck, SlidersHorizontal, Smartphone, Sparkles, Trash2, X } from 'lucide-react';
+import type { AppState, Settings } from '../shared/types';
 import { api } from './store';
 import { Field, Seg } from './bits';
-import { TrackRecord } from './TrackRecord';
 import { FilesSettings } from './FilesSettings';
-import { UpdateSettings } from './UpdateSettings';
-import { RemoveChief } from './RemoveChief';
+import { GeneralSettings } from './GeneralSettings';
+import { AccountSettings } from './AccountSettings';
+import { ModelSettings } from './ModelSettings';
 import { SkillSettings } from './SkillSettings';
 import { PhoneSettings } from './PhoneSettings';
 import { BotSettings } from './BotSettings';
 import { N8nSettings } from './N8nSettings';
 import { BrowserSettings } from './BrowserSettings';
-import { ApprovalHistory } from './Approvals';
 import { ConnectorSettings } from './Connectors';
-import { ModelPicker } from './ModelPicker';
-import { ProviderRows } from './ProviderRows';
 import { SettingsFooter } from './SettingsFooter';
 import { PastJobsSettings, pastJobsChanges } from './PastJobs';
-import { ALL_PROVIDERS, enabledModels, modelState, catalog, isOn } from '../shared/models';
-import { OPENROUTER } from '../shared/openrouter';
-
-const PROVIDERS: [string, string][] = [
-  ['claude', 'Claude'],
-  ['codex', 'Codex'],
-  ['local', 'Local'],
-];
-
-const NOTIFY: { id: Settings['notifications']; title: string; body: string }[] = [
-  { id: 'scheduled', title: 'Scheduled', body: 'Reminders, and what Chief reports after a scheduled run or follow-up.' },
-  { id: 'all', title: 'Everything', body: 'Also whenever Chief reports on agents that finished.' },
-  { id: 'off', title: 'Off', body: 'Only in this window.' },
-];
-
-const FALLBACK: { id: Settings['fallback']; title: string; body: string }[] = [
-  { id: 'cloud', title: 'Switch to the other one', body: 'Work moves between Claude and Codex until the limit resets. Agents with email or calendar access wait for Claude.' },
-  { id: 'any', title: 'Also use the local model', body: 'Same, and if both are out, work moves to the local model (slower, and weaker on hard tasks).' },
-  { id: 'off', title: 'Wait for the reset', body: 'Agents pause and carry on by themselves when the limit resets.' },
-];
+import { ALL_PROVIDERS, catalog, isOn } from '../shared/models';
 
 export const AUTONOMY: { id: Settings['autonomy']; title: string; body: string }[] = [
   {
@@ -53,20 +31,22 @@ export const AUTONOMY: { id: Settings['autonomy']; title: string; body: string }
   { id: 'full', title: 'Unrestricted', body: 'All permission checks and sandboxes are off. Agents can run anything your user account can.' },
 ];
 
-type Section = 'models' | 'safety' | 'email' | 'skills' | 'browser' | 'phone' | 'bots' | 'n8n' | 'memory';
+type Section = 'general' | 'accounts' | 'models' | 'safety' | 'memory' | 'connectors' | 'skills' | 'browser' | 'phone' | 'automations';
 /** Sections whose controls save right away (no Save button involved). */
-const INSTANT: Section[] = ['email', 'skills', 'browser', 'bots', 'n8n'];
+const INSTANT: Section[] = ['connectors', 'skills', 'browser', 'automations'];
 
-const SECTIONS: { id: Section; title: string; icon: typeof Cpu }[] = [
-  { id: 'models', title: 'Models', icon: Cpu },
-  { id: 'safety', title: 'Safety', icon: ShieldCheck },
-  { id: 'email', title: 'Connectors', icon: Plug },
-  { id: 'skills', title: 'Skills', icon: Sparkles },
-  { id: 'browser', title: 'Browser', icon: Globe },
-  { id: 'phone', title: 'Phone & alerts', icon: Bell },
-  { id: 'bots', title: 'Bots', icon: Bot },
-  { id: 'n8n', title: 'n8n', icon: Workflow },
-  { id: 'memory', title: 'Memory', icon: Brain },
+/** Two groups: Chief itself, and what it connects to. Each tab is about one thing. */
+const SECTIONS: { id: Section; title: string; icon: typeof Cpu; group: 'Chief' | 'Connections' }[] = [
+  { id: 'general', title: 'General', icon: SlidersHorizontal, group: 'Chief' },
+  { id: 'accounts', title: 'AI accounts', icon: KeyRound, group: 'Chief' },
+  { id: 'models', title: 'Models', icon: Cpu, group: 'Chief' },
+  { id: 'safety', title: 'Safety', icon: ShieldCheck, group: 'Chief' },
+  { id: 'memory', title: 'Memory', icon: Brain, group: 'Chief' },
+  { id: 'connectors', title: 'Connectors', icon: Plug, group: 'Connections' },
+  { id: 'skills', title: 'Skills', icon: Sparkles, group: 'Connections' },
+  { id: 'browser', title: 'Browser', icon: Globe, group: 'Connections' },
+  { id: 'phone', title: 'Phone', icon: Smartphone, group: 'Connections' },
+  { id: 'automations', title: 'Bots and n8n', icon: Bot, group: 'Connections' },
 ];
 
 /** How each setting reads in the list of unsaved changes. */
@@ -99,20 +79,21 @@ const SECTION_OF: Partial<Record<keyof Settings, Section>> = {
   claudeWorkerModel: 'models',
   codexWorkerModel: 'models',
   localModel: 'models',
-  localBaseUrl: 'models',
+  localBaseUrl: 'accounts',
   localSearch: 'models',
   maxConcurrentAgents: 'models',
-  fallback: 'models',
+  resumeAfterRestart: 'models',
+  fallback: 'accounts',
   autonomy: 'safety',
   approvals: 'safety',
   approvalTimeoutMin: 'safety',
   uploadLimitMb: 'safety',
   uploadsKeepDays: 'safety',
-  connectors: 'email',
-  notifications: 'phone',
+  connectors: 'connectors',
+  notifications: 'general',
   phoneNotifications: 'phone',
-  checkins: 'phone',
-  checkUpdates: 'phone',
+  checkins: 'general',
+  checkUpdates: 'general',
 };
 function show(k: keyof Settings, v: unknown): string {
   if (v === '' || v == null) return k === 'localModel' ? 'Auto' : 'CLI default';
@@ -145,8 +126,7 @@ function show(k: keyof Settings, v: unknown): string {
 export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => void }) {
   // Opened on the phone (through the Tailscale address): what matters there comes first.
   const onPhone = !!app.remote.host && location.hostname === app.remote.host;
-  const [section, setSection] = useState<Section>(onPhone ? 'phone' : 'models');
-  const [checking, setChecking] = useState(false);
+  const [section, setSection] = useState<Section>(onPhone ? 'phone' : 'general');
   // Changes wait here until Save, so you see exactly what you're saving.
   const [draft, setDraft] = useState<Partial<Settings>>({});
   const [saving, setSaving] = useState(false);
@@ -159,9 +139,6 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
     checkins: { ...app.settings.checkins, ...(draft.checkins ?? {}) },
     paused: { ...app.settings.paused, ...(draft.paused ?? {}) },
   };
-  const setCheckins = (patch: Partial<Settings['checkins']>) => save({ checkins: { ...s.checkins, ...patch } });
-  const [checking2, setChecking2] = useState('');
-  const lastCheckin = app.checkins[app.checkins.length - 1];
   const save = (patch: Partial<Settings>) => {
     setSaved('');
     setSaveError('');
@@ -172,14 +149,14 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
     const was = app.settings[k] as any;
     if (k === 'paused') {
       const name: Record<string, string> = { claude: 'Claude', codex: 'Codex', local: 'Local models', openrouter: 'OpenRouter' };
-      for (const p of ALL_PROVIDERS) if (!!v?.[p] !== !!was?.[p]) changes.push({ key: `paused.${p}`, section: 'models', text: `${name[p]}: ${v?.[p] ? 'pause' : 'resume'}` });
+      for (const p of ALL_PROVIDERS) if (!!v?.[p] !== !!was?.[p]) changes.push({ key: `paused.${p}`, section: 'accounts', text: `${name[p]}: ${v?.[p] ? 'pause' : 'resume'}` });
       continue;
     }
     if (k === 'checkins') {
       const names: Record<string, string> = { mode: 'Check-ins', morning: 'Morning check-in', evening: 'Evening check-in', allClear: 'Tell me when all is clear' };
       const showC = (f: string, x: any) => (f === 'mode' ? ({ off: 'Off', morning: 'Every morning', twice: 'Morning and evening' } as any)[x] : f === 'allClear' ? (x ? 'yes' : 'no') : x);
       for (const f of ['mode', 'morning', 'evening', 'allClear'] as const)
-        if (v?.[f] !== undefined && v[f] !== was[f]) changes.push({ key: `checkins.${f}`, section: 'phone', text: `${names[f]}: ${showC(f, was[f])} → ${showC(f, v[f])}` });
+        if (v?.[f] !== undefined && v[f] !== was[f]) changes.push({ key: `checkins.${f}`, section: 'general', text: `${names[f]}: ${showC(f, was[f])} → ${showC(f, v[f])}` });
       continue;
     }
     if (k === 'models') {
@@ -200,10 +177,10 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
       continue;
     }
     if (k === 'quietHours') {
-      if (v?.on !== was?.on) changes.push({ key: 'quietHours.on', section: 'phone', text: `Quiet hours: ${v?.on ? 'on' : 'off'}` });
-      if (v?.from !== was?.from || v?.to !== was?.to) changes.push({ key: 'quietHours.time', section: 'phone', text: `Quiet hours: ${was?.from}–${was?.to} → ${v?.from}–${v?.to}` });
+      if (v?.on !== was?.on) changes.push({ key: 'quietHours.on', section: 'general', text: `Quiet hours: ${v?.on ? 'on' : 'off'}` });
+      if (v?.from !== was?.from || v?.to !== was?.to) changes.push({ key: 'quietHours.time', section: 'general', text: `Quiet hours: ${was?.from}–${was?.to} → ${v?.from}–${v?.to}` });
       if (v?.approvals !== was?.approvals)
-        changes.push({ key: 'quietHours.approvals', section: 'phone', text: `Approvals during quiet hours: ${v?.approvals === 'hold' ? 'wait until morning' : 'still notify'}` });
+        changes.push({ key: 'quietHours.approvals', section: 'general', text: `Approvals during quiet hours: ${v?.approvals === 'hold' ? 'wait until morning' : 'still notify'}` });
       continue;
     }
     if (k === 'memoryReview') {
@@ -228,7 +205,7 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
     if (k === 'connectors') {
       for (const c of ['email', 'calendar', 'airtable'] as const)
         if (v?.[c] !== undefined && v[c] !== was[c])
-          changes.push({ key: `connectors.${c}`, section: 'email', text: `${{ email: 'Gmail', calendar: 'Google Calendar', airtable: 'Airtable' }[c]}: ${v[c] ? 'on' : 'off'}` });
+          changes.push({ key: `connectors.${c}`, section: 'connectors', text: `${{ email: 'Gmail', calendar: 'Google Calendar', airtable: 'Airtable' }[c]}: ${v[c] ? 'on' : 'off'}` });
       continue;
     }
     if (v === was) continue;
@@ -252,40 +229,11 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
     if (changes.length && !confirm(`You have ${changes.length} unsaved change${changes.length === 1 ? '' : 's'}. Close without saving?`)) return;
     onClose();
   };
-  // Same rule as the server: the loaded model, else the one used last, else the first; only models switched on.
-  const lh = app.health.local;
-  const localOn = (id: string) => modelState('local', id, s.models, app.health) !== 'off';
-  const lm = (lh.models ?? []).filter(localOn);
-  const autoLocal = (lh.loaded ?? []).filter(localOn)[0] || (s.lastLocalModel && lm.includes(s.lastLocalModel) ? s.lastLocalModel : '') || lm[0] || '';
-  // Defaults that will reset on Save because their model is switched off.
-  const offNow = (p: RealProvider, id: string) => !!id && modelState(p, id, s.models, app.health) === 'off';
-  const resets = [
-    (s.pmProvider === 'claude' || s.pmProvider === 'codex') && offNow(s.pmProvider, s.pmModel) && 'Chief’s model',
-    offNow('claude', s.claudeWorkerModel) && 'the Claude agent model',
-    offNow('codex', s.codexWorkerModel) && 'the Codex agent model',
-    offNow('local', s.localModel) && 'the local model',
-    offNow('openrouter', s.openrouterModel) && 'the OpenRouter model',
-  ].filter(Boolean) as string[];
-  // OpenRouter is offered once set up (or while something still points at it).
-  const orOn = enabledModels('openrouter', s.models, app.health);
-  const uses = (p: string) => s.pmProvider === p || s.defaultWorkerProvider === p;
-  const providers: [string, string][] = [...PROVIDERS, ...(app.openrouter || uses('openrouter') ? [['openrouter', 'OpenRouter'] as [string, string]] : [])];
-
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close();
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   });
-
-  const ready = (k: 'local' | 'openrouter') => !!app.health[k]?.installed && !!app.health[k]?.loggedIn;
-  const recheck = async () => {
-    setChecking(true);
-    try {
-      await api('POST', '/health');
-    } finally {
-      setChecking(false);
-    }
-  };
 
   return (
     <>
@@ -300,188 +248,23 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
 
         <div className="settings-layout">
           <nav className="settings-nav">
-            {SECTIONS.filter((x) => !app.mock || (x.id !== 'bots' && x.id !== 'n8n' && x.id !== 'models')).map((x) => (
-              <button key={x.id} className={`settings-tab ${section === x.id ? 'on' : ''}`} onClick={() => setSection(x.id)}>
-                <x.icon size={15} />
-                <span>{x.title}</span>
-                {dirty(x.id) && <i className="dirty-dot" title="Unsaved changes" />}
-              </button>
+            {(['Chief', 'Connections'] as const).map((g) => (
+              <div key={g} className="settings-group">
+                <div className="settings-group-title">{g}</div>
+                {SECTIONS.filter((x) => x.group === g && (!app.mock || (x.id !== 'automations' && x.id !== 'models'))).map((x) => (
+                  <button key={x.id} className={`settings-tab ${section === x.id ? 'on' : ''}`} onClick={() => setSection(x.id)}>
+                    <x.icon size={15} />
+                    <span>{x.title}</span>
+                    {dirty(x.id) && <i className="dirty-dot" title="Unsaved changes" />}
+                  </button>
+                ))}
+              </div>
             ))}
           </nav>
           <div className="modal-body settings-body">
-            {section === 'models' && (
-              <>
-                <h3>
-                  Subscriptions
-                  <span className="h3-actions">
-                    {!app.mock && (
-                      <button
-                        className="btn ghost small"
-                        onClick={() => api('POST', '/setup/done', { done: false }).then(onClose)}
-                        title="Walk through setup again: AI accounts, safety, connectors, extras"
-                      >
-                        Run setup again
-                      </button>
-                    )}
-                    <button className="btn ghost small" onClick={recheck} disabled={checking}>
-                      <RefreshCw size={12} className={checking ? 'rot' : ''} /> Check again
-                    </button>
-                  </span>
-                </h3>
-                <p className="hint">
-                  Chief runs agents through the Claude Code and Codex command-line tools, so usage counts against the subscription each one is signed in with. OpenRouter is the exception: it’s pay per
-                  use, from the credit on its key. Local models run on this computer through LM Studio and cost nothing. One that isn’t ready has a button for the next step. <b>Pause</b> stops Chief
-                  from giving a ready one new work, without signing out: agents already running on it finish their step, new work goes to another (or waits, for the local model), and Resume picks it
-                  all up again.
-                </p>
-                <ProviderRows app={app} s={s} save={save} />
-
-                {!app.mock && (
-                  <>
-                    <h3 id="openrouter-setup">OpenRouter</h3>
-                    <OpenRouterSetup app={app} />
-                  </>
-                )}
-
-                {!app.mock && (
-                  <>
-                    <h3>Models</h3>
-                    <p className="hint">Switch on the models Chief may use. Only these are offered below and when Chief picks a model for an agent.</p>
-                    <ModelPicker app={app} prefs={s.models} onChange={(models) => save({ models })} />
-                    {resets.length > 0 && <p className="hint warn">When you save, {resets.join(', ')} will go back to the default, because that model is switched off.</p>}
-                  </>
-                )}
-
-                {app.outcomes && <TrackRecord app={app} />}
-
-                {!app.mock && (
-                  <div className="grid2">
-                    <Field label="Chief runs on">
-                      <Seg value={s.pmProvider} onChange={(v) => save({ pmProvider: v as any })} options={providers} />
-                    </Field>
-                    <Field label="Agents run on, by default">
-                      <Seg value={s.defaultWorkerProvider} onChange={(v) => save({ defaultWorkerProvider: v as any })} options={providers} />
-                    </Field>
-                    <Field label="Chief’s model">
-                      {s.pmProvider === 'local' || s.pmProvider === 'openrouter' ? (
-                        <select disabled value="">
-                          <option value="">Uses the {s.pmProvider === 'openrouter' ? 'OpenRouter' : 'local'} model below</option>
-                        </select>
-                      ) : (
-                        <ModelSelect app={app} prefs={s.models} provider={s.pmProvider as RealProvider} value={s.pmModel} empty="CLI default" onChange={(v) => save({ pmModel: v })} />
-                      )}
-                    </Field>
-                    <Field label="Claude agent model">
-                      <ModelSelect app={app} prefs={s.models} provider="claude" value={s.claudeWorkerModel} empty="CLI default" onChange={(v) => save({ claudeWorkerModel: v })} />
-                    </Field>
-                    <Field label="Codex agent model">
-                      <ModelSelect app={app} prefs={s.models} provider="codex" value={s.codexWorkerModel} empty="CLI default" onChange={(v) => save({ codexWorkerModel: v })} />
-                    </Field>
-                    <Field label="Local model">
-                      <ModelSelect
-                        app={app}
-                        prefs={s.models}
-                        provider="local"
-                        value={s.localModel}
-                        empty={autoLocal ? `Auto (${autoLocal})` : 'No models found'}
-                        onChange={(v) => save({ localModel: v })}
-                      />
-                    </Field>
-                    {(app.openrouter || s.openrouterModel) && (
-                      <Field label="OpenRouter model">
-                        <ModelSelect
-                          app={app}
-                          prefs={s.models}
-                          provider="openrouter"
-                          value={s.openrouterModel}
-                          empty={orOn[0] ? `Auto (${orOn[0].label})` : 'Switch some on above'}
-                          onChange={(v) => save({ openrouterModel: v })}
-                        />
-                      </Field>
-                    )}
-                    <Field label="LM Studio server">
-                      <Text value={s.localBaseUrl} placeholder="http://localhost:1234" onSave={(v) => save({ localBaseUrl: v })} />
-                    </Field>
-                    <Field label="Agents working at once">
-                      <Seg
-                        value={String(s.maxConcurrentAgents)}
-                        onChange={(v) => save({ maxConcurrentAgents: Number(v) })}
-                        options={[
-                          ['2', '2'],
-                          ['4', '4'],
-                          ['6', '6'],
-                          ['8', '8'],
-                        ]}
-                      />
-                    </Field>
-                  </div>
-                )}
-
-                {!app.mock && (
-                  <div className="agent-limits">
-                    <h4>Limits per agent turn</h4>
-                    <p className="hint">
-                      An agent that reaches one is stopped and Chief is told, so a stuck agent can’t run on. Each message to an agent starts a fresh allowance. Time spent waiting for your OK doesn’t
-                      count. Cost applies to Claude agents and OpenRouter ones (priced at OpenRouter’s rates); Codex and local agents have no cost per turn. 0 means no limit.
-                    </p>
-                    <div className="grid3">
-                      <Field label="Minutes">
-                        <input type="number" min={0} max={1440} value={s.agentLimits.minutes} onChange={(e) => save({ agentLimits: { ...s.agentLimits, minutes: Number(e.target.value) } })} />
-                      </Field>
-                      <Field label="Tool calls">
-                        <input type="number" min={0} max={5000} value={s.agentLimits.toolCalls} onChange={(e) => save({ agentLimits: { ...s.agentLimits, toolCalls: Number(e.target.value) } })} />
-                      </Field>
-                      <Field label="Cost (US$)">
-                        <input
-                          type="number"
-                          min={0}
-                          max={1000}
-                          step={0.5}
-                          value={s.agentLimits.costUsd}
-                          onChange={(e) => save({ agentLimits: { ...s.agentLimits, costUsd: Number(e.target.value) } })}
-                        />
-                      </Field>
-                    </div>
-                    <label className="n8n-switch resume-switch">
-                      <input type="checkbox" checked={s.resumeAfterRestart} onChange={(e) => save({ resumeAfterRestart: e.target.checked })} />
-                      <span>
-                        <b>Resume agents after a restart.</b> If Chief restarts (the Mac reboots, an update) while agents are working, they carry on by themselves, once each, if they were active in
-                        the last 6 hours. They’re told what was already done, and steps that need your OK still ask.
-                      </span>
-                    </label>
-                  </div>
-                )}
-
-                {/* Only for models that use it: shown once local models or OpenRouter are ready. */}
-                {!app.mock && (ready('local') || ready('openrouter')) && <LocalSearch app={app} value={s.localSearch} onChange={(v) => save({ localSearch: v })} />}
-
-                {!app.mock && ready('local') && (
-                  <p className="hint local-hint">
-                    When a local agent starts, Chief starts LM Studio’s server if it’s off and loads the model with a 32k context window if it isn’t already (Chief’s instructions and tools alone take
-                    about 4k). Only one local agent runs at a time; others wait in the queue. Local agents read web pages with Chief’s own tools, and search through the choice above.
-                  </p>
-                )}
-
-                {!app.mock && (
-                  <>
-                    <h3>When a subscription hits its usage limit</h3>
-                    <div className="choices">
-                      {FALLBACK.map((f) => (
-                        <button key={f.id} className={`choice ${s.fallback === f.id ? 'on' : ''}`} onClick={() => save({ fallback: f.id })}>
-                          <b>{f.title}</b>
-                          <span>{f.body}</span>
-                        </button>
-                      ))}
-                    </div>
-                    <p className="hint">
-                      An agent that moves starts a fresh conversation on the other provider, in the same folder, and is told to check what’s already done. Chief itself moves too, with the recent chat,
-                      and goes back to {s.pmProvider === 'codex' ? 'Codex' : s.pmProvider === 'local' ? 'the local model' : s.pmProvider === 'openrouter' ? 'OpenRouter' : 'Claude'} once the limit
-                      resets.
-                    </p>
-                  </>
-                )}
-              </>
-            )}
+            {section === 'general' && <GeneralSettings app={app} s={s} save={save} />}
+            {section === 'accounts' && <AccountSettings app={app} s={s} save={save} onClose={onClose} />}
+            {section === 'models' && !app.mock && <ModelSettings app={app} s={s} save={save} />}
 
             {section === 'safety' && (
               <>
@@ -525,120 +308,18 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
                 <p className="hint">
                   Codex agents can’t pause to ask: their step is blocked until you answer, then they try it again. Chief prefers Claude for work that may need several risky steps.
                 </p>
-                {app.approvals.some((a) => a.status !== 'pending') && (
-                  <>
-                    <h3>Recent answers</h3>
-                    <ApprovalHistory app={app} />
-                  </>
-                )}
-
                 <FilesSettings s={s} save={save} />
-                <RemoveChief />
               </>
             )}
 
-            {section === 'bots' && !app.mock && <BotSettings app={app} />}
-            {section === 'n8n' && !app.mock && <N8nSettings app={app} />}
-
-            {section === 'email' && <ConnectorSettings app={app} />}
+            {section === 'connectors' && <ConnectorSettings app={app} />}
             {section === 'skills' && <SkillSettings app={app} />}
             {section === 'browser' && <BrowserSettings app={app} />}
-
-            {section === 'phone' && (
+            {section === 'phone' && <PhoneSettings app={app} phoneNotifications={s.phoneNotifications} onPhoneNotifications={(v) => save({ phoneNotifications: v })} />}
+            {section === 'automations' && !app.mock && (
               <>
-                <PhoneSettings app={app} phoneNotifications={s.phoneNotifications} onPhoneNotifications={(v) => save({ phoneNotifications: v })} />
-
-                <h3>Check-ins</h3>
-                <p className="hint">
-                  Chief looks over everything (deadlines, stalled or failed work, steps waiting for your OK, today’s schedule) and tells you what needs you. The look-over itself costs nothing; Chief
-                  only gets involved, and only messages you, when it finds something.
-                </p>
-                <div className="choices">
-                  {(
-                    [
-                      ['off', 'Off', 'No check-ins. You can still ask: /checkin.'],
-                      ['morning', 'Every morning', 'One look-over a day.'],
-                      ['twice', 'Morning and evening', 'A second one at the end of the day.'],
-                    ] as const
-                  ).map(([id, title, body]) => (
-                    <button key={id} className={`choice ${s.checkins.mode === id ? 'on' : ''}`} onClick={() => setCheckins({ mode: id })}>
-                      <b>{title}</b>
-                      <span>{body}</span>
-                    </button>
-                  ))}
-                </div>
-                {s.checkins.mode !== 'off' && (
-                  <div className="grid2">
-                    <Field label="Morning check-in">
-                      <input type="time" value={s.checkins.morning} onChange={(e) => e.target.value && setCheckins({ morning: e.target.value })} />
-                    </Field>
-                    {s.checkins.mode === 'twice' && (
-                      <Field label="Evening check-in">
-                        <input type="time" value={s.checkins.evening} onChange={(e) => e.target.value && setCheckins({ evening: e.target.value })} />
-                      </Field>
-                    )}
-                  </div>
-                )}
-                <label className="connector checkin-allclear">
-                  <input type="checkbox" checked={s.checkins.allClear} onChange={(e) => setCheckins({ allClear: e.target.checked })} />
-                  <span className="grow">
-                    <b>Tell me when all is clear too</b>
-                    <small>Otherwise a check-in with nothing to report stays quiet.</small>
-                  </span>
-                </label>
-                <div className="checkin-status">
-                  <span className="grow muted">
-                    {lastCheckin ? `Last: ${new Date(lastCheckin.at).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}, ${lastCheckin.summary}` : 'No check-ins yet.'}
-                    {app.nextCheckin ? ` Next: ${new Date(app.nextCheckin).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}.` : ''}
-                  </span>
-                  <button
-                    className="btn ghost small"
-                    onClick={async () => {
-                      setChecking2('…');
-                      const r: any = await api('POST', '/checkin', {});
-                      setChecking2(r.woke ? 'Chief is looking into it; its note will appear in the chat.' : r.summary);
-                    }}
-                  >
-                    Check in now
-                  </button>
-                </div>
-                {checking2 && <p className="hint">{checking2}</p>}
-
-                <h3>Desktop notifications</h3>
-                <div className="choices">
-                  {NOTIFY.map((n) => (
-                    <button key={n.id} className={`choice ${s.notifications === n.id ? 'on' : ''}`} onClick={() => save({ notifications: n.id })}>
-                      <b>{n.title}</b>
-                      <span>{n.body}</span>
-                    </button>
-                  ))}
-                </div>
-
-                <h3>Quiet hours</h3>
-                <p className="hint">
-                  During quiet hours, notifications on this Mac and your phone wait, and arrive as one summary when they end. Reminders you set for a time still go off.
-                  {s.quietHours.approvals === 'hold' && ' Held approvals can time out before morning (Settings › Safety sets how long they wait), and the agent then skips that step.'}
-                </p>
-                <div className="quiet-row">
-                  <label className="n8n-switch">
-                    <input type="checkbox" checked={s.quietHours.on} onChange={(e) => save({ quietHours: { ...s.quietHours, on: e.target.checked } })} />
-                    <span>From</span>
-                  </label>
-                  <input type="time" value={s.quietHours.from} disabled={!s.quietHours.on} onChange={(e) => save({ quietHours: { ...s.quietHours, from: e.target.value } })} />
-                  <span>to</span>
-                  <input type="time" value={s.quietHours.to} disabled={!s.quietHours.on} onChange={(e) => save({ quietHours: { ...s.quietHours, to: e.target.value } })} />
-                </div>
-                <Field label="Steps waiting for your OK during quiet hours">
-                  <Seg
-                    value={s.quietHours.approvals}
-                    onChange={(v) => save({ quietHours: { ...s.quietHours, approvals: v as 'through' | 'hold' } })}
-                    options={[
-                      ['through', 'Still notify me'],
-                      ['hold', 'Wait until morning'],
-                    ]}
-                  />
-                </Field>
-                <UpdateSettings app={app} s={s} save={save} />
+                <BotSettings app={app} />
+                <N8nSettings app={app} />
               </>
             )}
 
@@ -776,211 +457,4 @@ function ContextSize() {
       {k(c.parts.status)}. Only your newest memories are included each time; Chief can search the rest.
     </p>
   );
-}
-
-const usd = (n: number) => `$${n < 10 ? n.toFixed(2) : n.toFixed(0)}`;
-
-/** OpenRouter's credit for the key, in a few words. */
-export function openrouterCredit(o: AppState['openrouter'] | undefined): string {
-  if (!o) return '';
-  if (o.error) return `Credit unknown: ${o.error}`;
-  if (typeof o.remaining === 'number') return `${usd(o.remaining)} left of the key’s ${usd(o.limit ?? 0)} limit`;
-  if (typeof o.usage === 'number') return `${usd(o.usage)} spent · no limit on this key`;
-  return 'Key saved';
-}
-
-/** OpenRouter: paste a key; Chief checks it with OpenRouter (which costs nothing) and keeps it. */
-function OpenRouterSetup({ app }: { app: AppState }) {
-  const [key, setKey] = useState('');
-  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
-  const [busy, setBusy] = useState('');
-  const o = app.openrouter ?? null;
-  const call = async (what: string, body: object) => {
-    setBusy(what);
-    setNote(null);
-    try {
-      const r = await api('POST', '/openrouter', body);
-      setNote({ ok: r.ok, text: r.message });
-      if (what === 'save') setKey('');
-    } catch (e: any) {
-      setNote({ ok: false, text: e.message });
-    } finally {
-      setBusy('');
-    }
-  };
-  const remove = () => {
-    if (!confirm('Remove OpenRouter from Chief? Its key is deleted from this Mac’s Keychain. Your OpenRouter account and credit aren’t touched.')) return;
-    call('off', { off: true });
-  };
-  return (
-    <div className="coding-plan">
-      <p className="hint">
-        Pay as you go: one key and prepaid credit for hundreds of models from many companies (Gemini, Kimi, GLM, DeepSeek, Qwen, GPT and more). Every request spends credit, so Chief uses it only for
-        agents put there on purpose, or when you pause every other model (never when one just runs out of usage), and stops an agent at the cost limit per turn below.
-      </p>
-      <p className="hint">
-        <b>No Claude account needed.</b> Chief runs these models with the Claude Code program on this Mac, but pointed at OpenRouter and paid from your key, not your Claude subscription. So it works
-        while Claude is paused or signed out; only the program has to be installed. It was made for Claude, so some other models handle it better than others: Test one before relying on it.
-      </p>
-      <p className="hint">
-        Make a key at{' '}
-        <a href={OPENROUTER.keysPage} target="_blank" rel="noreferrer">
-          openrouter.ai › Keys
-        </a>{' '}
-        and give it a <b>credit limit</b> there: that’s the surest cap on what Chief can spend. Prompts aren’t logged by OpenRouter by default; to keep providers that train on your data out, check{' '}
-        <a href={OPENROUTER.privacyPage} target="_blank" rel="noreferrer">
-          its privacy settings
-        </a>
-        .
-      </p>
-      {o && (
-        <p className={`hint ${o.error ? 'warn' : ''}`}>
-          <b>Credit:</b> {openrouterCredit(o)}
-          {typeof o.limit !== 'number' && !o.error ? ' (set one at openrouter.ai › Keys)' : ''}{' '}
-          <button className="btn ghost small" disabled={!!busy} onClick={() => call('credit', { credit: true })}>
-            {busy === 'credit' ? 'Checking…' : 'Check again'}
-          </button>
-        </p>
-      )}
-      <div className="local-search-key">
-        <input
-          type="password"
-          autoComplete="off"
-          placeholder={o ? `Key saved (${o.key}); paste a new one to replace it` : 'OpenRouter key (sk-or-…)'}
-          value={key}
-          onChange={(e) => setKey(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && key.trim() && !busy && call('save', { key })}
-        />
-        <button className="btn small primary" disabled={!!busy || !key.trim()} onClick={() => call('save', { key })} title="Checks the key with OpenRouter (free), then saves it">
-          {busy === 'save' ? 'Checking…' : 'Check and save'}
-        </button>
-        {o && (
-          <button className="btn ghost small" disabled={!!busy} onClick={remove}>
-            Remove
-          </button>
-        )}
-      </div>
-      {note && <p className={`hint ${note.ok ? '' : 'warn'}`}>{note.text}</p>}
-    </div>
-  );
-}
-
-/** Web search for local agents: DuckDuckGo, Brave (with a key saved right away) or off. */
-function LocalSearch({ app, value, onChange }: { app: AppState; value: Settings['localSearch']; onChange: (v: Settings['localSearch']) => void }) {
-  const [key, setKey] = useState('');
-  const [note, setNote] = useState('');
-  const [busy, setBusy] = useState(false);
-  const run = async (path: string, body: object, done: (r: any) => string) => {
-    setBusy(true);
-    setNote('');
-    try {
-      setNote(done(await api('POST', path, body)));
-    } catch (e: any) {
-      setNote(e.message);
-    } finally {
-      setBusy(false);
-    }
-  };
-  const saved = app.settings.localSearch ?? 'duckduckgo';
-  // A test result is about the choice it ran with.
-  useEffect(() => setNote(''), [value]);
-  return (
-    <div className="local-search">
-      <Field label="Web search for local and OpenRouter agents">
-        <Seg
-          value={value ?? 'duckduckgo'}
-          onChange={(v) => onChange(v as Settings['localSearch'])}
-          options={[
-            ['duckduckgo', 'DuckDuckGo'],
-            ['brave', 'Brave'],
-            ['off', 'Off'],
-          ]}
-        />
-      </Field>
-      <p className="hint">
-        Local and OpenRouter models can’t use Claude’s web search, so Chief searches for them and they read the pages with fetch_url. Searches go to {value === 'brave' ? 'Brave' : 'DuckDuckGo'}, not
-        just this Mac.
-        {value === 'brave'
-          ? ' Brave is the reliable choice; it needs a free API key from brave.com/search/api.'
-          : value === 'duckduckgo'
-            ? ' DuckDuckGo is best-effort: it isn’t made for programs and may refuse searches for a while after a burst (Chief then pauses searching for 15 minutes). For dependable search, use Brave with a free key.'
-            : ''}
-      </p>
-      {value === 'brave' && (
-        <div className="local-search-key">
-          <input
-            type="password"
-            placeholder={app.search?.braveKey ? `Brave API key (${app.search.braveKey}; leave empty to keep)` : 'Brave Search API key'}
-            value={key}
-            onChange={(e) => setKey(e.target.value)}
-          />
-          <button className="btn small" disabled={busy || !key.trim()} onClick={() => run('/search/key', { key }, () => 'Key saved.').then(() => setKey(''))}>
-            Save key
-          </button>
-          {app.search?.braveKey && (
-            <button className="btn ghost small" disabled={busy} onClick={() => run('/search/key', { off: true }, () => 'Key removed.')}>
-              Remove key
-            </button>
-          )}
-        </div>
-      )}
-      {value !== 'off' && (
-        <div className="local-search-test">
-          <button
-            className="btn ghost small"
-            disabled={busy || value !== saved}
-            title={value !== saved ? 'Save first, then test' : 'Run one search'}
-            onClick={() =>
-              run('/search/test', {}, (r) =>
-                r.results.length ? `Search works. A test search for “${r.query}” found: ${r.results.map((x: any) => x.title).join(' · ')}` : `A test search for “${r.query}” found nothing.`,
-              )
-            }
-          >
-            Test search
-          </button>
-          {value !== saved && <span className="muted">Save first, then test.</span>}
-        </div>
-      )}
-      {note && <p className="hint">{note}</p>}
-    </div>
-  );
-}
-
-/** A default-model choice: the models switched on for that provider, plus the default. */
-function ModelSelect({
-  app,
-  prefs,
-  provider,
-  value,
-  empty,
-  onChange,
-}: {
-  app: AppState;
-  prefs: Settings['models'];
-  provider: RealProvider;
-  value: string;
-  empty: string;
-  onChange: (v: string) => void;
-}) {
-  const on = enabledModels(provider, prefs, app.health);
-  const st = value ? modelState(provider, value, prefs, app.health) : 'on';
-  return (
-    <select value={value} onChange={(e) => onChange(e.target.value)}>
-      <option value="">{empty}</option>
-      {on.map((m) => (
-        <option key={m.id} value={m.id}>
-          {m.label !== m.id ? `${m.label} (${m.id})` : m.id}
-        </option>
-      ))}
-      {value && st !== 'on' && (
-        <option value={value}>
-          {value} {st === 'off' ? '(switched off)' : '(not in the list)'}
-        </option>
-      )}
-    </select>
-  );
-}
-
-function Text({ value, placeholder, onSave }: { value: string; placeholder: string; onSave: (v: string) => void }) {
-  return <input value={value} placeholder={placeholder} spellCheck={false} onChange={(e) => onSave(e.target.value)} />;
 }

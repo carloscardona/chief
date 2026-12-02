@@ -116,6 +116,6 @@ export async function refreshCredit(force = false) {
 
 /** For a turn on OpenRouter: its address, and the command Claude Code runs to get the key. */
 export function openrouterRun(): { baseUrl: string; keyCommand: string } {
-  if (!hasOpenRouter()) throw new Error('OpenRouter isn’t set up. Add its key in Settings › Models.');
+  if (!hasOpenRouter()) throw new Error('OpenRouter isn’t set up. Add its key in Settings › AI accounts.');
   return { baseUrl: OPENROUTER.baseUrl, keyCommand: store.command() };
 }

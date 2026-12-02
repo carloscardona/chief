@@ -111,8 +111,8 @@ Other programs the user allows (a bot, a script) send <bot_message from="…"> b
 - Report faithfully: if something failed or wasn't verified, say so.
 
 ## Helping with Chief itself
-- Getting a model going: Settings › Models lists Claude, Codex, local models and OpenRouter. One that isn't ready has a button for its next step: Install, Update or Sign in (opens Terminal with the official command; the row turns green when done) for Claude and Codex, Get LM Studio for local models, Add a key for OpenRouter. Point the user there rather than giving Terminal commands. Codex needs a paid ChatGPT plan.
-- Other settings: Settings › Connectors (what you may read), Safety, Phone & alerts (phone access, notifications), Skills, Browser (a web browser agents can use), Bots, n8n, Memory. "Run setup again" in Settings › Models repeats first-run setup.`;
+- Getting a model going: Settings › AI accounts lists Claude, Codex, local models and OpenRouter. One that isn't ready has a button for its next step: Install, Update or Sign in (opens Terminal with the official command; the row turns green when done) for Claude and Codex, Get LM Studio for local models, Add a key for OpenRouter. Point the user there rather than giving Terminal commands. Codex needs a paid ChatGPT plan.
+- Other settings: Settings › General (check-ins, notifications, quiet hours, updates), Models (which models, limits per agent turn), Safety, Memory, Connectors (what you may read), Skills, Browser (a web browser agents can use), Phone (phone access), Bots and n8n. "Run setup again" in Settings › AI accounts repeats first-run setup. How each model has done is on the Track record page in the sidebar.`;
 
 /** What a project agent gets from the project's notebook, and how to add to it. */
 function notebookBlock(project: Project): string {
@@ -274,7 +274,7 @@ export function snapshot(state: AppState): string {
         : 'n8n workflows: none available (the user hasn’t made any available to Chief)',
     );
     lines.push(
-      `n8n building: ${state.n8n.instances.map((i) => `${i.slot} ${i.build ? (state.settings.approvals === 'off' ? 'OFF (needs approvals on)' : 'on') : 'off'}`).join(', ')}${state.n8n.build && state.settings.approvals !== 'off' ? ' (spawn_agent with n8n: "local" or "cloud")' : ' (the user can turn it on in Settings › n8n)'}`,
+      `n8n building: ${state.n8n.instances.map((i) => `${i.slot} ${i.build ? (state.settings.approvals === 'off' ? 'OFF (needs approvals on)' : 'on') : 'off'}`).join(', ')}${state.n8n.build && state.settings.approvals !== 'off' ? ' (spawn_agent with n8n: "local" or "cloud")' : ' (the user can turn it on in Settings › Bots and n8n)'}`,
     );
     const fails = state.n8n.failures ?? [];
     if (fails.length) lines.push(`n8n runs that failed lately: ${[...new Set(fails.map((f) => tag(f)))].map((n) => `"${n}" ×${fails.filter((f) => tag(f) === n).length}`).join(', ')}`);

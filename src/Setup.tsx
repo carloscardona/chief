@@ -61,7 +61,7 @@ export function Setup({ app }: { app: AppState }) {
     go(step + 1);
   };
   const useRecommended = () => {
-    if (!accountReady && !confirm('No AI account is set up yet, so Chief can’t answer until you add one in Settings › Models. Open Chief anyway?')) return;
+    if (!accountReady && !confirm('No AI account is set up yet, so Chief can’t answer until you add one in Settings › AI accounts. Open Chief anyway?')) return;
     void finish();
   };
   const summary = setupSummary({
@@ -129,7 +129,7 @@ export function Setup({ app }: { app: AppState }) {
               <Account name="Codex" sub="Your ChatGPT plan (optional)" h={app.health.codex} kind="codex" commands={commands} />
               {!accountReady && (
                 <p className="hint warn">
-                  <TriangleAlert size={13} /> Chief can’t answer until one of these is ready. You can carry on and finish this later in Settings › Models.
+                  <TriangleAlert size={13} /> Chief can’t answer until one of these is ready. You can carry on and finish this later in Settings › AI accounts.
                 </p>
               )}
               {!ready(app.health.claude) && ready(app.health.codex) && <p className="hint">Chief will run on Codex for now. Connectors that only exist on Claude need Claude Code.</p>}

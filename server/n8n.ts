@@ -1,5 +1,5 @@
 // n8n, the automation app. The user can connect two: the one on this Mac ("local") and a hosted one
-// ("cloud", e.g. yourname.app.n8n.cloud), both set up in Settings › n8n.
+// ("cloud", e.g. yourname.app.n8n.cloud), both set up in Settings › Bots and n8n.
 // 1. Chief can run the user's n8n workflows (the ones they marked "Available in MCP" in n8n). Chief's server
 //    talks to each n8n's instance-level MCP server itself, so the access tokens never reach an
 //    agent, and a workflow set to "Asks first" only runs after their OK in the approval inbox.
@@ -267,7 +267,7 @@ const textOf = (r: any) =>
         .join('\n')
     : '';
 
-const notConnected = (slot: Slot) => new Error(`The ${slot} n8n isn’t connected. Set it up in Settings › n8n.`);
+const notConnected = (slot: Slot) => new Error(`The ${slot} n8n isn’t connected. Set it up in Settings › Bots and n8n.`);
 
 /** One MCP request inside a session. Starts (or restarts, once, after n8n restarted) the session as needed. */
 async function inSession(c: Inst | undefined, L: Live, slot: Slot, method: string, params: unknown): Promise<any> {
@@ -360,7 +360,7 @@ async function allWorkflows(force = false): Promise<N8nWorkflow[]> {
 /** A workflow Chief may use (not Off), by ref ("cloud:abc"), id or name. A name may end in
  *  "(local)" or "(cloud)"; a name on both instances needs that. */
 async function findWorkflow(ref: string) {
-  if (!connected().length) throw new Error('n8n isn’t connected. The user can connect it in Settings › n8n.');
+  if (!connected().length) throw new Error('n8n isn’t connected. The user can connect it in Settings › Bots and n8n.');
   const raw = ref.trim();
   const tagged = /^(.*?)\s*\((local|cloud)\)$/i.exec(raw);
   const onlySlot = tagged ? (tagged[2].toLowerCase() as Slot) : undefined;
@@ -581,7 +581,7 @@ export function setMode(ref: string, mode: unknown) {
   changed();
 }
 
-/** Settings › n8n › Let Chief build and fix workflows, per instance. */
+/** Settings › Bots and n8n › Let Chief build and fix workflows, per instance. */
 export function setBuild(slot: Slot, on: boolean) {
   const c = config.instances[slot];
   if (!c?.url) throw new Error(`Connect the ${slot} n8n first.`);

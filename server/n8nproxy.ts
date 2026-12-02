@@ -86,7 +86,7 @@ const told = (r: any, note?: string) => (note && r && Array.isArray(r.content) ?
 
 /** One tools/call from an agent. */
 async function callFor(agent: Agent, slot: Slot, name: string, args: any) {
-  if (!buildEnabled(slot)) return fail(`Building n8n workflows on the ${slot} n8n is switched off in Chief’s Settings › n8n.`);
+  if (!buildEnabled(slot)) return fail(`Building n8n workflows on the ${slot} n8n is switched off in Chief’s Settings › Bots and n8n.`);
   if (!allowedTool(name)) return fail(`${name} isn’t available to Chief’s agents.`);
   const id = String(args?.workflowId ?? '');
   // Approvals say which n8n when both are connected.

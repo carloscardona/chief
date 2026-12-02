@@ -233,7 +233,7 @@ const day = (t: number) => (new Date(t).toDateString() === new Date().toDateStri
 function keptNote(app: AppState): string {
   const look = app.connectorLook;
   if (!look?.keptFrom || look.claudeAi) return '';
-  return `At ${clock(look.at)}, Claude Code didn’t list your claude.ai connectors, so these are the ones it listed at ${day(look.keptFrom)}. If a Claude agent can’t use one, sign in to Claude again (Settings › Models), then press Look again.`;
+  return `At ${clock(look.at)}, Claude Code didn’t list your claude.ai connectors, so these are the ones it listed at ${day(look.keptFrom)}. If a Claude agent can’t use one, sign in to Claude again (Settings › AI accounts), then press Look again.`;
 }
 
 /** Why the list is empty, from what the last look found. */

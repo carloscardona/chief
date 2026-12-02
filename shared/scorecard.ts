@@ -1,6 +1,6 @@
 // The track record: how each model did on each kind of job, from the outcomes Chief keeps (one per
 // worker) and the verdicts the user or Chief gave. Chief sees it in its snapshot when it picks a
-// model for a new worker; the user sees it in Settings › Models. Every job counts with its grade
+// model for a new worker; the user sees it on the Track record page. Every job counts with its grade
 // (shared/grades.ts): a verdict if someone gave one, else what happened to the job.
 import type { JobKind, Outcome } from './types.ts';
 import { gradeOf } from './grades.ts';

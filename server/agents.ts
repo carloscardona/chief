@@ -940,7 +940,7 @@ function startTurn(agent: Agent, message: string, retried = false) {
     );
   }
   if (agent.provider === 'openrouter' && !hasOpenRouter())
-    return failBeforeStart(agent, 'OpenRouter isn’t set up (Settings › Models), so this can’t run there. Add its key, or run it on another provider.');
+    return failBeforeStart(agent, 'OpenRouter isn’t set up (Settings › AI accounts), so this can’t run there. Add its key, or run it on another provider.');
   if (!prep.length) launch();
   else {
     // The turn is taken from now on, though its process starts only once the prep is done:
