@@ -20,7 +20,7 @@ const CHOICES: [Mode, string, string][] = [
 const fmtBytes = (n?: number) => (n == null ? '' : n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${Math.round(n / 1e6)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`);
 const LABEL = { remove: 'Removed', keep: 'Kept', save: 'Saved' };
 
-/** Settings › Safety › Remove Chief: what goes and what stays, picked by the user, then a yes on the Mac's screen. */
+/** Settings › General › Remove Chief: what goes and what stays, picked by the user, then a yes on the Mac's screen. */
 export function RemoveChief() {
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<Mode>('keep');

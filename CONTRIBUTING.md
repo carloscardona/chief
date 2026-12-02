@@ -3,6 +3,17 @@
 Thanks for helping. Chief is a personal agent harness that runs on your own Mac and your own
 subscriptions, so the bar is simple: it has to stay safe to leave running, and easy to understand.
 
+## Where to start
+
+- **See it first.** `npm install && npm run demo` runs Chief with simulated agents: no subscription,
+  no usage, no setup. Open the link it prints. Most interface work can be done this way.
+- **Pick an issue.** Issues labelled
+  [good first issue](https://github.com/carloscardona/chief/issues?q=is%3Aopen+label%3A%22good+first+issue%22)
+  are small and self-contained; [help wanted](https://github.com/carloscardona/chief/issues?q=is%3Aopen+label%3A%22help+wanted%22)
+  ones are bigger. Say in the issue that you're on it, so two people don't do the same work.
+- **Not sure?** Ask in [Discussions](https://github.com/carloscardona/chief/discussions) before
+  writing a big change. A short note about the approach saves a rewrite.
+
 ## Getting set up
 
 ```bash

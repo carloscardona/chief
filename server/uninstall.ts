@@ -1,4 +1,4 @@
-// Removing Chief from this Mac (Settings › Safety › Remove Chief). Dragging the app to the Trash
+// Removing Chief from this Mac (Settings › General › Remove Chief). Dragging the app to the Trash
 // leaves a lot behind: a login item, phone access through Tailscale, secrets in the Keychain, and
 // Chief's folders. This undoes what Chief set up, in three ways the user picks from:
 //   - keep:     remove the app and everything it runs or exposes, keep your data for a reinstall;

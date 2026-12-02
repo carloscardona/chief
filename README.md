@@ -9,21 +9,34 @@ against the subscriptions those are signed in with. There are no API keys.
 
 https://github.com/user-attachments/assets/b33cc8a8-238c-4af9-9605-dec1d3ae849c
 
+![Chief with two projects: the chat on the left, and Mission control on the right showing four agents at work](docs/images/mission-control.jpg)
+
 **What makes it different:**
 - **Your subscriptions, not API bills.** When one runs out, the work moves to another (Claude ↔
   Codex, or a free local model), with a structured handoff.
 - **Risky steps wait for you.** Pushing code, sending email, deleting outside the project: the
   agent pauses, and you approve, decline or edit the step first. These rules are enforced in code,
   not just requested in a prompt.
+- **You see everything.** Every agent streams what it does, live: searches, files, commands, its
+  own plan. Open one to read it all, message it, or stop it.
+- **It keeps score.** Every job gets a grade, and a monthly report card shows, per kind of job,
+  whether results and cost got better. Chief uses it to pick models.
 - **It stays on your Mac.** Its data lives in `~/.chief`, its tokens in the macOS Keychain, and
-  you reach it from your phone over your own Tailscale network.
+  you reach it from your phone over your own Tailscale network. Nothing is sent anywhere else.
+
+![An agent's panel: its plan, each step it took, its report, and buttons to rate the result](docs/images/agent-panel.jpg)
 
 **Status:** early. It's one person's daily tool, made open for others to use and improve. Expect
-rough edges, and see [CONTRIBUTING.md](CONTRIBUTING.md) to help.
+rough edges. Ideas and questions go in [Discussions](https://github.com/carloscardona/chief/discussions);
+to help, see [CONTRIBUTING.md](CONTRIBUTING.md) and the
+[good first issues](https://github.com/carloscardona/chief/issues?q=is%3Aopen+label%3A%22good+first+issue%22).
 
 **You'll need:** a Mac with Apple silicon and a Claude subscription (Pro or Max) or a ChatGPT
 plan. Optional: [LM Studio](https://lmstudio.ai) for local models, Tailscale for your phone, n8n
 for automations.
+
+**Just looking?** `npm install && npm run demo` runs Chief from source with simulated agents: no
+subscription, no usage, and its data in a folder of its own (`.chief-demo`). Open the link it prints.
 
 ## Install
 
@@ -697,7 +710,7 @@ Project folders themselves aren't copied. `README.txt` in each backup says how t
 
 ## Removing Chief
 
-**Settings › Safety › Remove Chief** takes Chief off this Mac properly. Dragging the app to the Trash would leave things behind, some of them still running. Pick what to keep:
+**Settings › General › Remove Chief** takes Chief off this Mac properly. Dragging the app to the Trash would leave things behind, some of them still running. Pick what to keep:
 
 - **Remove the app, keep my data:** reinstall later and pick up where you left off.
 - **Remove everything, save a takeaway:** first copies your playbooks, skills, chats, memory, projects and track record to `~/Downloads/Chief takeaway <date>/`, with a note on what's what.
