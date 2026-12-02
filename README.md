@@ -1,11 +1,17 @@
 # Chief
 
-A personal project-manager agent. You talk to one agent — Chief — about anything you're working on.
-It breaks the work into tasks, spawns worker agents to do it, follows up when they finish, and reports
-back. You watch every agent and task live in one place instead of juggling threads.
+Your AI chief of staff, on your Mac. You talk to Chief about anything you're working on. It turns the
+work into tasks, runs a team of agents on them, follows up when they finish, checks in, and asks
+before anything risky. You watch every agent live in one place.
 
-Agents run through the **Claude Code** and **OpenAI Codex** command-line tools, so usage counts
-against the subscriptions those are signed in with. There are no API keys.
+**It works with what you already have:**
+- **Your AI subscriptions and models:** Claude Code and Codex on the subscriptions you already pay
+  for, free local models in LM Studio, and hundreds of others through OpenRouter, with your own key
+  and a cost limit.
+- **n8n:** Chief runs your workflows (with your OK unless you allow a workflow to run without
+  asking), and can build and fix workflows for you.
+- **Other agents and bots:** they get their own key, send Chief work, and receive the result when
+  it's done, by checking back or through a webhook.
 
 https://github.com/user-attachments/assets/b33cc8a8-238c-4af9-9605-dec1d3ae849c
 
