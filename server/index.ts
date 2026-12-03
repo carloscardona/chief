@@ -41,6 +41,7 @@ import { filesRouter } from './files.ts';
 import { callTool, contextSize, mcpHandler, toolsVersion, warnIfLarge, workerMcpHandler } from './tools.ts';
 import { isAction, newlyReady, openInTerminal, shownActions } from './setup.ts';
 import { checkHealth, childEnv, killAll, killAllNow, testModel } from './providers.ts';
+import { applyUsageReserve } from './usage.ts';
 import { forgetOldPlanKey, hasOpenRouter, openrouterModels, openrouterRun, publishOpenRouter, refreshCredit, refreshOpenRouterModels, removeOpenRouter, saveOpenRouterKey } from './openrouter.ts';
 import { publishSearch, saveBraveKey, searchWeb } from './search.ts';
 import { startBackups } from './backup.ts';
@@ -664,6 +665,7 @@ app.post(
       // Work held for a provider that's back can go; work for one just paused moves on its next start.
       setImmediate(() => retryLimited());
     }
+    applyUsageReserve(b, s);
     if (['cloud', 'any', 'off'].includes(b.fallback) && b.fallback !== s.fallback) {
       s.fallback = b.fallback;
       // Held work may be able to move now.

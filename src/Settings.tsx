@@ -61,6 +61,7 @@ const LABEL: Partial<Record<keyof Settings, string>> = {
   checkUpdates: 'Look for new versions',
   maxConcurrentAgents: 'Agents working at once',
   fallback: 'When a subscription runs out',
+  usageReserve: 'Before a subscription runs out',
   autonomy: 'How much agents may do',
   approvals: 'Ask before risky steps',
   approvalTimeoutMin: 'Skip unanswered steps after',
@@ -82,6 +83,7 @@ const SECTION_OF: Partial<Record<keyof Settings, Section>> = {
   maxConcurrentAgents: 'models',
   resumeAfterRestart: 'models',
   fallback: 'accounts',
+  usageReserve: 'accounts',
   autonomy: 'safety',
   approvals: 'safety',
   approvalTimeoutMin: 'safety',
@@ -113,6 +115,7 @@ function show(k: keyof Settings, v: unknown): string {
     scheduled: 'Scheduled',
   };
   if (k === 'fallback' && v === 'off') return 'Wait for the reset';
+  if (k === 'usageReserve') return Number(v) ? `Move work at ${v}%` : 'Only when it runs out';
   if (k === 'approvals' && v === 'off') return 'Don’t ask';
   if (k === 'checkUpdates') return v ? 'Once a day' : 'Off';
   if (k === 'uploadLimitMb') return `${v} MB`;

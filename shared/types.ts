@@ -638,6 +638,9 @@ export interface Settings {
   /** When Claude or Codex hits its usage limit. cloud: move the work to the other one.
    *  any: also to the local model. off: wait for the limit to reset. */
   fallback: 'cloud' | 'any' | 'off';
+  /** Move new work off a subscription once this much of a usage window is used (percent), so it
+   *  doesn't run out mid-job. 0: only when it's used up. Follows `fallback` for where work goes. */
+  usageReserve: number;
   /** Providers the user paused: no new work goes to them until they unpause. */
   paused: Partial<Record<RealProvider, boolean>>;
   /** Daily check-ins: Chief reviews everything and tells you what needs you. Times are HH:MM, local. */
@@ -691,6 +694,24 @@ export interface ProviderLimit {
   kind?: string;
   /** False when the message gave no reset time and `until` is a guess. */
   known: boolean;
+}
+
+/** One of a subscription's usage windows, as the provider last reported it (shared/usage.ts). */
+export interface UsageWindow {
+  /** five_hour, seven_day, seven_day_opus… (Claude), or the window's length (Codex: 300 or 10080 minutes). */
+  kind: string;
+  /** Share of the window used, 0–100. Unknown when the provider only said it's fine. */
+  usedPct?: number;
+  resetsAt?: number;
+  /** The provider itself warned that this window is nearly used up. */
+  warning?: boolean;
+}
+
+/** What Chief last heard about a subscription's usage. */
+export interface ProviderUsage {
+  windows: UsageWindow[];
+  /** When it was reported. */
+  at: number;
 }
 
 export interface ProviderHealth {
@@ -864,6 +885,8 @@ export interface AppState {
   n8nOutbox: N8nDelivery[];
   /** Providers whose usage limit is used up right now. */
   limits: Partial<Record<RealProvider, ProviderLimit>>;
+  /** How much of each subscription's usage windows is used, as Claude Code and Codex last reported it. */
+  usage: Partial<Record<RealProvider, ProviderUsage>>;
   memory: string[];
   /** Web search for local agents: whether a Brave key is saved (never the key itself). */
   search: { braveKey: string | null };

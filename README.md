@@ -428,6 +428,14 @@ Claude and Codex subscriptions have usage limits (Claude's 5-hour and weekly win
 
 Mission control shows a banner while a limit is in effect; **Try now** forgets it and starts whatever was waiting. Settings › *When a subscription hits its usage limit* also offers falling back to the local model. You get one notification when a limit is reached.
 
+**Before it runs out.** Chief also keeps track of how much of each plan is used, so work moves before a plan is empty rather than partway through a job:
+
+- **Claude** says how full its 5-hour and weekly windows are while it works (Claude Code's `rate_limit_event`). It gives a percentage once a window passes one of its warning thresholds; below that Chief only knows the window is fine.
+- **Codex** writes the share used of its 5-hour and weekly windows to its session file (`~/.codex/sessions/…`) after each answer; Chief reads it after each Codex turn.
+- **OpenRouter** shows how much of the key's credit limit is spent, if the key has one.
+
+The sidebar shows the fullest window ("62% used"), and Settings › AI accounts lists each one. Once a window passes the point set in Settings › *Before a subscription runs out* (90% by default; 80%, or only when it runs out), new agents and Chief's next reply start on another provider, following the fallback setting above (so nothing moves early with **Wait for the reset**). Agents already working stay where they are, and Chief goes back when the window resets. Chief's own brief lists the figures, so it can put a long job where there's room.
+
 **Follow-ups, continue or fresh.** When Chief messages a worker again (`message_agent`), it normally continues the same conversation. If that conversation got long or went off track, Chief can send it with mode `fresh`: the agent starts a new conversation with just its brief, its earlier report and the follow-up, and the files from before are still in the folder.
 
 Tests: `npx tsx server/limits.test.ts` (parsing), `npx tsx server/handoff.test.ts` (the handoff and fresh follow-ups, with stand-in `claude` and `codex` commands).

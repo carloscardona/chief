@@ -4,6 +4,7 @@ import type { AppState, Settings } from '../shared/types';
 import { api } from './store';
 import { Field } from './bits';
 import { ProviderRows } from './ProviderRows';
+import { UsageReserve } from './UsageReserve';
 import { OPENROUTER } from '../shared/openrouter';
 
 const FALLBACK: { id: Settings['fallback']; title: string; body: string }[] = [
@@ -69,6 +70,7 @@ export function AccountSettings({ app, s, save, onClose }: { app: AppState; s: S
             An agent that moves starts a fresh conversation on the other provider, in the same folder, and is told to check what’s already done. Chief itself moves too, with the recent chat, and goes
             back to {s.pmProvider === 'codex' ? 'Codex' : s.pmProvider === 'local' ? 'the local model' : s.pmProvider === 'openrouter' ? 'OpenRouter' : 'Claude'} once the limit resets.
           </p>
+          <UsageReserve s={s} save={save} />
         </>
       )}
     </>

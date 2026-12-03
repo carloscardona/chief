@@ -2,6 +2,7 @@ import { ALL_PROVIDERS, enabledModels } from '../shared/models.ts';
 import { fmtUsd, summarize } from '../shared/spending.ts';
 import { scorecard, trackRecordLine } from '../shared/scorecard.ts';
 import { fmtSize } from '../shared/format.ts';
+import { usageText, windowsFor } from '../shared/usage.ts';
 import type { Agent, AppState, Attachment, BotMessage, Project, RealProvider } from '../shared/types.ts';
 import { describeRepeat, fmtWhen } from '../shared/describe.ts';
 import { state as appState } from './store.ts';
@@ -229,6 +230,14 @@ export function snapshot(state: AppState): string {
   if (Object.values(state.limits ?? {}).some((l) => l && l.until > Date.now()))
     lines.push(
       `usage limits: ${state.settings.fallback === 'off' ? 'fallback is OFF: work for a provider that reached its limit waits for the reset' : `work for a provider that reached its limit moves automatically to ${state.settings.fallback === 'any' ? 'another provider (Claude ↔ Codex, else local)' : 'the other cloud provider (Claude ↔ Codex)'}; agents with a Claude-only connector or n8n access wait for Claude`}. You can still spawn on any provider; Chief reroutes it.`,
+    );
+  // How full each plan is, so Chief can pick a provider with room for a long job.
+  const used = (['claude', 'codex', 'openrouter'] as const)
+    .map((p) => usageText(windowsFor(state, p)) && `${p === 'claude' ? 'Claude' : p === 'codex' ? 'Codex' : 'OpenRouter'} ${usageText(windowsFor(state, p))}`)
+    .filter(Boolean);
+  if (used.length)
+    lines.push(
+      `subscription usage: ${used.join('; ')}.${state.settings.usageReserve ? ` New work moves off a plan once a window is ${state.settings.usageReserve}% used.` : ''} Prefer a provider with room for long jobs.`,
     );
   const record = trackRecordLine(scorecard(state.outcomes));
   if (record) lines.push(record);
