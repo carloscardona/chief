@@ -12,7 +12,7 @@ import { addEvent, changed, chatId, state, uid } from './store.ts';
 import { notify } from './notify.ts';
 import { describeSource, read } from './watches.ts';
 import { askCheapestJson } from './oneShot.ts';
-import { DAY_NAMES, fmtValue as fmt, isMet, kindOf, targetText, trendText, weekOf } from '../shared/goals.ts';
+import { DAY_NAMES, fmtValue as fmt, goalTotals, isMet, kindOf, targetText, totalsText, trendText, weekOf } from '../shared/goals.ts';
 
 export { isMet, targetText, trendText, weekOf };
 
@@ -279,6 +279,7 @@ export function describeGoal(g: Goal) {
     plan_day: DAY_NAMES[g.planDay],
     plan: g.plan ? { week: g.plan.week, status: g.plan.status, steps: g.plan.steps } : undefined,
     budget: `${g.week.jobs} of ${g.budget.jobsPerWeek} jobs used this week${g.budget.usdPerWeek ? `, $${g.week.usd.toFixed(2)} of $${g.budget.usdPerWeek} on paid models` : ', no paid models'}`,
+    so_far: totalsText(goalTotals(g, state.outcomes, state.agents)),
     project: project ? `${project.id} "${project.name}"` : undefined,
     problem: g.lastProblem,
   };
