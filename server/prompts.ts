@@ -188,7 +188,8 @@ function hostedLine(state: AppState, id: HostedId): string {
   if (!o) return ' (not set up)';
   const left =
     typeof o.remaining === 'number' ? `$${o.remaining.toFixed(2)} credit left on the key` : typeof o.usage === 'number' ? `$${o.usage.toFixed(2)} spent so far, no limit on the key` : 'credit unknown';
-  return ` (PAY PER USE: every request spends the user's credit; ${left}. Use it only when the user asks for ${HOSTED[id].name} or for a model only it has. Prefer cheap models, say the model's price in why_model, and never move work there to save other usage; prices are in the model notes below)`;
+  const about = o.billedIn ? `, about: charged in ${o.billedIn}` : '';
+  return ` (PAY PER USE: every request spends the user's credit; ${left}${about}. Use it only when the user asks for ${HOSTED[id].name} or for a model only it has. Prefer cheap models, say the model's price in why_model, and never move work there to save other usage; prices are in the model notes below)`;
 }
 
 /** What Chief reads after a message that came with files: where they are and how to look at them. */

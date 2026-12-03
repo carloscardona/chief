@@ -9,6 +9,12 @@ const usd = (n: number) => `$${n < 10 ? n.toFixed(2) : n.toFixed(0)}`;
 export function hostedCredit(o: HostedKeyState | null | undefined): string {
   if (!o) return '';
   if (o.error) return `Credit unknown: ${o.error}`;
+  // Charged in another currency: the dollar amounts are converted at the day's rate.
+  if (o.billedIn) return `about ${dollars(o)} (charged in ${o.billedIn})`;
+  return dollars(o);
+}
+
+function dollars(o: HostedKeyState): string {
   if (typeof o.remaining === 'number') return `${usd(o.remaining)} left of the key’s ${usd(o.limit ?? 0)} limit`;
   if (typeof o.usage === 'number') return `${usd(o.usage)} spent · no limit on this key`;
   return 'Key saved';
@@ -37,8 +43,8 @@ function Intro({ id }: { id: HostedId }) {
         example only in the EU), and only the models it allows are listed.
       </p>
       <p className="hint">
-        Make a key at {link(h.keysPage, h.keyWhere)} in a workspace whose currency is <b>US dollars</b> (Chief counts in dollars), and give the key a <b>hard spend cap</b>: that’s the surest cap on
-        what Chief can spend. Where requests may run is set in {link(h.privacyPage, 'the workspace’s policy')}.
+        Make a key at {link(h.keysPage, h.keyWhere)} and give it a <b>hard spend cap</b>: that’s the surest cap on what Chief can spend. Chief counts in US dollars; a workspace that pays in another
+        currency is shown in dollars at the day’s rate, so those amounts are approximate. Where requests may run is set in {link(h.privacyPage, 'the workspace’s policy')}.
       </p>
     </>
   );

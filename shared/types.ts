@@ -944,4 +944,6 @@ export interface HostedKeyState {
   free?: boolean;
   checkedAt?: number;
   error?: string;
+  /** Charged in another currency: the amounts are converted, so approximate. */
+  billedIn?: string;
 }

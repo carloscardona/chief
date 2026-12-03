@@ -159,8 +159,10 @@ in Settings › AI accounts.
   everything else. A usage limit never moves work there. Each turn is priced at the provider's rates
   and stopped at the cost limit per turn (Settings › Models), and a goal doesn't spend unless you allow
   a weekly amount.
-- **Stav in US dollars:** Chief counts money in dollars, so a Stav key has to come from a workspace
-  whose currency is USD. A key from another workspace is refused with that reason.
+- **Stav in US dollars:** Chief counts money in dollars and asks Stav for prices and credit in
+  dollars. A workspace that pays in another currency (NOK, EUR…) still works: Stav converts at the
+  day's rate, and Chief shows the credit as approximate, with the currency it's charged in. The
+  key's cap at Stav is in the workspace's own currency.
 
 Each provider is one entry in `shared/hosted.ts`; `server/hosted.ts` keeps its key, credit and model
 list. Tests: `server/hosted.test.ts`.

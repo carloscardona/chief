@@ -243,6 +243,9 @@ t('Stav: price and context in the note', sm[0].price?.in === 6e-7 && sm[0].price
 t('Stav: a broken list gives nothing', parseStavModels({ nope: 1 }).length === 0);
 const credit = HOSTED.stav.parseCredit({ data: { usage: 3.4, limit: 50, limit_remaining: 46.6, stav_currency: 'USD' } });
 t('Stav: the key’s cap and spend', credit.limit === 50 && credit.remaining === 46.6 && credit.usage === 3.4 && credit.free === false, credit);
+const nok = HOSTED.stav.parseCredit({ data: { usage: 0.9, limit: 4.5, limit_remaining: 3.6, stav_currency: 'USD', stav_billing: { currency: 'NOK', usage: 10, limit: 50, limit_remaining: 40 } } });
+t('Stav: a NOK workspace works, in dollars, marked as converted', nok.limit === 4.5 && nok.remaining === 3.6 && nok.billedIn === 'NOK', nok);
+t('Stav: a USD workspace is not marked as converted', credit.billedIn === undefined);
 t('Stav: no cap means no limit', HOSTED.stav.parseCredit({ data: { usage: 1, limit: null, limit_remaining: null, stav_currency: 'USD' } }).limit === null);
 let eur = '';
 try {
@@ -269,7 +272,7 @@ globalThis.fetch = (async (url: any, init: any) => {
 }) as typeof fetch;
 const n = await stav.refreshModels(true);
 globalThis.fetch = realFetch;
-t('Stav: the model list is asked for with the key', n === 1 && (asked as any)?.url === 'https://api.stav.ai/v1/models' && (asked as any)?.auth === `Bearer ${SKEY}`, asked);
+t('Stav: the model list is asked for with the key', n === 1 && (asked as any)?.url === 'https://api.stav.ai/v1/models?currency=USD' && (asked as any)?.auth === `Bearer ${SKEY}`, asked);
 t('Stav: turns are priced from its own list', stav.priceOf('zai-org/glm-5-2')?.out === 2.2e-6 && stav.priceOf('google/gemini-4-neon') === undefined);
 const sEnv = hostedEnv({ model: 'zai-org/glm-5-2', hosted: stav.run() });
 t('Stav env: its address, no Anthropic key, the key not in it', sEnv.ANTHROPIC_BASE_URL === 'https://api.stav.ai' && !('ANTHROPIC_API_KEY' in sEnv) && !Object.values(sEnv).includes(SKEY));

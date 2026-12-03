@@ -31,6 +31,9 @@ export interface HostedCredit {
   free?: boolean;
   checkedAt?: number;
   error?: string;
+  /** The currency the provider charges in, when it isn't US dollars: the amounts above are then
+   *  converted, so approximate. */
+  billedIn?: string;
 }
 
 export interface HostedInfo {
@@ -145,9 +148,10 @@ export const HOSTED: Record<HostedId, HostedInfo> = {
     id: 'stav',
     name: 'Stav',
     baseUrl: 'https://api.stav.ai',
-    modelsUrl: 'https://api.stav.ai/v1/models',
+    // Prices and credit in US dollars, whatever currency the workspace pays in.
+    modelsUrl: 'https://api.stav.ai/v1/models?currency=USD',
     modelsNeedKey: true,
-    keyUrl: 'https://api.stav.ai/v1/key',
+    keyUrl: 'https://api.stav.ai/v1/key?currency=USD',
     keysPage: 'https://stav.ai/app/connect/api-keys',
     keyWhere: 'stav.ai › API keys',
     keyPlaceholder: 'Stav key (sk_stav_live_…)',
@@ -157,9 +161,11 @@ export const HOSTED: Record<HostedId, HostedInfo> = {
     parseCredit: (json) => {
       const d = (json as any)?.data ?? {};
       const currency = typeof d.stav_currency === 'string' ? d.stav_currency : 'USD';
-      // Chief counts money in US dollars: a key that pays in another currency would be priced wrong.
-      if (currency !== 'USD') throw new Error(`Chief counts in US dollars, and this key’s Stav workspace pays in ${currency}. Use a key from a workspace whose currency is USD.`);
-      return { usage: amount(d.usage) ?? 0, limit: amount(d.limit), remaining: amount(d.limit_remaining), free: false };
+      // Chief counts money in US dollars. Stav converts when asked; if it answers in another
+      // currency anyway, the amounts would be read wrong.
+      if (currency !== 'USD') throw new Error(`Chief counts in US dollars, and Stav answered in ${currency}. Try again later, or use a key from a workspace whose currency is USD.`);
+      const billed = typeof d.stav_billing?.currency === 'string' && d.stav_billing.currency !== 'USD' ? d.stav_billing.currency : undefined;
+      return { usage: amount(d.usage) ?? 0, limit: amount(d.limit), remaining: amount(d.limit_remaining), free: false, billedIn: billed };
     },
   },
 };
