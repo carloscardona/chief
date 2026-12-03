@@ -133,6 +133,25 @@ t('bare, key from apiKeyHelper', w.includes('--bare') && JSON.parse(after('--set
 t('no Claude Code budget (Chief prices OpenRouter turns itself)', !w.some((a) => a.startsWith('--max-budget-usd')));
 t('a model id with a slash is passed as is', w.includes('--model=google/gemini-4-neon'));
 t('Chief’s rules judge permissions', after('--permission-mode') === 'acceptEdits');
+// Chief itself on a gateway: no web search of its own, so it gets the same read-only tools as its agents.
+const webUrl = 'http://127.0.0.1:1/mcp/web-token';
+const pmArgs = (o: any) => claudeArgs({ ...base, role: 'pm', mcpUrl: 'http://127.0.0.1:1/mcp', hosted: run, ...o });
+const pa = pmArgs({ webMcpUrl: webUrl });
+const pmAfter = (flag: string) => pa[pa.indexOf(flag) + 1];
+t(
+  'Chief on a gateway gets web search and page reading',
+  JSON.parse(pmAfter('--mcp-config')).mcpServers.web?.url === webUrl && /mcp__web__search_web/.test(pmAfter('--allowedTools')) && /mcp__web__fetch_url/.test(pmAfter('--allowedTools')),
+);
+t('…and still only reads files (no Bash or Edit)', pmAfter('--tools') === 'Read');
+const pl = pmArgs({ provider: 'local', hosted: undefined, localBaseUrl: 'http://localhost:1234', webMcpUrl: webUrl });
+t('Chief on a local model gets them too', JSON.parse(pl[pl.indexOf('--mcp-config') + 1]).mcpServers.web?.url === webUrl);
+const pc = pmArgs({ provider: 'claude', hosted: undefined, webMcpUrl: webUrl });
+t('Chief on Claude keeps its own web search, not these', !pc.join(' ').includes(webUrl) && /WebSearch/.test(pc[pc.indexOf('--tools') + 1]));
+const { PM_SYSTEM } = await import('./prompts.ts');
+t(
+  'Chief is told it can look up a quick fact itself, without the browser',
+  /search_web and fetch_url on any other model/.test(PM_SYSTEM) && /don't ask the user to turn the browser on/.test(PM_SYSTEM),
+);
 const env = hostedEnv({ model: 'google/gemini-4-neon', hosted: run });
 t('env: OpenRouter’s address, no Anthropic key, the key not in it', env.ANTHROPIC_BASE_URL === 'https://openrouter.ai/api' && !('ANTHROPIC_API_KEY' in env) && !Object.values(env).includes(KEY));
 

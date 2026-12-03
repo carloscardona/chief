@@ -161,8 +161,13 @@ export function claudeArgs(o: TurnOpts): string[] {
   if (o.role === 'pm') {
     // The PM only delegates: it gets Chief's tools, read-only built-ins and whatever connectors
     // it was granted (read-only), and none of the user's plugins or hooks.
-    const own = { chief: { type: 'http', url: o.mcpUrl }, ...conn };
-    const c = other ? { args: ['--strict-mcp-config', '--mcp-config', JSON.stringify({ mcpServers: own })], allowed: [], granted: [] } : claudeConnectorArgs(own, o.access ?? []);
+    // On a local or gateway model Chief has no web search of its own (Claude's is served by
+    // Anthropic), so it gets the same read-only search and page reading its agents get.
+    const web = other && o.webMcpUrl ? { web: { type: 'http', url: o.webMcpUrl } } : {};
+    const own = { chief: { type: 'http', url: o.mcpUrl }, ...web, ...conn };
+    const c = other
+      ? { args: ['--strict-mcp-config', '--mcp-config', JSON.stringify({ mcpServers: own })], allowed: 'web' in web ? ['mcp__web__fetch_url', 'mcp__web__search_web'] : [], granted: [] }
+      : claudeConnectorArgs(own, o.access ?? []);
     // Claude-account connectors only load with the user's own settings. When the PM has some, load
     // those settings but turn off hooks and skills; their plugins' tools are already disallowed.
     const settings = c.granted.length ? ['--setting-sources', 'user', '--settings', JSON.stringify({ disableAllHooks: true }), '--disable-slash-commands'] : ['--setting-sources', ''];
