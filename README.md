@@ -13,7 +13,9 @@ before anything risky. You watch every agent live in one place.
 - **Other agents and bots:** they get their own key, send Chief work, and receive the result when
   it's done, by checking back or through a webhook.
 
-https://github.com/user-attachments/assets/b33cc8a8-238c-4af9-9605-dec1d3ae849c
+
+https://github.com/user-attachments/assets/99b60dd8-c450-4904-a7df-2aac4188a6ff
+
 
 ![Chief with two projects: the chat on the left, and Mission control on the right showing four agents at work](docs/images/mission-control.jpg)
 
