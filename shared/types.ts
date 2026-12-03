@@ -478,6 +478,8 @@ export interface Outcome {
   projectId?: string;
   /** The task it worked on, to tell when a later job redid it. */
   taskId?: string;
+  /** The goal it worked toward (missing on outcomes from before 0.1.26). */
+  goalId?: string;
   kind: JobKind;
   provider: Provider;
   model: string;
