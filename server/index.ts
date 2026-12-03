@@ -6,6 +6,7 @@ import express from 'express';
 import type { AgentEvent, Device, RealProvider } from '../shared/types.ts';
 import { ALL_PROVIDERS, cleanModelPrefs, resetOffDefaults, validModelId } from '../shared/models.ts';
 import { addEvent, bus, changed, flush, loadProblem, readEvents, state, HOME } from './store.ts';
+import { keepLogTrimmed } from './serverLog.ts';
 import { botRoutes, newKey, turnOff } from './bot.ts';
 import { removeWebhook, saveWebhook, testWebhook } from './webhook.ts';
 import { deletePlaybook, markReviewed, playbookFile, writePlaybookFile } from './playbooks.ts';
@@ -1033,6 +1034,9 @@ if (prod) {
 // This launch's key: from the Mac app, on the server's input, or made here and shown as a link.
 const keyFromApp = process.env.CHIEF_MAC_APP === '1' && !process.stdin.isTTY ? await readKeyFromInput(process.stdin) : '';
 setUiKey(keyFromApp || newUiKey());
+
+// ~/.chief/logs/chief.log, where the Mac app and the login item send this output, stays bounded.
+keepLogTrimmed(HOME);
 
 server.listen(PORT, HOST, () => {
   if (loadProblem) {

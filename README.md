@@ -245,6 +245,12 @@ PostToolUse hook adds the note. Tests are in `server/approvalEdit.test.ts`.
 
 The app is signed for this Mac only. If you don't use the app, `npm run autostart` still installs the old background service. Don't run both.
 
+**Logs.** The app and the background service both write the server's output to
+`~/.chief/logs/chief.log` (**Open Logs** in the menu, or `npm run logs`). It doesn't grow past
+about 20 MB: when it does, Chief moves the last 20 MB of it to `chief.log.1` (the previous one
+becomes `chief.log.2`; older ones are deleted) and starts the log again, so the logs never take more
+than about 60 MB. Chief checks when it starts and every 10 minutes. Tests: `server/serverLog.test.ts`.
+
 ## Check-ins
 
 Every morning at 8:00 by default (Settings › General › Check-ins: off, morning, or morning and evening, at times you pick), Chief looks over everything:
@@ -760,6 +766,7 @@ The screen lists what goes and what stays, with sizes, before anything happens, 
 | `server/goals.ts`, `server/goalTools.ts` | Goals: the model, reading the measure, and Chief's goal tools; with `goals.test.ts` |
 | `server/goalPlans.ts` | A goal's week: the plan you approve, and which jobs may start; with `goalPlans.test.ts` |
 | `server/uninstall.ts`, `src/RemoveChief.tsx` | Removing Chief from the Mac: what goes and what stays |
+| `server/serverLog.ts`, `mac/Sources/Chief/LogFile.swift` | Keeps `~/.chief/logs/chief.log` under 20 MB; with `serverLog.test.ts` |
 | `shared/goals.ts`, `src/Goals.tsx` | How a goal reads (target, trend, week), and the Goals page |
 | `shared/grades.ts`, `shared/scorecard.ts`, `src/ReportCard.tsx` | Every job's grade, the monthly report card, and the track record Chief picks models from |
 | `server/skills.ts` | Skills: gathered from this Mac, GitHub or an upload, reviewed, and listed for the agents allowed to use them |

@@ -125,9 +125,7 @@ final class ServerProcess {
         guard let (node, args) = command() else { return }
 
         try? FileManager.default.createDirectory(atPath: Config.home + "/logs", withIntermediateDirectories: true)
-        if !FileManager.default.fileExists(atPath: Config.logFile) { FileManager.default.createFile(atPath: Config.logFile, contents: nil) }
-        log = FileHandle(forWritingAtPath: Config.logFile)
-        log?.seekToEndOfFile()
+        log = LogFile.open(Config.logFile)
 
         let p = Process()
         p.executableURL = URL(fileURLWithPath: node)
