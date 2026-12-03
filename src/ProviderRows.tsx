@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { ExternalLink, KeyRound, Terminal } from 'lucide-react';
 import type { AppState, ProviderHealth, Settings } from '../shared/types';
 import { api } from './store';
+import { usageText, windowsFor } from '../shared/usage';
 
 type Kind = 'claude' | 'codex' | 'local' | 'openrouter';
 const NAMES: Record<Kind, string> = { claude: 'Claude (Claude Code)', codex: 'OpenAI (Codex)', local: 'Local models (LM Studio)', openrouter: 'OpenRouter (pay per use)' };
@@ -58,7 +59,7 @@ export function ProviderRows({ app, s, save }: { app: AppState; s: Settings; sav
                 </button>
               </span>
             ) : ok ? (
-              <Detail text={h.detail} ok />
+              <Detail text={usageText(windowsFor(app, k)) ? `${h.detail} · Used: ${usageText(windowsFor(app, k))}` : h.detail} ok />
             ) : (
               <NextStep kind={k} h={h} mock={!!app.mock} />
             )}

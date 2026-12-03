@@ -4,7 +4,9 @@ import readline from 'node:readline';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { Access, Provider, ProviderHealth, RealProvider, Settings, Todo } from '../shared/types.ts';
+import type { Access, Provider, ProviderHealth, RealProvider, Settings, Todo, UsageWindow } from '../shared/types.ts';
+import { claudeWindow } from '../shared/usage.ts';
+import { codexUsage } from './codexUsage.ts';
 import { claudeConnectorArgs, codexLockdownArgs } from './connectors.ts';
 import { secretDenyRules } from './policy.ts';
 import { validModelId } from '../shared/models.ts';
@@ -31,7 +33,9 @@ export type Norm =
   | { kind: 'usage'; id: string; usage: Usage }
   | { kind: 'error'; text: string }
   /** The subscription refused a request: its usage limit is used up. */
-  | { kind: 'limit'; resetsAt?: number; type?: string };
+  | { kind: 'limit'; resetsAt?: number; type?: string }
+  /** How much of the subscription's usage windows is used (shared/usage.ts). */
+  | { kind: 'quota'; windows: UsageWindow[] };
 
 export interface TurnOpts {
   provider: Provider;
@@ -268,6 +272,8 @@ export function parseClaude(j: any, emit: (n: Norm) => void, st: ClaudeState) {
     case 'rate_limit_event': {
       const i = j.rate_limit_info ?? {};
       if (i.status === 'rejected') emit({ kind: 'limit', resetsAt: typeof i.resetsAt === 'number' ? i.resetsAt * 1000 : undefined, type: i.rateLimitType });
+      const w = claudeWindow(i);
+      if (w) emit({ kind: 'quota', windows: [w] });
       break;
     }
     case 'stream_event': {
@@ -342,10 +348,11 @@ function trackTodos(name: string, input: any, st: { todos: Todo[] }, emit: (n: N
   emit({ kind: 'todos', todos: st.todos });
 }
 
-function parseCodex(j: any, emit: (n: Norm) => void, st: { last: string; tokensIn: number; tokensOut: number }) {
+function parseCodex(j: any, emit: (n: Norm) => void, st: { last: string; tokensIn: number; tokensOut: number; thread?: string }) {
   switch (j.type) {
     case 'thread.started':
       if (j.thread_id) emit({ kind: 'session', sessionId: j.thread_id });
+      if (j.thread_id) st.thread = String(j.thread_id);
       break;
     case 'item.started':
     case 'item.completed': {
@@ -562,7 +569,7 @@ export function runTurn(o: TurnOpts): TurnHandle {
   }
 
   const claudeState: ClaudeState = { todos: [] };
-  const codexState = { last: '', tokensIn: 0, tokensOut: 0 };
+  const codexState: { last: string; tokensIn: number; tokensOut: number; thread?: string } = { last: '', tokensIn: 0, tokensOut: 0, thread: o.sessionId };
   readline.createInterface({ input: child.stdout! }).on('line', (line) => {
     if (debug && !line.includes('"stream_event"')) console.error(debugLine(o.role, line));
     if (!line.trim().startsWith('{')) return;
@@ -598,6 +605,11 @@ export function runTurn(o: TurnOpts): TurnHandle {
       if (settled) return;
       settled = true;
       killTree(child);
+      // Codex wrote how much of the plan is used to its session file; Claude said so as it went.
+      if (!viaClaude && o.provider === 'codex') {
+        const w = codexUsage(codexState.thread);
+        if (w.length) o.onEvent({ kind: 'quota', windows: w });
+      }
       clearInterval(poll);
       live.delete(child);
       resolve({ code, stderr: stderr.trim() });

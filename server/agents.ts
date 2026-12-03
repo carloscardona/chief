@@ -25,7 +25,8 @@ import { browserProxyFor, cancelFor, connectorsUrlFor, gateFor, n8nProxyFor, onP
 import { stopBrowser } from './browser.ts';
 import { grantProblem, hubGrants, pmAccess } from './connectorHub.ts';
 import { answerBot, onBotBusy, onBotMessage } from './bot.ts';
-import { PROVIDER_NAME, clearLimit, fallbackFor, fmtTime, isLimitText, isLimited, limitFor, markLimited, resumesWhen, usedUp, waitingFor, whenReset } from './limits.ts';
+import { nearLimit, noteUsage } from './usage.ts';
+import { PROVIDER_NAME, clearLimit, earlyMove, fallbackFor, fmtTime, isLimitText, isLimited, limitFor, markLimited, resumesWhen, usedUp, waitingFor, whenReset } from './limits.ts';
 
 const handles = new Map<string, TurnHandle>();
 /** Turns that have started but are still getting ready (LM Studio loading a model) before their process runs. */
@@ -281,7 +282,11 @@ function workerDefaultModel(provider: Provider) {
 /** Before a worker starts: if its provider is out of usage, move it to another one, or hold it
  *  until the limit resets. True if it may start now. */
 function routeAround(a: Agent): boolean {
-  if (!isLimited(a.provider)) return true;
+  if (!isLimited(a.provider)) {
+    const to = earlyMove(a);
+    if (to) switchProvider(a, to);
+    return true;
+  }
   const to = fallbackFor(a);
   if (to) {
     switchProvider(a, to);
@@ -672,7 +677,7 @@ function pmPump() {
   const thread = threadFor(pmInbox[0].thread);
   const chosen = state.settings.pmProvider;
   // Chief's own provider is out of usage: run on another one for now, or wait for the reset.
-  const want = isLimited(chosen) ? (fallbackFor(p, chosen) ?? chosen) : chosen;
+  const want = isLimited(chosen) ? (fallbackFor(p, chosen) ?? chosen) : (earlyMove(p, chosen) ?? chosen);
   if (isLimited(want)) {
     if (!pmHeldSince) {
       pmHeldSince = Date.now();
@@ -729,7 +734,7 @@ function pmPump() {
     const since = p.sessionLive ? (p.savedSessions?.[from]?.at ?? 0) : 0;
     const users = new Set(items.filter((i) => i.kind === 'user').map((i) => i.text));
     const chat = recentChat(thread, since, users);
-    const why = isLimited(from) ? `${usedUp(from)}, so you are now running on ${PROVIDER_NAME[p.provider]}` : `You are back on ${PROVIDER_NAME[p.provider]}`;
+    const why = isLimited(from) || nearLimit(from) ? `${usedUp(from)}, so you are now running on ${PROVIDER_NAME[p.provider]}` : `You are back on ${PROVIDER_NAME[p.provider]}`;
     moved = `${why}. ${p.sessionLive ? 'This is your earlier conversation there; what was said since you left it is below.' : 'This is a fresh conversation, so here is the recent chat with the user for context.'}${partly}${chat.length ? `\n\n${chat.join('\n\n')}` : ''}`;
   }
   // A project's conversation starting without its session (first time, or the session is gone):
@@ -904,6 +909,8 @@ function startTurn(agent: Agent, message: string, retried = false) {
       case 'limit':
         limit = n;
         return;
+      case 'quota':
+        return noteUsage(agent.provider, n.windows);
     }
     changed();
   };

@@ -5,6 +5,7 @@ import { claudeOnlyGrants } from './connectorHub.ts';
 import type { Agent, Provider, ProviderLimit, RealProvider } from '../shared/types.ts';
 import { changed, state } from './store.ts';
 import { enabledModels } from '../shared/models.ts';
+import { nearLimit, nearlyUsed } from './usage.ts';
 
 export const PROVIDER_NAME: Record<Provider, string> = { claude: 'Claude', codex: 'Codex', local: 'the local model', openrouter: 'OpenRouter', mock: 'Mock' };
 
@@ -104,7 +105,11 @@ const kindName = (l: ProviderLimit) => (l.kind === 'five_hour' ? '5-hour limit' 
 export function usedUp(p: Provider) {
   if (isPaused(p)) return `${PROVIDER_NAME[p][0].toUpperCase()}${PROVIDER_NAME[p].slice(1)} is paused in Settings`;
   const l = limitFor(p);
-  if (!l) return `${PROVIDER_NAME[p]}'s usage limit is used up`;
+  if (!l) {
+    // Not out yet, only past the reserve: work moved early.
+    const n = nearLimit(p);
+    return n ? nearlyUsed(p, n) : `${PROVIDER_NAME[p]}'s usage limit is used up`;
+  }
   return `${PROVIDER_NAME[p]}'s ${kindName(l)} is used up (${l.known ? 'resets' : 'Chief tries again at'} ${fmtTime(l.until)})`;
 }
 
@@ -116,8 +121,9 @@ export function waitingFor(p: Provider) {
   return l.known ? `Waiting for ${PROVIDER_NAME[p]}'s ${kindName(l)} to reset at ${fmtTime(l.until)}` : `Waiting for ${PROVIDER_NAME[p]}'s usage limit; trying again at ${fmtTime(l.until)}`;
 }
 
-/** Where work goes while `from` is out. Null means wait for the reset. */
-export function fallbackFor(agent: Agent, from: Provider = agent.provider): RealProvider | null {
+/** Where work goes while `from` is out. Null means wait for the reset. `early`: `from` isn't out
+ *  yet, only nearly full, so only a provider that isn't nearly full itself will do. */
+export function fallbackFor(agent: Agent, from: Provider = agent.provider, early = false): RealProvider | null {
   const s = state.settings;
   // A pause is on purpose and doesn't end by itself, so work moves even when fallback is set to wait.
   if ((s.fallback === 'off' && !isPaused(from)) || !real(from)) return null;
@@ -138,11 +144,22 @@ export function fallbackFor(agent: Agent, from: Provider = agent.provider): Real
     // Codex can't pause for approvals; with everything else unrestricted it would skip the checks.
     if (p === 'codex' && agent.role === 'worker' && s.autonomy === 'full' && s.approvals !== 'off') continue;
     const h = state.health[p];
-    if (!h?.installed || !h.loggedIn || isLimited(p)) continue;
+    if (!h?.installed || !h.loggedIn || isLimited(p) || (early && nearLimit(p))) continue;
     if (p === 'openrouter' && !enabledModels(p, s.models, state.health).length) continue;
     return p;
   }
   return null;
+}
+
+/** Before new work starts on `from`: if one of its usage windows is past the reserve in Settings,
+ *  where to run it instead, so it doesn't run out mid-job. Null: stay (nowhere better to go, the
+ *  fallback setting says wait, or it isn't nearly full). A provider that's already out is
+ *  `fallbackFor`'s job. */
+export function earlyMove(agent: Agent, from: Provider = agent.provider): RealProvider | null {
+  // A worker already under way stays put; it moves only if the limit actually runs out.
+  if (agent.role === 'worker' && agent.sessionId) return null;
+  if (state.settings.fallback === 'off' || isLimited(from) || !nearLimit(from)) return null;
+  return fallbackFor(agent, from, true);
 }
 
 let timer: NodeJS.Timeout | null = null;
