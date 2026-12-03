@@ -144,6 +144,8 @@ affected.
 
 ## How it works
 
+<img src="docs/images/how-chief-works.gif" width="640" alt="How Chief works, step by step: you ask Chief; it recalls its notes; it briefs a worker (Claude Code, Codex, a local model or OpenRouter); a risky step waits for your OK; changes in your apps wait for your OK; when one subscription runs out the work moves to another; the worker reports back; and the job is graded and saved on your Mac">
+
 ```
 you ⇄ Chief (PM agent) ──spawn_agent──▶ worker ─┐   each worker is a headless
           ▲                              worker ─┤   `claude -p` or `codex exec`
