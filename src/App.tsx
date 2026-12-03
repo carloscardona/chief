@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { BookOpen, Bot, Briefcase, FolderKanban, LayoutGrid, MessageCircle, Settings as Cog, Target, TrendingUp, Trash2 } from 'lucide-react';
 import type { AppState } from '../shared/types';
 import { api, connect, useStore } from './store';
-import { ERRANDS, Logo, providerName } from './bits';
+import { ERRANDS, Logo } from './bits';
 import { Chat } from './Chat';
 import { Setup } from './Setup';
 import { Mission } from './Mission';
@@ -12,8 +12,7 @@ import { PlaybooksModal } from './Playbooks';
 import { GoalsModal } from './Goals';
 import { TrackRecordModal } from './TrackRecordPage';
 import { weekOf } from '../shared/goals';
-import { fullest, overReserve, usageText, windowsFor } from '../shared/usage';
-import { HOSTED_IDS, isHostedId } from '../shared/hosted';
+import { SidebarProviders } from './SidebarProviders';
 import { Resizer, usePanels, useWindowDrag } from './layout';
 import { Locked } from './Locked';
 
@@ -248,50 +247,7 @@ function Sidebar({
       </nav>
 
       <div className="sidebar-foot">
-        {(['claude', 'codex', 'local', ...HOSTED_IDS] as const)
-          .filter((k) => !!app.health[k] && (!isHostedId(k) || !!app[k]))
-          .map((k) => {
-            const h = app.health[k];
-            const ok = h.installed && h.loggedIn;
-            const lim = app.limits?.[k];
-            const limited = ok && !!lim && lim.until > Date.now();
-            const paused = !!app.settings.paused?.[k];
-            const used = windowsFor(app, k);
-            const pct = fullest(used);
-            const near = !!overReserve(used, app.settings.usageReserve ?? 0);
-            return (
-              <button
-                key={k}
-                className="health"
-                onClick={onSettings}
-                title={limited ? lim.message : [h.detail.replace(/`/g, ''), usageText(used) && `Used: ${usageText(used)}`].filter(Boolean).join('\n')}
-              >
-                <i className={`dot ${paused ? 'dot-off' : limited ? 'dot-warn' : ok ? 'dot-ok' : 'dot-off'}`} />
-                <span className="grow">{k === 'local' ? 'Local models' : providerName[k]}</span>
-                <span className={(limited || near) && !paused ? 'limit-tag' : 'muted'}>
-                  {paused
-                    ? 'Paused'
-                    : limited
-                      ? 'Limit reached'
-                      : ok && pct >= 0
-                        ? `${Math.round(pct)}% used`
-                        : ok
-                          ? 'Ready'
-                          : h.outdated
-                            ? 'Update'
-                            : h.detail === 'checking…'
-                              ? '…'
-                              : k === 'local'
-                                ? h.installed
-                                  ? 'No models'
-                                  : 'Off'
-                                : h.installed
-                                  ? 'Sign in'
-                                  : 'Not installed'}
-                </span>
-              </button>
-            );
-          })}
+        <SidebarProviders app={app} onSettings={onSettings} />
         <button className="nav-item" onClick={onGoals}>
           <Target size={15} />
           <span className="grow">Goals</span>

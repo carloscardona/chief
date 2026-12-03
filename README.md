@@ -163,6 +163,9 @@ in Settings › AI accounts.
   dollars. A workspace that pays in another currency (NOK, EUR…) still works: Stav converts at the
   day's rate, and Chief shows the credit as approximate, with the currency it's charged in. The
   key's cap at Stav is in the workspace's own currency.
+- **In the sidebar:** one line, **AI gateways**, for the ones with a key. It reads as the best of
+  them (Ready if one is ready, Paused only when all are paused, or how full the fuller key's credit
+  limit is), and hovering it lists each one.
 
 Each provider is one entry in `shared/hosted.ts`; `server/hosted.ts` keeps its key, credit and model
 list. Tests: `server/hosted.test.ts`.
@@ -817,6 +820,7 @@ The screen lists what goes and what stays, with sizes, before anything happens, 
 | `server/browserProxy.ts` | The fresh browser's only way out: refuses requests to this Mac or the local network before they're sent |
 | `shared/models.ts` | Each provider's model list and which models are switched on (with `server/models.test.ts`) |
 | `shared/hosted.ts`, `server/hosted.ts`, `src/HostedSetup.tsx` | Pay-per-use providers (OpenRouter, Stav): their addresses, keys, credit, model lists and prices (with `server/hosted.test.ts`) |
+| `shared/sidebarStatus.ts`, `src/SidebarProviders.tsx` | What the sidebar says about each provider, with one line for the AI gateways (with `server/sidebarStatus.test.ts`) |
 | `server/search.ts` | Web search for local agents (DuckDuckGo or Brave), with `search.test.ts` |
 | `server/notebook.ts` | Project notebooks (NOTEBOOK.md): decisions, facts, shipped, flags; with `notebook.test.ts` |
 | `server/backup.ts` | Daily backups to `~/.chief-backups` (last 7 days) |
