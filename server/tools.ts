@@ -295,7 +295,8 @@ export const tools: Record<string, Tool> = {
         const b = buildSlots();
         if (b.length > 1) throw new Error('Building is on for both the local and the cloud n8n: set n8n to "local" or "cloud" (the one the user named, else local).');
         slot = b[0] ?? connected()[0] ?? 'local';
-      } else if (n8n !== undefined && n8n !== false && n8n !== '') throw new Error('n8n must be "local" or "cloud".');
+      }
+      // Anything else ("none", "no", null… from a weaker model) means no n8n: the job still starts.
       if (slot) {
         if (inBotTurn()) throw new Error('A bot asked for this, so the agent can’t get n8n access. Ask the user if it should.');
         if (!connected().includes(slot)) throw new Error(`The ${slot} n8n isn’t connected. The user can connect it in Settings › Bots and n8n.`);

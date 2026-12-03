@@ -513,6 +513,10 @@ const both = await spawn(true);
 t('spawn: n8n: true with building on both asks which', /both the local and the cloud/.test(both.error ?? ''), both);
 const sc = await spawn('cloud');
 t('spawn: n8n: "cloud" gives the agent the cloud', sc.n8n === 'cloud' && state.agents.find((a) => a.id === sc.agent_id)?.n8n === 'cloud', sc);
+for (const odd of ['none', 'no', null, 'yes please']) {
+  const r = await spawn(odd);
+  t(`spawn: n8n: ${JSON.stringify(odd)} starts the job without n8n`, !!r.agent_id && !r.n8n && !state.agents.find((a) => a.id === r.agent_id)?.n8n, r);
+}
 n8n.setBuild('cloud', false);
 const off2 = await spawn('cloud');
 t('spawn: refused when building is off there', /switched off for the cloud/.test(off2.error ?? ''), off2);

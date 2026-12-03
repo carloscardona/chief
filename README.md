@@ -385,7 +385,7 @@ Settings › Bots and n8n connects n8n, the automation app: the one on this Mac 
 
 **Building and fixing workflows.**
 - **Turning it on:** use *Let Chief build and fix workflows* in Settings › Bots and n8n (off by default; needs approvals on).
-- **How it works:** when you ask for a workflow, or for a fix, Chief hands the job to a Claude agent with n8n's building tools: the SDK reference, node search, validation, create and update, test, publish, and execution history. The tools come through Chief's own proxy (`server/n8nproxy.ts`, at `/mcp/n8n/<agent token>`), so the agent never sees the token.
+- **How it works:** when you ask for a workflow, or for a fix, Chief hands the job to a Claude agent with n8n's building tools: the SDK reference, node search, validation, create and update, test, publish, and execution history. The tools come through Chief's own proxy (`server/n8nproxy.ts`, at `/mcp/n8n/<agent token>`), so the agent never sees the token. If Chief asks for n8n with a value that isn't local or cloud (weaker models sometimes send "none"), the job still starts, just without n8n tools.
 - **What needs your OK:**
   - **No OK needed:** reading and checking; creating a new workflow, which starts unpublished; editing an unpublished workflow Chief built.
   - **Each time:** changing your own workflows or any published one; test runs, because their nodes really run; publishing, unpublishing, restoring and archiving. "Always allow" isn't offered for these.
