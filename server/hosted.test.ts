@@ -156,9 +156,13 @@ state.settings.models = { ...emptyModelPrefs(), openrouter: { on: { 'moonshotai/
 state.settings.openrouterModel = '';
 t('default model: the first switched on', hostedModel('openrouter') === 'moonshotai/kimi-k3:free', hostedModel('openrouter'));
 state.settings.openrouterModel = 'z-ai/glm-5.3';
-t('default model: the one chosen', hostedModel('openrouter') === 'z-ai/glm-5.3');
+t('a chosen model without a price isn’t used, even switched on', hostedModel('openrouter') === 'moonshotai/kimi-k3:free', hostedModel('openrouter'));
 state.settings.openrouterModel = 'google/gemini-4-neon';
 t('a chosen model that’s switched off isn’t used', hostedModel('openrouter') === 'moonshotai/kimi-k3:free');
+state.settings.models.openrouter.on['google/gemini-4-neon'] = true;
+t('default model: the one chosen', hostedModel('openrouter') === 'google/gemini-4-neon');
+delete state.settings.models.openrouter.on['google/gemini-4-neon'];
+state.settings.openrouterModel = '';
 
 // ---- never a fallback
 const ok = { installed: true, loggedIn: true, version: '', detail: '' };
@@ -285,6 +289,41 @@ t('every Stav model starts off (each one costs credit)', enabledModels('stav', e
 state.settings.models = { ...emptyModelPrefs(), stav: { on: { 'zai-org/glm-5-2': true }, added: [] } };
 state.settings.stavModel = '';
 t('Stav default model: the first switched on', hostedModel('stav') === 'zai-org/glm-5-2', hostedModel('stav'));
+
+// A paid model needs a price from the provider's list, or no cost limit could stop it.
+const { hostedProblem } = await import('./hosted.ts');
+t('a listed, priced Stav model can run', hostedProblem('stav', 'zai-org/glm-5-2') === '');
+const unpriced = hostedProblem('stav', 'vendor/typed-in-by-hand');
+t('a model not in the list can’t: no price, so no cost limit', /no price for vendor\/typed-in-by-hand/.test(unpriced) && /cost limits/.test(unpriced), unpriced);
+t('with no model switched on, it says so', /No Stav model is switched on/.test(hostedProblem('stav', '')));
+t('a provider without a key says to add one', /isn’t set up/.test(hostedProblem('openrouter', 'any/model')));
+const handAdded = { ...emptyModelPrefs(), stav: { on: { 'vendor/typed-in-by-hand': true }, added: ['vendor/typed-in-by-hand'] } };
+t('a model added by hand isn’t offered for a paid provider', !catalog('stav', handAdded, { stav: sh } as any).some((m) => m.id === 'vendor/typed-in-by-hand'));
+t(
+  '…nor picked as its default',
+  (() => {
+    const was = state.settings.models;
+    state.settings.models = { ...handAdded, stav: { ...handAdded.stav, on: { ...handAdded.stav.on, 'zai-org/glm-5-2': true } } };
+    const m = hostedModel('stav');
+    state.settings.models = was;
+    return m === 'zai-org/glm-5-2';
+  })(),
+);
+t(
+  'a listed model without a price isn’t offered either',
+  !catalog('openrouter', emptyModelPrefs(), {
+    openrouter: {
+      catalog: [
+        { id: 'a/priced', label: 'a', price: { in: 1e-6, out: 1e-6 } },
+        { id: 'b/unpriced', label: 'b' },
+      ],
+    },
+  } as any).some((m) => m.id === 'b/unpriced'),
+);
+t(
+  '…while Claude still takes models added by hand',
+  catalog('claude', { ...emptyModelPrefs(), claude: { on: {}, added: ['claude-new-1'] } }, {} as any).some((m) => m.id === 'claude-new-1'),
+);
 
 // Never a fallback either, and only after OpenRouter when every other one is paused.
 f('Stav is not where a usage limit moves work', { fallback: 'any', limits: { claude: out, codex: out, local: out } }, { role: 'worker' }, 'claude', null);

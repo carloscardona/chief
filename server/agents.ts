@@ -1,6 +1,6 @@
 import { mainLine } from './mainLine.ts';
 import { HOSTED_MODEL_SETTING, enabledModels, modelState } from '../shared/models.ts';
-import { hosted } from './hosted.ts';
+import { hosted, hostedProblem } from './hosted.ts';
 import { costOf, type HostedId, type Usage } from '../shared/hosted.ts';
 import { newTurn, recordProblem, turnPlaybooks } from './playbooks.ts';
 import { fileReport } from './notebook.ts';
@@ -272,11 +272,13 @@ export function localModel() {
   return s.localModel || (h.loaded ?? []).filter(on)[0] || last || models[0] || '';
 }
 
-/** The model a worker with no model of its own uses: read from Settings each turn, so changing
- *  the setting also fixes agents that already exist. */
-function workerDefaultModel(provider: Provider) {
-  const s = state.settings;
-  return provider === 'claude' ? s.claudeWorkerModel : provider === 'codex' ? s.codexWorkerModel : provider === 'local' ? localModel() : isHosted(provider) ? hostedModel(provider) : '';
+/** The model a turn runs with. A worker with no model of its own uses the one in Settings, read
+ *  each turn, so changing the setting also fixes agents that already exist. */
+function turnModel(a: Agent) {
+  const [s, p] = [state.settings, a.provider];
+  return (
+    (a.role === 'worker' && !a.model ? (p === 'claude' ? s.claudeWorkerModel : p === 'codex' ? s.codexWorkerModel : p === 'local' ? localModel() : isHosted(p) ? hostedModel(p) : '') : a.model) || ''
+  );
 }
 
 /** Before a worker starts: if its provider is out of usage, move it to another one, or hold it
@@ -825,7 +827,7 @@ function startTurn(agent: Agent, message: string, retried = false) {
   // Hosted: what this turn has cost so far, from each answer's token counts and the model's price.
   const turnCost0 = agent.costUsd;
   const answers = new Map<string, Usage>();
-  const priced = (u: Usage) => (isHosted(agent.provider) ? costOf(hosted[agent.provider].priceOf(agent.activeModel || agent.model), u) : 0);
+  const priced = (u: Usage) => (isHosted(agent.provider) ? costOf(hosted[agent.provider].priceOf(turnModel(agent)) ?? hosted[agent.provider].priceOf(agent.activeModel), u) : 0);
   const answersCost = () => [...answers.values()].reduce((sum, u) => sum + priced(u), 0);
   // Where this turn's spending is counted: the agent's project, or for Chief, the conversation it's in.
   const spendProject = agent.role === 'worker' ? agent.projectId : state.pmActiveThread !== 'main' ? state.pmActiveThread : undefined;
@@ -946,8 +948,8 @@ function startTurn(agent: Agent, message: string, retried = false) {
         .catch((e) => (prepError = `Couldn't get LM Studio ready: ${e?.message ?? e}`)),
     );
   }
-  if (isHosted(agent.provider) && !hosted[agent.provider].has())
-    return failBeforeStart(agent, `${PROVIDER_NAME[agent.provider]} isn’t set up (Settings › AI accounts), so this can’t run there. Add its key, or run it on another provider.`);
+  const hostedNo = isHosted(agent.provider) ? hostedProblem(agent.provider, turnModel(agent)) : '';
+  if (hostedNo) return failBeforeStart(agent, hostedNo);
   if (!prep.length) launch();
   else {
     // The turn is taken from now on, though its process starts only once the prep is done:
@@ -985,7 +987,7 @@ function startTurn(agent: Agent, message: string, retried = false) {
       cwd: agent.cwd,
       sessionId: agent.sessionId,
       resume,
-      model: (agent.role === 'worker' ? agent.model || workerDefaultModel(agent.provider) : agent.model) || undefined,
+      model: turnModel(agent) || undefined,
       localBaseUrl: state.settings.localBaseUrl,
       hosted: isHosted(agent.provider) ? hosted[agent.provider].run() : undefined,
       // Chief reads email and calendar itself; a worker only gets what it was granted, and only on Claude.
@@ -1123,7 +1125,7 @@ function startTurn(agent: Agent, message: string, retried = false) {
       }
       if (agent.role === 'worker' && !agent.quick) {
         const how = ok ? 'done' : wasStopped ? 'stopped' : 'failed';
-        recordOutcome(agent, how, (agent.endedAt - now) / 60_000, agent.activeModel || agent.model || workerDefaultModel(agent.provider) || 'default');
+        recordOutcome(agent, how, (agent.endedAt - now) / 60_000, agent.activeModel || turnModel(agent) || 'default');
         rememberJob(agent, how, agent.endedAt);
       }
       changed();

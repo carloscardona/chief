@@ -146,3 +146,16 @@ export const hosted: Record<HostedId, HostedAccount> = Object.fromEntries(HOSTED
 export function publishHosted() {
   for (const id of HOSTED_IDS) hosted[id].publish();
 }
+
+/** Why a turn can't run on this hosted provider with this model, or ''. Chief prices every hosted
+ *  turn itself, from the provider's list: a model without a price there (one typed in by hand, or
+ *  gone from the list) would count as $0, and no cost limit or goal budget would ever stop it. */
+export function hostedProblem(id: HostedId, model: string): string {
+  const a = hosted[id];
+  const name = a.info.name;
+  if (!a.has()) return `${name} isn’t set up (Settings › AI accounts), so this can’t run there. Add its key, or run it on another provider.`;
+  if (!model) return `No ${name} model is switched on (Settings › Models), so this can’t run there. Switch one on, or run it on another provider.`;
+  if (!a.priceOf(model))
+    return `${name} has no price for ${model} (it isn’t in ${name}’s model list), so Chief couldn’t keep it within your cost limits. Use a model from the list in Settings › Models, or run it on another provider.`;
+  return '';
+}

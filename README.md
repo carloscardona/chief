@@ -154,7 +154,10 @@ in Settings › AI accounts.
   reads it itself, so it's never in an agent's environment. Give it a spending cap at the provider:
   that's the surest limit on what Chief can spend. Chief shows the credit left on the key.
 - **Models:** every model that can use tools, with its price. Each one starts off; switch on the few
-  you want. Stav lists only the models your workspace allows.
+  you want. Stav lists only the models your workspace allows. Only models from the provider's list,
+  with a price, can be used: there's no adding one by hand, and a turn on a model without a price
+  (one gone from the list, say) is refused before it starts, since Chief couldn't count what it
+  costs.
 - **Never used on its own:** only for agents put there on purpose, or as the last choice when you pause
   everything else. A usage limit never moves work there. Each turn is priced at the provider's rates
   and stopped at the cost limit per turn (Settings › Models), and a goal doesn't spend unless you allow
@@ -689,7 +692,7 @@ How each model has done (the report card and track record) is on the **Track rec
 ## Guardrails
 
 - **Limits per agent turn** (Settings › Models):
-  - **Settings:** time (60 min), tool calls (250) and cost (US$5, Claude agents only; Codex and local agents have no cost figure). 0 means no limit.
+  - **Settings:** time (60 min), tool calls (250) and cost (US$5, for Claude agents and for OpenRouter and Stav ones, which Chief prices itself; Codex and local agents have no cost figure). 0 means no limit.
   - **What happens:** an agent that reaches one is stopped and reported as failed, with the reason, and Chief decides whether it needs more room.
   - **What counts:** time spent waiting for your OK doesn't, and each message to an agent starts a fresh allowance.
 - **Repeats of outside actions:**

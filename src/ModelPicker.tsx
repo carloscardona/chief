@@ -32,7 +32,7 @@ export function ModelPicker({ app, prefs, onChange }: { app: AppState; prefs: Pr
     if (all.some((m) => m.id === id)) return setNote(`${id} is already in the list.`);
     setP({ added: [...prefs[tab].added, id], on: { ...prefs[tab].on, [id]: true } });
     setNewId('');
-    setNote(`Added ${id}. Press Save to keep it.`);
+    setNote(`Added ${id}.`);
   };
   const remove = (id: string) => {
     const on = { ...prefs[tab].on };
@@ -148,7 +148,8 @@ export function ModelPicker({ app, prefs, onChange }: { app: AppState; prefs: Pr
         })}
       </div>
 
-      {tab !== 'local' && (!isHostedId(tab) || !!app[tab]) && (
+      {/* Paid models come only from the provider's list, which is where their prices come from. */}
+      {(tab === 'claude' || tab === 'codex') && (
         <div className="mp-add">
           <input
             placeholder={tab === 'claude' ? 'Add a model id, e.g. claude-opus-5-5' : 'Add a model id'}
@@ -167,7 +168,7 @@ export function ModelPicker({ app, prefs, onChange }: { app: AppState; prefs: Pr
       {isHostedId(tab) && app[tab] && (
         <p className="hint">
           Every {HOSTED[tab].name} model that can use tools{tab === 'stav' ? ' and that your workspace allows' : ''}, with its price. Switch on only the few you want Chief to use; each request spends
-          your credit. Test sends one tiny request (a fraction of a cent on most models).
+          your credit. Test sends one tiny request (a fraction of a cent on most models). Only models from this list can be used: their prices are what keep Chief within your cost limits.
         </p>
       )}
     </div>

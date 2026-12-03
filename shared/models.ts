@@ -59,11 +59,14 @@ export function catalog(p: RealProvider, prefs: ModelPrefs | undefined, health: 
       : p === 'codex'
         ? (h?.catalog ?? []).map((m) => ({ ...m, defaultOn: !OLD.test(m.note ?? '') }))
         : isHostedId(p)
-          ? // Many models, each costing credit: the user switches on the ones they want.
-            (h?.catalog ?? []).map((m) => ({ ...m, defaultOn: false }))
+          ? // Many models, each costing credit: the user switches on the ones they want. Only priced
+            // ones: Chief counts what each turn costs from the price.
+            (h?.catalog ?? []).filter((m) => m.price).map((m) => ({ ...m, defaultOn: false }))
           : (h?.models ?? []).map((id) => ({ id, label: id, note: h?.loaded?.includes(id) ? 'Loaded now' : undefined, defaultOn: true }));
   const seen = new Set(base.map((m) => m.id));
-  const added = (prefs?.[p]?.added ?? []).filter((id) => !seen.has(id)).map((id) => ({ id, label: id, added: true, defaultOn: true }));
+  // Paid models only from the provider's list, which is where their prices come from: one typed in
+  // by hand would cost money Chief can't count.
+  const added = isHostedId(p) ? [] : (prefs?.[p]?.added ?? []).filter((id) => !seen.has(id)).map((id) => ({ id, label: id, added: true, defaultOn: true }));
   return [...base, ...added];
 }
 

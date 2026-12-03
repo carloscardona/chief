@@ -1,5 +1,6 @@
 // The PM's toolset, served over MCP (streamable HTTP, JSON responses) to whichever CLI is running the PM.
 import { PROVIDER_LABEL, enabledModels, modelState, validModelId } from '../shared/models.ts';
+import { isHostedId } from '../shared/hosted.ts';
 import fs from 'node:fs';
 import { createHash } from 'node:crypto';
 import os from 'node:os';
@@ -314,7 +315,8 @@ export const tools: Record<string, Tool> = {
         const real = p as RealProvider;
         const st = modelState(real, String(model), state.settings.models, state.health);
         const on = enabledModels(real, state.settings.models, state.health).map((m) => m.id);
-        if (st === 'off' || (st === 'unknown' && on.length))
+        // A paid model has to be in the provider's list: that's where its price comes from.
+        if (st === 'off' || (st === 'unknown' && (on.length || isHostedId(real))))
           throw new Error(
             `Model "${model}" isn’t switched on for ${PROVIDER_LABEL[real]} in Settings › Models. On: ${on.join(', ') || 'none'}. Omit model for the default, or ask the user to switch it on.`,
           );
