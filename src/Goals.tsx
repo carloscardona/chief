@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Check, Pause, Play, RefreshCw, Square, Trash2, X } from 'lucide-react';
 import type { AppState, Goal } from '../shared/types';
-import { DAY_NAMES, fmtValue, isMet, kindOf, pace, targetText, trendText, weekOf } from '../shared/goals';
+import { DAY_NAMES, fmtValue, goalTotals, isMet, kindOf, pace, targetText, totalsText, trendText, weekOf } from '../shared/goals';
 import { api } from './store';
 
 const day = (t?: number) => (t ? new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric' }) : '');
@@ -147,6 +147,7 @@ function GoalCard({ app, g }: { app: AppState; g: Goal }) {
           <Trash2 size={14} />
         </button>
       </div>
+      <small className="goal-totals">{totalsText(goalTotals(g, app.outcomes, app.agents))}</small>
       {err && <p className="goal-problem">{err}</p>}
     </article>
   );

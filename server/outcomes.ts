@@ -26,6 +26,7 @@ export function recordOutcome(agent: Agent, status: Outcome['status'], minutes: 
     agent: agent.name,
     projectId: agent.projectId,
     taskId: agent.taskId,
+    goalId: agent.goalId,
     kind: asKind(agent.kind),
     provider: agent.provider,
     model,

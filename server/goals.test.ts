@@ -177,6 +177,33 @@ t('a reach goal that gets there is met', ol.status === 'met');
 goalTools.update_goal.run({ goal_id: ol.id, kind: 'keep' });
 t('turning a met goal into a keep goal makes it active again', ol.kind === 'keep' && ol.status === 'active');
 
+// ---- what a goal has cost, from the track record
+{
+  const { recordOutcome } = await import('./outcomes.ts');
+  const { goalTotals, totalsText } = await import('../shared/goals.ts');
+  const cost: any = await goalTools.create_goal.run({ title: 'Inbox', measure: 'unread client emails', target_op: 'at_most', target: 20, start: 40 });
+  const cg = state.goals.find((x) => x.id === cost.id)!;
+  t('a goal with no jobs says so', totalsText(goalTotals(cg, state.outcomes, state.agents)) === 'No jobs finished yet');
+  const job = (id: string, goalId: string | undefined, o: any = {}) =>
+    ({ id, name: id, role: 'worker', provider: 'openrouter', costUsd: 0, tokensIn: 0, tokensOut: 0, toolCalls: 3, createdAt: Date.now(), goalId, ...o }) as any;
+  recordOutcome(job('w1', cg.id, { tokensIn: 30_000, tokensOut: 10_000, costUsd: 0.25 }), 'done', 90, 'm');
+  recordOutcome(job('w2', cg.id, { tokensIn: 5_000, tokensOut: 5_000, costUsd: 0.05 }), 'failed', 30, 'm');
+  recordOutcome(job('w3', 'gl_other', { tokensIn: 999_000 }), 'done', 600, 'm');
+  t('a job’s record names its goal', state.outcomes.find((o) => o.agentId === 'w1')?.goalId === cg.id);
+  // A job recorded before records named goals still counts through the goal's week.
+  recordOutcome(job('w0', undefined, { provider: 'claude', tokensIn: 10_000 }), 'done', 60, 'm');
+  cg.week.agentIds.push('w0');
+  const old = state.outcomes.find((o) => o.agentId === 'w1')!;
+  old.updatedAt = Date.now() - 2 * 86_400_000;
+  state.outcomes.find((o) => o.agentId === 'w0')!.updatedAt = Date.now() - 2 * 86_400_000;
+  const tot = goalTotals(cg, state.outcomes, state.agents);
+  t('totals add up the goal’s jobs only: hours, tokens, money', tot.jobs === 3 && tot.hours === 3 && tot.tokens === 60_000 && tot.usd === 0.3, tot);
+  t('…and the share graded good (a failed job is bad)', tot.graded === 3 && tot.good === 2 && Math.round(tot.rate! * 100) === 67, tot);
+  t('…in one plain line', totalsText(tot) === '3 jobs so far: 3 hours of work, 60k tokens, $0.30 on paid models, 2 of 3 graded good (67%)', totalsText(tot));
+  t('the user’s verdict counts', (old.verdict = 'bad') && (old.by = 'user') && goalTotals(cg, state.outcomes).good === 1);
+  t('Chief sees it in the goal’s detail', /^3 jobs so far/.test(String(g.describeGoal(cg).so_far)));
+}
+
 fs.rmSync(process.env.CHIEF_HOME!, { recursive: true, force: true });
 console.log(fails ? `\n${fails} failed` : '\nall passed');
 process.exit(fails ? 1 : 0);
