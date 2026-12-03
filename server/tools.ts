@@ -224,9 +224,9 @@ export const tools: Record<string, Tool> = {
       prompt: str('The full brief: goal, context, constraints, what done looks like, what to report'),
       provider: {
         type: 'string',
-        enum: ['claude', 'codex', 'local', 'openrouter'],
+        enum: ['claude', 'codex', 'local', 'openrouter', 'stav'],
         description:
-          'What runs it: the Claude or OpenAI subscription, a local model on this computer, or OpenRouter (pay per use from the user’s credit: only when the user asks for it or for a model only it has, and only if it is set up). Omit for the default.',
+          'What runs it: the Claude or OpenAI subscription, a local model on this computer, or OpenRouter or Stav (pay per use from the user’s credit: only when the user asks for it or for a model only it has, and only if it is set up). Omit for the default.',
       },
       model: str('Optional model for this agent. Only the models listed under "models on" in your snapshot for that provider; omit for the provider’s default.'),
       why_model: str(
@@ -307,7 +307,7 @@ export const tools: Record<string, Tool> = {
         if (inBotTurn()) throw new Error('A bot asked for this, so the agent can’t get the browser. Ask the user if it should.');
         const why = browserProblem();
         if (why) throw new Error(why);
-        if (p === 'codex') throw new Error('Codex agents can’t use Chief’s browser. Use provider "claude", "local" or "openrouter".');
+        if (p === 'codex') throw new Error('Codex agents can’t use Chief’s browser. Use provider "claude", "local", "openrouter" or "stav".');
       }
       if (model && !validModelId(String(model))) throw new Error(`"${model}" isn't a valid model name.`);
       if (model && p !== 'mock') {
@@ -766,7 +766,7 @@ export const tools: Record<string, Tool> = {
   },
   find_files: {
     description:
-      'Find files by name pattern, newest first (read-only). For when you have no Glob tool (on a local model or OpenRouter); on Claude, Glob does the same. Key and password files are skipped.',
+      'Find files by name pattern, newest first (read-only). For when you have no Glob tool (on a local model, OpenRouter or Stav); on Claude, Glob does the same. Key and password files are skipped.',
     schema: {
       pattern: str('A glob, e.g. "**/*.md" or "reports/*.csv" (default: every file)'),
       folder: str('Folder to search: absolute, or relative to the current project’s folder (default: that folder)'),
@@ -775,7 +775,7 @@ export const tools: Record<string, Tool> = {
   },
   search_files: {
     description:
-      'Search inside files for text or a regular expression (read-only), returning "file:line: text". For when you have no Grep tool (on a local model or OpenRouter); on Claude, Grep does the same. Key and password files are skipped.',
+      'Search inside files for text or a regular expression (read-only), returning "file:line: text". For when you have no Grep tool (on a local model, OpenRouter or Stav); on Claude, Grep does the same. Key and password files are skipped.',
     schema: {
       query: str('Text or regular expression to look for'),
       folder: str('Folder to search: absolute, or relative to the current project’s folder (default: that folder)'),

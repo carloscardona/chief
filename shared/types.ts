@@ -1,6 +1,7 @@
-export type Provider = 'claude' | 'codex' | 'local' | 'openrouter' | 'mock';
-/** openrouter: OpenRouter, pay-as-you-go credit for many companies' models, run through Claude Code. */
-export type RealProvider = 'claude' | 'codex' | 'local' | 'openrouter';
+export type Provider = 'claude' | 'codex' | 'local' | 'openrouter' | 'stav' | 'mock';
+/** openrouter and stav: hosted providers (shared/hosted.ts), pay-per-use credit for many companies'
+ *  models, run through Claude Code. */
+export type RealProvider = 'claude' | 'codex' | 'local' | 'openrouter' | 'stav';
 
 export type AgentStatus = 'queued' | 'running' | 'done' | 'failed' | 'stopped';
 export type TaskStatus = 'todo' | 'in_progress' | 'blocked' | 'done';
@@ -490,7 +491,7 @@ export interface Outcome {
   steps: number;
   /** Minutes working, all turns. */
   minutes: number;
-  /** Money spent per use (OpenRouter only). */
+  /** Money spent per use (hosted providers only: OpenRouter, Stav). */
   usd: number;
   /** Tokens, all turns (missing on outcomes from before 0.1.22). */
   tokensIn?: number;
@@ -508,7 +509,7 @@ export interface Outcome {
   updatedAt: number;
 }
 
-/** One agent turn that cost money per use (OpenRouter), for spending by project (shared/spending.ts). */
+/** One agent turn that cost money per use (a hosted provider), for spending by project (shared/spending.ts). */
 export interface SpendEntry {
   at: number;
   /** None: an errand, or Chief itself in the main conversation. */
@@ -610,6 +611,8 @@ export interface Settings {
   lastLocalModel?: string;
   /** OpenRouter model id; empty means the first one switched on. */
   openrouterModel: string;
+  /** Stav model id; empty means the first one switched on. */
+  stavModel: string;
   /** How much workers may do without anyone approving it.
    *  edits: edit files in their workspace; anything else that needs approval is denied.
    *  auto:  Claude Code's auto mode decides per action (Codex: sandboxed to the workspace).
@@ -725,8 +728,8 @@ export interface ProviderHealth {
   loaded?: string[];
   /** The CLI is too old for options Chief uses (and why): it counts as not ready. */
   outdated?: string;
-  /** Codex and OpenRouter: the model list, with names and descriptions (and, for
-   *  OpenRouter, prices in USD per token). */
+  /** Codex and the hosted providers: the model list, with names and descriptions (and, for
+   *  the hosted ones, prices in USD per token). */
   catalog?: { id: string; label: string; note?: string; price?: { in: number; out: number; cacheRead?: number; cacheWrite?: number } }[];
 }
 
@@ -856,7 +859,7 @@ export interface AppState {
   pmActiveThread: string;
   /** Actions with outside effects that were done (see LedgerEntry). */
   ledger: LedgerEntry[];
-  /** Turns that cost money per use (OpenRouter), kept after their agents are cleared. */
+  /** Turns that cost money per use (hosted providers), kept after their agents are cleared. */
   spending: SpendEntry[];
   /** How each worker's job turned out, for the track record. Missing on a server older than 0.1.4. */
   outcomes: Outcome[];
@@ -890,8 +893,9 @@ export interface AppState {
   memory: string[];
   /** Web search for local agents: whether a Brave key is saved (never the key itself). */
   search: { braveKey: string | null };
-  /** OpenRouter: the end of its key and the key's credit, as OpenRouter last reported it (USD). */
-  openrouter: { key: string; usage?: number; limit?: number | null; remaining?: number | null; free?: boolean; checkedAt?: number; error?: string } | null;
+  /** Each hosted provider: the end of its key and the key's credit, as the provider last reported it (USD). */
+  openrouter: HostedKeyState | null;
+  stav: HostedKeyState | null;
   health: Record<RealProvider, ProviderHealth>;
   remote: RemoteInfo;
   /** Devices on the user's tailnet that tried to open Chief but aren't allowed (yet). */
@@ -929,4 +933,15 @@ export interface UpdateInfo {
   problem?: string;
   /** The version whose notice the user closed. */
   dismissed?: string;
+}
+
+/** A hosted provider's key, as the app sees it: the key's end and its credit (USD), never the key. */
+export interface HostedKeyState {
+  key: string;
+  usage?: number;
+  limit?: number | null;
+  remaining?: number | null;
+  free?: boolean;
+  checkedAt?: number;
+  error?: string;
 }

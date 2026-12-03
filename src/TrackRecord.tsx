@@ -31,7 +31,7 @@ export function TrackRecord({ app }: { app: AppState }) {
                 <th title="Turns that ended in an error">Failed</th>
                 <th title="Average tool calls per agent">Steps</th>
                 <th title="Average minutes working per agent">Min</th>
-                <th title="Money spent per use (OpenRouter only)">Cost</th>
+                <th title="Money spent per use (OpenRouter and Stav only)">Cost</th>
               </tr>
             </thead>
             <tbody>

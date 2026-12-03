@@ -1,7 +1,7 @@
 import { mainLine } from './mainLine.ts';
-import { enabledModels, modelState } from '../shared/models.ts';
-import { hasOpenRouter, openrouterRun, priceOf } from './openrouter.ts';
-import { costOf, type Usage } from '../shared/openrouter.ts';
+import { HOSTED_MODEL_SETTING, enabledModels, modelState } from '../shared/models.ts';
+import { hosted } from './hosted.ts';
+import { costOf, type HostedId, type Usage } from '../shared/hosted.ts';
 import { newTurn, recordProblem, turnPlaybooks } from './playbooks.ts';
 import { fileReport } from './notebook.ts';
 import { doneFor } from './ledger.ts';
@@ -50,8 +50,8 @@ export function checkLimits(agent: Agent, now = Date.now()) {
   const L = state.settings.agentLimits;
   let reason = '';
   if (L.toolCalls > 0 && agent.toolCalls - t.tools0 >= L.toolCalls) reason = `the limit of ${L.toolCalls} tool calls per turn`;
-  // Claude Code stops Claude agents at the cost limit itself; OpenRouter ones Chief prices and stops.
-  else if (L.costUsd > 0 && agent.provider === 'openrouter' && agent.costUsd - t.cost0 >= L.costUsd) reason = `the cost limit of $${L.costUsd} per turn`;
+  // Claude Code stops Claude agents at the cost limit itself; hosted ones Chief prices and stops.
+  else if (L.costUsd > 0 && isHosted(agent.provider) && agent.costUsd - t.cost0 >= L.costUsd) reason = `the cost limit of $${L.costUsd} per turn`;
   else if (L.minutes > 0 && now - t.at - approvalWaitMs(agent.id, t.at) > L.minutes * 60_000) reason = `the limit of ${L.minutes} minute${L.minutes === 1 ? '' : 's'} per turn`;
   if (!reason) return;
   limitStops.set(agent.id, reason);
@@ -251,13 +251,13 @@ const runningWorkers = () => state.agents.filter((a) => a.role === 'worker' && a
 /** One local model on one machine: running several agents on it at once mostly makes each slower. */
 const localBusy = () => state.agents.some((a) => a.role === 'worker' && a.provider === 'local' && a.status === 'running');
 const canStart = (a: Agent) => runningWorkers() < state.settings.maxConcurrentAgents && !(a.provider === 'local' && localBusy());
-/** Local and OpenRouter agents run through the Claude Code CLI, so they share its session handling. */
+/** Local and hosted agents run through the Claude Code CLI, so they share its session handling. */
 const viaClaude = (a: Agent) => a.provider === 'claude' || a.provider === 'local' || isHosted(a.provider);
 
-/** OpenRouter's model: the one chosen in Settings, else the first switched on. */
-export function hostedModel(p: 'openrouter') {
+/** A hosted provider's model: the one chosen in Settings, else the first switched on. */
+export function hostedModel(p: HostedId) {
   const s = state.settings;
-  const chosen = s.openrouterModel;
+  const chosen = s[HOSTED_MODEL_SETTING[p]];
   const on = enabledModels(p, s.models, state.health).map((m) => m.id);
   return chosen && on.includes(chosen) ? chosen : (on[0] ?? '');
 }
@@ -276,7 +276,7 @@ export function localModel() {
  *  the setting also fixes agents that already exist. */
 function workerDefaultModel(provider: Provider) {
   const s = state.settings;
-  return provider === 'claude' ? s.claudeWorkerModel : provider === 'codex' ? s.codexWorkerModel : provider === 'local' ? localModel() : isHosted(provider) ? hostedModel('openrouter') : '';
+  return provider === 'claude' ? s.claudeWorkerModel : provider === 'codex' ? s.codexWorkerModel : provider === 'local' ? localModel() : isHosted(provider) ? hostedModel(provider) : '';
 }
 
 /** Before a worker starts: if its provider is out of usage, move it to another one, or hold it
@@ -317,7 +317,7 @@ function switchProvider(a: Agent, to: RealProvider) {
   }
   a.provider = to;
   handoff.set(a.id, from);
-  addEvent(evId(a), { kind: 'notice', text: `${label}, so ${a.role === 'pm' ? 'Chief' : 'this agent'} continues on ${PROVIDER_NAME[to]}${isHosted(to) ? ', paid from your OpenRouter credit' : ''}.` });
+  addEvent(evId(a), { kind: 'notice', text: `${label}, so ${a.role === 'pm' ? 'Chief' : 'this agent'} continues on ${PROVIDER_NAME[to]}${isHosted(to) ? ', paid from your credit there' : ''}.` });
   changed();
 }
 
@@ -744,7 +744,7 @@ function pmPump() {
     const chat = recentChat(thread, 0, users);
     if (chat.length) moved = `This is a fresh session for this project's conversation. What was said in it before:\n\n${chat.join('\n\n')}`;
   }
-  const ownModel = p.provider === 'local' ? localModel() : isHosted(p.provider) ? hostedModel('openrouter') : '';
+  const ownModel = p.provider === 'local' ? localModel() : isHosted(p.provider) ? hostedModel(p.provider) : '';
   p.model = (p.provider === 'local' || isHosted(p.provider) ? ownModel : p.provider === chosen ? state.settings.pmModel : '') || undefined;
   // A long conversation remembers tool descriptions from earlier; after an update, say so.
   const toolNote =
@@ -822,10 +822,10 @@ function startTurn(agent: Agent, message: string, retried = false) {
   agent.error = '';
   agent.startedAt = now;
   if (agent.role === 'worker' && !agent.quick) turnInfo.set(agent.id, { at: now, tools0: agent.toolCalls, cost0: agent.costUsd });
-  // OpenRouter: what this turn has cost so far, from each answer's token counts and the model's price.
+  // Hosted: what this turn has cost so far, from each answer's token counts and the model's price.
   const turnCost0 = agent.costUsd;
   const answers = new Map<string, Usage>();
-  const priced = (u: Usage) => costOf(priceOf(agent.activeModel || agent.model), u);
+  const priced = (u: Usage) => (isHosted(agent.provider) ? costOf(hosted[agent.provider].priceOf(agent.activeModel || agent.model), u) : 0);
   const answersCost = () => [...answers.values()].reduce((sum, u) => sum + priced(u), 0);
   // Where this turn's spending is counted: the agent's project, or for Chief, the conversation it's in.
   const spendProject = agent.role === 'worker' ? agent.projectId : state.pmActiveThread !== 'main' ? state.pmActiveThread : undefined;
@@ -885,7 +885,7 @@ function startTurn(agent: Agent, message: string, retried = false) {
         agent.todos = n.todos;
         break;
       case 'usage':
-        if (agent.provider === 'openrouter') {
+        if (isHosted(agent.provider)) {
           // The same answer is reported several times as it streams; counts only grow.
           const was = answers.get(n.id);
           const most = (k: keyof Usage) => Math.max(was?.[k] ?? 0, n.usage[k] ?? 0);
@@ -897,8 +897,8 @@ function startTurn(agent: Agent, message: string, retried = false) {
       case 'result':
         result = n;
         // Claude Code prices every turn at Anthropic's rates: right for Claude, meaningless for a
-        // local model (no cost per token), and wrong for OpenRouter, priced from its own list.
-        if (agent.provider === 'openrouter') agent.costUsd = turnCost0 + (n.usage ? priced(n.usage) : answersCost());
+        // local model (no cost per token), and wrong for a hosted provider, priced from its own list.
+        if (isHosted(agent.provider)) agent.costUsd = turnCost0 + (n.usage ? priced(n.usage) : answersCost());
         else if (agent.provider !== 'local') agent.costUsd += n.costUsd ?? 0;
         agent.tokensIn += n.tokensIn ?? 0;
         agent.tokensOut += n.tokensOut ?? 0;
@@ -946,8 +946,8 @@ function startTurn(agent: Agent, message: string, retried = false) {
         .catch((e) => (prepError = `Couldn't get LM Studio ready: ${e?.message ?? e}`)),
     );
   }
-  if (agent.provider === 'openrouter' && !hasOpenRouter())
-    return failBeforeStart(agent, 'OpenRouter isn’t set up (Settings › AI accounts), so this can’t run there. Add its key, or run it on another provider.');
+  if (isHosted(agent.provider) && !hosted[agent.provider].has())
+    return failBeforeStart(agent, `${PROVIDER_NAME[agent.provider]} isn’t set up (Settings › AI accounts), so this can’t run there. Add its key, or run it on another provider.`);
   if (!prep.length) launch();
   else {
     // The turn is taken from now on, though its process starts only once the prep is done:
@@ -987,7 +987,7 @@ function startTurn(agent: Agent, message: string, retried = false) {
       resume,
       model: (agent.role === 'worker' ? agent.model || workerDefaultModel(agent.provider) : agent.model) || undefined,
       localBaseUrl: state.settings.localBaseUrl,
-      hosted: agent.provider === 'openrouter' ? openrouterRun() : undefined,
+      hosted: isHosted(agent.provider) ? hosted[agent.provider].run() : undefined,
       // Chief reads email and calendar itself; a worker only gets what it was granted, and only on Claude.
       gate: agent.quick ? null : gateFor(agent),
       n8nUrl: agent.provider === 'claude' ? n8nProxyFor(agent) : null,
@@ -1009,9 +1009,9 @@ function startTurn(agent: Agent, message: string, retried = false) {
 
     handle.done.then(({ code, stderr }) => {
       handles.delete(agent.id);
-      // Money spent per use this turn (OpenRouter's free models, plans, local models and the
+      // Money spent per use this turn (hosted providers' free models, local models and the
       // subscriptions cost nothing per use), kept for spending by project.
-      const spent = agent.provider === 'openrouter' ? agent.costUsd - turnCost0 : 0;
+      const spent = isHosted(agent.provider) ? agent.costUsd - turnCost0 : 0;
       if (spent > 0) {
         state.spending.push({
           at: Date.now(),
@@ -1343,8 +1343,8 @@ export function agentBrief(a: Agent, tail = 12) {
     error: a.error || undefined,
     turns: a.turns,
     tool_calls: a.toolCalls,
-    // OpenRouter spends the user's credit: Chief can tell them what an agent cost.
-    credit_spent_usd: a.provider === 'openrouter' ? Math.round(a.costUsd * 10000) / 10000 : undefined,
+    // A hosted provider spends the user's credit: Chief can tell them what an agent cost.
+    credit_spent_usd: isHosted(a.provider) ? Math.round(a.costUsd * 10000) / 10000 : undefined,
     recent_activity: recent,
   };
 }

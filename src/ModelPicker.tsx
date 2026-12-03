@@ -2,10 +2,11 @@ import { useState } from 'react';
 import { Plus, RefreshCw, Search, X } from 'lucide-react';
 import type { AppState, RealProvider, Settings } from '../shared/types';
 import { PROVIDER_LABEL, catalog, isOn } from '../shared/models';
+import { HOSTED, HOSTED_IDS, isHostedId } from '../shared/hosted';
 import { api } from './store';
 
 type Prefs = Settings['models'];
-const TABS: RealProvider[] = ['claude', 'codex', 'local', 'openrouter'];
+const TABS: RealProvider[] = ['claude', 'codex', 'local', ...HOSTED_IDS];
 
 /** Settings › Models: every model each provider offers, with a switch. Only models switched on are
  *  offered as defaults and to Chief. Changes go into the section's draft, like the rest of it. */
@@ -53,7 +54,8 @@ export function ModelPicker({ app, prefs, onChange }: { app: AppState; prefs: Pr
     setNote('');
     try {
       const r = await api('POST', '/models/refresh', {});
-      setNote(`Found ${r.codex} Codex and ${r.local} local models${r.openrouter ? `, and ${r.openrouter} on OpenRouter` : ''}.`);
+      const more = HOSTED_IDS.filter((id) => r[id]).map((id) => `${r[id]} on ${HOSTED[id].name}`);
+      setNote(`Found ${r.codex} Codex and ${r.local} local models${more.length ? `, and ${more.join(' and ')}` : ''}.`);
     } catch (e: any) {
       setNote(e.message);
     } finally {
@@ -68,10 +70,10 @@ export function ModelPicker({ app, prefs, onChange }: { app: AppState; prefs: Pr
         : 'Codex isn’t installed.'
       : tab === 'local'
         ? 'LM Studio has no chat models, or isn’t reachable. Download one in LM Studio, then Refresh models.'
-        : tab === 'openrouter'
-          ? app.openrouter
-            ? 'OpenRouter’s model list hasn’t loaded. Press Refresh models.'
-            : 'OpenRouter isn’t set up. Add its key under OpenRouter above.'
+        : isHostedId(tab)
+          ? app[tab]
+            ? `${HOSTED[tab].name}’s model list hasn’t loaded. Press Refresh models.`
+            : `${HOSTED[tab].name} isn’t set up. Add its key under ${HOSTED[tab].name} above.`
           : 'No models.';
 
   return (
@@ -85,7 +87,7 @@ export function ModelPicker({ app, prefs, onChange }: { app: AppState; prefs: Pr
             </button>
           ))}
         </div>
-        <button className="btn ghost small" disabled={busy === 'refresh'} onClick={refresh} title="Load the Codex, LM Studio and OpenRouter model lists again">
+        <button className="btn ghost small" disabled={busy === 'refresh'} onClick={refresh} title="Load the Codex, LM Studio, OpenRouter and Stav model lists again">
           <RefreshCw size={12} className={busy === 'refresh' ? 'rot' : ''} /> Refresh models
         </button>
       </div>
@@ -98,8 +100,8 @@ export function ModelPicker({ app, prefs, onChange }: { app: AppState; prefs: Pr
         <span className="muted mp-count">
           {onCount} of {all.length} on
         </span>
-        {/* Hundreds of OpenRouter models, each costing credit: switching them all on takes a filter first. */}
-        {shown.length > 0 && (tab !== 'openrouter' || !!q) && (
+        {/* Many hosted models, each costing credit: switching them all on takes a filter first. */}
+        {shown.length > 0 && (!isHostedId(tab) || !!q) && (
           <button className="btn ghost small" onClick={() => setAll(!shown.every((m) => isOn(tab, m, prefs)))}>
             {shown.every((m) => isOn(tab, m, prefs)) ? 'All off' : 'All on'}
           </button>
@@ -126,7 +128,7 @@ export function ModelPicker({ app, prefs, onChange }: { app: AppState; prefs: Pr
               {tab !== 'local' && (
                 <button
                   className="btn ghost small"
-                  disabled={t === 'running' || (tab === 'openrouter' && !app.openrouter)}
+                  disabled={t === 'running' || (isHostedId(tab) && !app[tab])}
                   onClick={() => test(m.id)}
                   title="Send it one tiny request (uses a little of your subscription)"
                 >
@@ -146,7 +148,7 @@ export function ModelPicker({ app, prefs, onChange }: { app: AppState; prefs: Pr
         })}
       </div>
 
-      {tab !== 'local' && (tab !== 'openrouter' || !!app.openrouter) && (
+      {tab !== 'local' && (!isHostedId(tab) || !!app[tab]) && (
         <div className="mp-add">
           <input
             placeholder={tab === 'claude' ? 'Add a model id, e.g. claude-opus-5-5' : 'Add a model id'}
@@ -162,10 +164,10 @@ export function ModelPicker({ app, prefs, onChange }: { app: AppState; prefs: Pr
       )}
       {note && <p className="hint">{note}</p>}
       {tab === 'claude' && <p className="hint">Claude Code can’t list its models, so Chief keeps this list. Short names like opus and sonnet always mean the newest version.</p>}
-      {tab === 'openrouter' && app.openrouter && (
+      {isHostedId(tab) && app[tab] && (
         <p className="hint">
-          Every OpenRouter model that can use tools, with its price. Switch on only the few you want Chief to use; each request spends your credit. Test sends one tiny request (a fraction of a cent on
-          most models).
+          Every {HOSTED[tab].name} model that can use tools{tab === 'stav' ? ' and that your workspace allows' : ''}, with its price. Switch on only the few you want Chief to use; each request spends
+          your credit. Test sends one tiny request (a fraction of a cent on most models).
         </p>
       )}
     </div>

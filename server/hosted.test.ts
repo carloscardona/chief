@@ -1,11 +1,11 @@
-// Run with: npx tsx server/openrouter.test.ts
-// OpenRouter: its model list, prices and costs, where the key lives, how Claude Code is started,
-// and that work never moves there on its own.
+// Run with: npx tsx server/hosted.test.ts
+// Hosted providers (OpenRouter, Stav): their model lists, prices and costs, where the key lives, how
+// Claude Code is started, and that work never moves there on its own.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-process.env.CHIEF_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'chief-openrouter-test-'));
+process.env.CHIEF_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'chief-hosted-test-'));
 process.env.ANTHROPIC_API_KEY = 'sk-ant-users-own-key';
 
 let fails = 0;
@@ -14,10 +14,18 @@ const t = (label: string, good: boolean, got?: unknown) => {
   console.log(good ? 'ok  ' : 'FAIL', label, got === undefined ? '' : `→ ${typeof got === 'string' ? got : JSON.stringify(got)}`);
 };
 
-const { parseOpenRouterModels, priceNote, costOf, OPENROUTER } = await import('../shared/openrouter.ts');
-const { claudeArgs, hostedEnv, hostedTestCommand, openrouterHealth, parseClaude } = await import('./providers.ts');
+const { parseOpenRouterModels, parseStavModels, priceNote, costOf, HOSTED } = await import('../shared/hosted.ts');
+const OPENROUTER = HOSTED.openrouter;
+const { claudeArgs, hostedEnv, hostedHealth, hostedTestCommand, parseClaude } = await import('./providers.ts');
+const openrouterHealth = (...a: [boolean, any[], boolean, string]) => hostedHealth('openrouter', ...a);
 const { state, HOME } = await import('./store.ts');
-const { saveOpenRouterKey, removeOpenRouter, openrouterRun, hasOpenRouter, publishOpenRouter } = await import('./openrouter.ts');
+const { hosted } = await import('./hosted.ts');
+const or = hosted.openrouter;
+const saveOpenRouterKey = or.saveKey;
+const removeOpenRouter = or.remove;
+const openrouterRun = or.run;
+const hasOpenRouter = or.has;
+const publishOpenRouter = or.publish;
 const { fallbackFor } = await import('./limits.ts');
 const { catalog, enabledModels, emptyModelPrefs } = await import('../shared/models.ts');
 const { hostedModel } = await import('./agents.ts');
@@ -206,6 +214,98 @@ try {
   threw = e.message;
 }
 t('removed: runs refused with a reason, pointing to AI accounts', /Settings › AI accounts/.test(threw), threw);
+
+// ---- Stav: the second hosted provider, on the same code
+const stavList = {
+  data: [
+    {
+      id: 'zai-org/glm-5-2',
+      name: 'GLM-5.2',
+      context_length: 200000,
+      pricing: { currency: 'USD', prompt: '0.0000006', completion: '0.0000022', input_cache_read: '0.00000011' },
+      stav_capabilities: { tool_use: true },
+      stav_surfaces: ['chat', 'messages', 'responses'],
+    },
+    { id: 'no/tools', name: 'No tools', pricing: { currency: 'USD', prompt: '0', completion: '0' }, stav_capabilities: { tool_use: false }, stav_surfaces: ['chat', 'messages'] },
+    { id: 'no/messages', name: 'Chat only', pricing: { currency: 'USD', prompt: '0', completion: '0' }, stav_capabilities: { tool_use: true }, stav_surfaces: ['chat'] },
+    { id: 'in/euros', name: 'EUR workspace', pricing: { currency: 'EUR', prompt: '0.000001', completion: '0.000002' }, stav_capabilities: { tool_use: true }, stav_surfaces: ['messages'] },
+    { id: 'auto', name: 'Auto', pricing: null, stav_capabilities: { tool_use: true }, stav_surfaces: ['chat', 'messages'] },
+    { id: '@acme/support', name: 'Router', pricing: null, stav_capabilities: { tool_use: true }, stav_surfaces: ['messages'] },
+  ],
+};
+const sm = parseStavModels(stavList);
+t(
+  'Stav: only priced (USD) tool-using models on the Messages API',
+  sm.map((m) => m.id).join() === 'zai-org/glm-5-2',
+  sm.map((m) => m.id),
+);
+t('Stav: price and context in the note', sm[0].price?.in === 6e-7 && sm[0].price?.cacheRead === 1.1e-7 && sm[0].note === '$0.60 in / $2.20 out per million tokens · 200k context', sm[0].note);
+t('Stav: a broken list gives nothing', parseStavModels({ nope: 1 }).length === 0);
+const credit = HOSTED.stav.parseCredit({ data: { usage: 3.4, limit: 50, limit_remaining: 46.6, stav_currency: 'USD' } });
+t('Stav: the key’s cap and spend', credit.limit === 50 && credit.remaining === 46.6 && credit.usage === 3.4 && credit.free === false, credit);
+t('Stav: no cap means no limit', HOSTED.stav.parseCredit({ data: { usage: 1, limit: null, limit_remaining: null, stav_currency: 'USD' } }).limit === null);
+let eur = '';
+try {
+  HOSTED.stav.parseCredit({ data: { usage: 0, stav_currency: 'EUR' } });
+} catch (e: any) {
+  eur = e.message;
+}
+t('Stav: a key that pays in another currency is refused, with why', /US dollars/.test(eur) && /EUR/.test(eur), eur);
+
+const stav = hosted.stav;
+const SKEY = 'sk_stav_live_test0123456789abcdefSTAV';
+await stav.saveKey(` ${SKEY} `, async () => ({ usage: 0, limit: 20, remaining: 20, free: false, checkedAt: Date.now() }));
+t('Stav: its own key file, next to OpenRouter’s', stav.has() && fs.existsSync(path.join(HOME, 'stav.json')) && (fs.statSync(path.join(HOME, 'stav.json')).mode & 0o777) === 0o600);
+t('Stav: the app sees the key’s end and its credit, never the key', state.stav?.key === 'ending …STAV' && state.stav.limit === 20 && !JSON.stringify(state).includes(SKEY), state.stav);
+t('Stav: runs go to api.stav.ai', stav.run().baseUrl === 'https://api.stav.ai');
+if (process.platform === 'darwin') t('Stav: the key command prints exactly the key', execFileSync('/bin/sh', ['-c', stav.run().keyCommand], { encoding: 'utf8' }) === SKEY);
+
+// The model list is the key's workspace's: it is asked for with the key.
+const realFetch = globalThis.fetch;
+let asked = null as { url: string; auth?: string } | null;
+globalThis.fetch = (async (url: any, init: any) => {
+  asked = { url: String(url), auth: init?.headers?.Authorization };
+  return new Response(JSON.stringify(stavList), { status: 200 });
+}) as typeof fetch;
+const n = await stav.refreshModels(true);
+globalThis.fetch = realFetch;
+t('Stav: the model list is asked for with the key', n === 1 && (asked as any)?.url === 'https://api.stav.ai/v1/models' && (asked as any)?.auth === `Bearer ${SKEY}`, asked);
+t('Stav: turns are priced from its own list', stav.priceOf('zai-org/glm-5-2')?.out === 2.2e-6 && stav.priceOf('google/gemini-4-neon') === undefined);
+const sEnv = hostedEnv({ model: 'zai-org/glm-5-2', hosted: stav.run() });
+t('Stav env: its address, no Anthropic key, the key not in it', sEnv.ANTHROPIC_BASE_URL === 'https://api.stav.ai' && !('ANTHROPIC_API_KEY' in sEnv) && !Object.values(sEnv).includes(SKEY));
+
+const sh = hostedHealth('stav', true, sm, true, '');
+t('Stav health: ready, with the list', sh.loggedIn && sh.version === '1 models');
+t('Stav health: says it runs through Claude Code', /Stav models/.test(hostedHealth('stav', false, [], false, '').detail));
+state.health = { ...state.health, stav: sh } as any;
+t('every Stav model starts off (each one costs credit)', enabledModels('stav', emptyModelPrefs(), { stav: sh } as any).length === 0);
+state.settings.models = { ...emptyModelPrefs(), stav: { on: { 'zai-org/glm-5-2': true }, added: [] } };
+state.settings.stavModel = '';
+t('Stav default model: the first switched on', hostedModel('stav') === 'zai-org/glm-5-2', hostedModel('stav'));
+
+// Never a fallback either, and only after OpenRouter when every other one is paused.
+f('Stav is not where a usage limit moves work', { fallback: 'any', limits: { claude: out, codex: out, local: out } }, { role: 'worker' }, 'claude', null);
+f(
+  'everything paused, OpenRouter not set up: Stav takes over',
+  { fallback: 'cloud', paused: { claude: true, codex: true, local: true }, health: { claude: ok, codex: ok, local: ok, openrouter: { ...h, loggedIn: false }, stav: sh } },
+  { role: 'pm' },
+  'claude',
+  'stav',
+);
+f('Chief on Stav that runs out moves to Claude', { fallback: 'cloud', limits: { stav: out } }, { role: 'pm' }, 'stav', 'claude');
+
+state.limits = {};
+state.settings.paused = {};
+state.health = { claude: ok, codex: ok, local: ok, openrouter: h, stav: sh } as any;
+const snap2 = snapshot(state);
+t(
+  'Chief is told Stav spends credit, and how much is left',
+  /stav ready \(PAY PER USE/.test(snap2) && snap2.includes('$20.00 credit left') && snap2.includes('asks for Stav'),
+  snap2.match(/stav [^;]*/)?.[0],
+);
+
+stav.remove();
+t('Stav removed: no key, no file, no list, app told', !stav.has() && !fs.existsSync(path.join(HOME, 'stav.json')) && state.stav === null && stav.models().length === 0);
 
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');
 process.exit(fails ? 1 : 0);

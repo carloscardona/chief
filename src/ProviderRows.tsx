@@ -1,11 +1,18 @@
 import { useEffect, useState } from 'react';
 import { ExternalLink, KeyRound, Terminal } from 'lucide-react';
 import type { AppState, ProviderHealth, Settings } from '../shared/types';
+import { HOSTED_IDS } from '../shared/hosted';
 import { api } from './store';
 import { usageText, windowsFor } from '../shared/usage';
 
-type Kind = 'claude' | 'codex' | 'local' | 'openrouter';
-const NAMES: Record<Kind, string> = { claude: 'Claude (Claude Code)', codex: 'OpenAI (Codex)', local: 'Local models (LM Studio)', openrouter: 'OpenRouter (pay per use)' };
+type Kind = 'claude' | 'codex' | 'local' | 'openrouter' | 'stav';
+const NAMES: Record<Kind, string> = {
+  claude: 'Claude (Claude Code)',
+  codex: 'OpenAI (Codex)',
+  local: 'Local models (LM Studio)',
+  openrouter: 'OpenRouter (pay per use)',
+  stav: 'Stav (pay per use)',
+};
 
 const fmtTime = (t: number) => {
   const d = new Date(t);
@@ -23,7 +30,7 @@ function Detail({ text, ok }: { text: string; ok: boolean }) {
 export function ProviderRows({ app, s, save }: { app: AppState; s: Settings; save: (b: Partial<Settings>) => void }) {
   return (
     <div className="providers">
-      {(['claude', 'codex', 'local', 'openrouter'] as const).map((k) => {
+      {(['claude', 'codex', 'local', ...HOSTED_IDS] as const).map((k) => {
         // A server older than this screen doesn't report every provider yet.
         const h = app.health[k] ?? { installed: false, loggedIn: false, version: '', detail: 'Restart Chief to use this' };
         const lim = app.limits?.[k];
@@ -87,7 +94,7 @@ function NextStep({ kind, h, mock }: { kind: Kind; h: ProviderHealth; mock: bool
   return (
     <span className="provider-next">
       <span className="provider-detail">Needs a key with credit.</span>
-      <button className="btn small primary" onClick={() => document.getElementById('openrouter-setup')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
+      <button className="btn small primary" onClick={() => document.getElementById(`${kind}-setup`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
         <KeyRound size={12} /> Add a key
       </button>
     </span>

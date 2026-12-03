@@ -68,7 +68,7 @@ export const goalTools: Record<string, Tool> = {
       start: { type: 'number', description: 'Only for a goal recorded by hand: today’s number' },
       plan_day: { type: 'number', description: 'Day of the week you draft the week’s plan, 0 = Sunday … 6 = Saturday. Default 1 (Monday).' },
       jobs_per_week: { type: 'number', description: 'How many worker jobs this goal may use a week. Default 5.' },
-      usd_per_week: { type: 'number', description: 'Paid-model (OpenRouter) spending allowed a week. Default 0: subscriptions and local models only.' },
+      usd_per_week: { type: 'number', description: 'Paid-model (OpenRouter or Stav) spending allowed a week. Default 0: subscriptions and local models only.' },
       project_id: str('Project it belongs to, if any'),
     },
     required: ['title', 'measure', 'target_op', 'target'],

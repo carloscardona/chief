@@ -3,7 +3,8 @@ import type { AppState, RealProvider, Settings } from '../shared/types';
 import { api } from './store';
 import { Field, Seg } from './bits';
 import { ModelPicker } from './ModelPicker';
-import { enabledModels, modelState } from '../shared/models';
+import { HOSTED_MODEL_SETTING, enabledModels, modelState } from '../shared/models';
+import { HOSTED, HOSTED_IDS, isHostedId } from '../shared/hosted';
 
 const PROVIDERS: [string, string][] = [
   ['claude', 'Claude'],
@@ -26,13 +27,13 @@ export function ModelSettings({ app, s, save }: { app: AppState; s: Settings; sa
     offNow('claude', s.claudeWorkerModel) && 'the Claude agent model',
     offNow('codex', s.codexWorkerModel) && 'the Codex agent model',
     offNow('local', s.localModel) && 'the local model',
-    offNow('openrouter', s.openrouterModel) && 'the OpenRouter model',
+    ...HOSTED_IDS.map((id) => offNow(id, s[HOSTED_MODEL_SETTING[id]]) && `the ${HOSTED[id].name} model`),
   ].filter(Boolean) as string[];
-  // OpenRouter is offered once set up (or while something still points at it).
-  const orOn = enabledModels('openrouter', s.models, app.health);
+  // A hosted provider is offered once set up (or while something still points at it).
   const uses = (p: string) => s.pmProvider === p || s.defaultWorkerProvider === p;
-  const providers: [string, string][] = [...PROVIDERS, ...(app.openrouter || uses('openrouter') ? [['openrouter', 'OpenRouter'] as [string, string]] : [])];
-  const ready = (k: 'local' | 'openrouter') => !!app.health[k]?.installed && !!app.health[k]?.loggedIn;
+  const shown = HOSTED_IDS.filter((id) => app[id] || uses(id) || s[HOSTED_MODEL_SETTING[id]]);
+  const providers: [string, string][] = [...PROVIDERS, ...shown.filter((id) => app[id] || uses(id)).map((id) => [id, HOSTED[id].name] as [string, string])];
+  const ready = (k: RealProvider) => !!app.health[k]?.installed && !!app.health[k]?.loggedIn;
 
   return (
     <>
@@ -50,9 +51,9 @@ export function ModelSettings({ app, s, save }: { app: AppState; s: Settings; sa
           <Seg value={s.defaultWorkerProvider} onChange={(v) => save({ defaultWorkerProvider: v as any })} options={providers} />
         </Field>
         <Field label="Chief’s model">
-          {s.pmProvider === 'local' || s.pmProvider === 'openrouter' ? (
+          {s.pmProvider === 'local' || isHostedId(s.pmProvider) ? (
             <select disabled value="">
-              <option value="">Uses the {s.pmProvider === 'openrouter' ? 'OpenRouter' : 'local'} model below</option>
+              <option value="">Uses the {isHostedId(s.pmProvider) ? HOSTED[s.pmProvider].name : 'local'} model below</option>
             </select>
           ) : (
             <ModelSelect app={app} prefs={s.models} provider={s.pmProvider as RealProvider} value={s.pmModel} empty="CLI default" onChange={(v) => save({ pmModel: v })} />
@@ -67,18 +68,15 @@ export function ModelSettings({ app, s, save }: { app: AppState; s: Settings; sa
         <Field label="Local model">
           <ModelSelect app={app} prefs={s.models} provider="local" value={s.localModel} empty={autoLocal ? `Auto (${autoLocal})` : 'No models found'} onChange={(v) => save({ localModel: v })} />
         </Field>
-        {(app.openrouter || s.openrouterModel) && (
-          <Field label="OpenRouter model">
-            <ModelSelect
-              app={app}
-              prefs={s.models}
-              provider="openrouter"
-              value={s.openrouterModel}
-              empty={orOn[0] ? `Auto (${orOn[0].label})` : 'Switch some on above'}
-              onChange={(v) => save({ openrouterModel: v })}
-            />
-          </Field>
-        )}
+        {shown.map((id) => {
+          const on = enabledModels(id, s.models, app.health);
+          const key = HOSTED_MODEL_SETTING[id];
+          return (
+            <Field key={id} label={`${HOSTED[id].name} model`}>
+              <ModelSelect app={app} prefs={s.models} provider={id} value={s[key]} empty={on[0] ? `Auto (${on[0].label})` : 'Switch some on above'} onChange={(v) => save({ [key]: v })} />
+            </Field>
+          );
+        })}
         <Field label="Agents working at once">
           <Seg
             value={String(s.maxConcurrentAgents)}
@@ -97,7 +95,7 @@ export function ModelSettings({ app, s, save }: { app: AppState; s: Settings; sa
         <h4>Limits per agent turn</h4>
         <p className="hint">
           An agent that reaches one is stopped and Chief is told, so a stuck agent can’t run on. Each message to an agent starts a fresh allowance. Time spent waiting for your OK doesn’t count. Cost
-          applies to Claude agents and OpenRouter ones (priced at OpenRouter’s rates); Codex and local agents have no cost per turn. 0 means no limit.
+          applies to Claude agents and OpenRouter and Stav ones (priced at their rates); Codex and local agents have no cost per turn. 0 means no limit.
         </p>
         <div className="grid3">
           <Field label="Minutes">
@@ -119,8 +117,8 @@ export function ModelSettings({ app, s, save }: { app: AppState; s: Settings; sa
         </label>
       </div>
 
-      {/* Only for models that use it: shown once local models or OpenRouter are ready. */}
-      {(ready('local') || ready('openrouter')) && <LocalSearch app={app} value={s.localSearch} onChange={(v) => save({ localSearch: v })} />}
+      {/* Only for models that use it: shown once local models or a hosted provider are ready. */}
+      {(ready('local') || HOSTED_IDS.some(ready)) && <LocalSearch app={app} value={s.localSearch} onChange={(v) => save({ localSearch: v })} />}
       {ready('local') && (
         <p className="hint local-hint">
           When a local agent starts, Chief starts LM Studio’s server if it’s off and loads the model with a 32k context window if it isn’t already (Chief’s instructions and tools alone take about 4k).
@@ -152,7 +150,7 @@ function LocalSearch({ app, value, onChange }: { app: AppState; value: Settings[
   useEffect(() => setNote(''), [value]);
   return (
     <div className="local-search">
-      <Field label="Web search for local and OpenRouter agents">
+      <Field label="Web search for local, OpenRouter and Stav agents">
         <Seg
           value={value ?? 'duckduckgo'}
           onChange={(v) => onChange(v as Settings['localSearch'])}
@@ -164,8 +162,8 @@ function LocalSearch({ app, value, onChange }: { app: AppState; value: Settings[
         />
       </Field>
       <p className="hint">
-        Local and OpenRouter models can’t use Claude’s web search, so Chief searches for them and they read the pages with fetch_url. Searches go to {value === 'brave' ? 'Brave' : 'DuckDuckGo'}, not
-        just this Mac.
+        Local, OpenRouter and Stav models can’t use Claude’s web search, so Chief searches for them and they read the pages with fetch_url. Searches go to {value === 'brave' ? 'Brave' : 'DuckDuckGo'},
+        not just this Mac.
         {value === 'brave'
           ? ' Brave is the reliable choice; it needs a free API key from brave.com/search/api.'
           : value === 'duckduckgo'

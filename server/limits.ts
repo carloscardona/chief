@@ -6,8 +6,9 @@ import type { Agent, Provider, ProviderLimit, RealProvider } from '../shared/typ
 import { changed, state } from './store.ts';
 import { enabledModels } from '../shared/models.ts';
 import { nearLimit, nearlyUsed } from './usage.ts';
+import { HOSTED_IDS, isHostedId } from '../shared/hosted.ts';
 
-export const PROVIDER_NAME: Record<Provider, string> = { claude: 'Claude', codex: 'Codex', local: 'the local model', openrouter: 'OpenRouter', mock: 'Mock' };
+export const PROVIDER_NAME: Record<Provider, string> = { claude: 'Claude', codex: 'Codex', local: 'the local model', openrouter: 'OpenRouter', stav: 'Stav', mock: 'Mock' };
 
 /** What Claude Code and Codex say when the subscription's limit is used up. Not context limits,
  *  not Chief's own budget: those don't go away by waiting or switching. */
@@ -54,7 +55,7 @@ export function parseReset(text: string, now = Date.now()): number | undefined {
 /** With no reset time given, try again after this long. */
 const UNKNOWN_RESET_MS = 60 * 60_000;
 
-const real = (p: Provider): p is RealProvider => p === 'claude' || p === 'codex' || p === 'local' || p === 'openrouter';
+const real = (p: Provider): p is RealProvider => p === 'claude' || p === 'codex' || p === 'local' || isHostedId(p);
 
 export function limitFor(p: Provider): ProviderLimit | undefined {
   if (!real(p)) return undefined;
@@ -130,13 +131,13 @@ export function fallbackFor(agent: Agent, from: Provider = agent.provider, early
   // Connectors only on claude.ai, and n8n building, exist only in Claude agents: that work waits for
   // Claude. Connectors Chief calls itself go with the agent to any provider.
   if (agent.role === 'worker' && (claudeOnlyGrants(agent.access).length || agent.n8n)) return null;
-  // Chief itself must always have somewhere to run. Agents the user put on the local model or
-  // OpenRouter wait rather than move to Claude or Codex, whose usage the user may be saving.
-  // OpenRouter spends credit, so a usage limit never moves work there. A pause does, as the last
-  // choice: the user stopped the others on purpose and left OpenRouter on.
+  // Chief itself must always have somewhere to run. Agents the user put on the local model or a
+  // hosted provider wait rather than move to Claude or Codex, whose usage the user may be saving.
+  // A hosted provider spends credit, so a usage limit never moves work there. A pause does, as the
+  // last choice: the user stopped the others on purpose and left a hosted one on.
   const order: RealProvider[] =
-    from === 'claude' ? ['codex', 'local'] : from === 'codex' ? ['claude', 'local'] : agent.role === 'pm' ? (from === 'openrouter' ? ['claude', 'codex', 'local'] : ['claude', 'codex']) : [];
-  if (isPaused(from) && from !== 'openrouter' && order.length) order.push('openrouter');
+    from === 'claude' ? ['codex', 'local'] : from === 'codex' ? ['claude', 'local'] : agent.role === 'pm' ? (isHostedId(from) ? ['claude', 'codex', 'local'] : ['claude', 'codex']) : [];
+  if (isPaused(from) && !isHostedId(from) && order.length) order.push(...HOSTED_IDS);
   for (const p of order) {
     // The local model takes over from Claude or Codex only if fallback allows it, or if the user
     // paused that one themselves (then any ready model is better than nothing running).
@@ -145,7 +146,7 @@ export function fallbackFor(agent: Agent, from: Provider = agent.provider, early
     if (p === 'codex' && agent.role === 'worker' && s.autonomy === 'full' && s.approvals !== 'off') continue;
     const h = state.health[p];
     if (!h?.installed || !h.loggedIn || isLimited(p) || (early && nearLimit(p))) continue;
-    if (p === 'openrouter' && !enabledModels(p, s.models, state.health).length) continue;
+    if (isHostedId(p) && !enabledModels(p, s.models, state.health).length) continue;
     return p;
   }
   return null;

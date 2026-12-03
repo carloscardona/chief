@@ -11,7 +11,7 @@ const ok = (label: string, cond: boolean, got?: unknown) => {
 };
 
 const { state } = await import('./store.ts');
-const { claudeWindow, codexWindows, liveWindows, mergeUsage, openrouterWindow, overReserve, usageText, windowName, windowsFor } = await import('../shared/usage.ts');
+const { claudeWindow, codexWindows, liveWindows, mergeUsage, creditWindow, overReserve, usageText, windowName, windowsFor } = await import('../shared/usage.ts');
 const { codexUsage, findRollout, lastRateLimits } = await import('./codexUsage.ts');
 const { applyUsageReserve, nearLimit, noteUsage } = await import('./usage.ts');
 const { earlyMove, usedUp } = await import('./limits.ts');
@@ -84,8 +84,8 @@ ok('a reading with no reset time goes stale after an hour', liveWindows({ window
 ok('usage text, fullest first', usageText(u.windows) === '5-hour 60% · weekly 20%', usageText(u.windows));
 ok('reserve 0 never counts as near', !overReserve([{ kind: 'five_hour', usedPct: 99 }], 0));
 ok('a bare warning counts as near', !!overReserve([{ kind: 'five_hour', warning: true }], 90));
-ok('OpenRouter credit limit as a percentage', openrouterWindow({ limit: 20, remaining: 5 })?.usedPct === 75);
-ok('OpenRouter credit without a limit has no percentage', openrouterWindow({ limit: null, remaining: null }) === null);
+ok('OpenRouter credit limit as a percentage', creditWindow({ limit: 20, remaining: 5 })?.usedPct === 75);
+ok('OpenRouter credit without a limit has no percentage', creditWindow({ limit: null, remaining: null }) === null);
 
 // Moving new work early
 const ready = { installed: true, loggedIn: true, version: '', detail: '' };

@@ -151,7 +151,7 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
     for (const [k, v] of Object.entries(patch) as [keyof Settings, any][]) {
       const was = app.settings[k] as any;
       if (k === 'paused') {
-        const name: Record<string, string> = { claude: 'Claude', codex: 'Codex', local: 'Local models', openrouter: 'OpenRouter' };
+        const name: Record<string, string> = { claude: 'Claude', codex: 'Codex', local: 'Local models', openrouter: 'OpenRouter', stav: 'Stav' };
         for (const p of ALL_PROVIDERS) if (!!v?.[p] !== !!was?.[p]) changes.push({ key: `paused.${p}`, section: 'accounts', text: `${name[p]}: ${v?.[p] ? 'pause' : 'resume'}` });
         continue;
       }
@@ -163,7 +163,7 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
         continue;
       }
       if (k === 'models') {
-        const name: Record<string, string> = { claude: 'Claude', codex: 'Codex', local: 'Local', openrouter: 'OpenRouter' };
+        const name: Record<string, string> = { claude: 'Claude', codex: 'Codex', local: 'Local', openrouter: 'OpenRouter', stav: 'Stav' };
         for (const p of ALL_PROVIDERS) {
           const before = catalog(p, was, app.health);
           const after = catalog(p, v, app.health);
@@ -199,7 +199,7 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
         const names: Record<string, [string, (x: number) => string]> = {
           minutes: ['Time per agent turn', (x) => (x ? `${x} min` : 'no limit')],
           toolCalls: ['Tool calls per agent turn', (x) => (x ? String(x) : 'no limit')],
-          costUsd: ['Cost per Claude or OpenRouter agent turn', (x) => (x ? `$${x}` : 'no limit')],
+          costUsd: ['Cost per Claude, OpenRouter or Stav agent turn', (x) => (x ? `$${x}` : 'no limit')],
         };
         for (const f of ['minutes', 'toolCalls', 'costUsd'] as const)
           if (v?.[f] !== undefined && v[f] !== was?.[f]) changes.push({ key: `agentLimits.${f}`, section: 'models', text: `${names[f][0]}: ${names[f][1](was?.[f])} → ${names[f][1](v[f])}` });

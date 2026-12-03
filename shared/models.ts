@@ -1,6 +1,7 @@
 // Which models each provider offers, and which ones the user switched on (Settings › Models).
 // Used by the server (what Chief may pick) and by the Settings screen, so both agree.
 import type { ProviderHealth, RealProvider, Settings } from './types.ts';
+import { HOSTED_IDS, isHostedId, type HostedId } from './hosted.ts';
 
 export interface ModelInfo {
   id: string;
@@ -11,7 +12,7 @@ export interface ModelInfo {
   added?: boolean;
   /** On until the user changes it. */
   defaultOn: boolean;
-  /** OpenRouter: USD per token. */
+  /** Hosted providers: USD per token. */
   price?: { in: number; out: number; cacheRead?: number; cacheWrite?: number };
 }
 
@@ -29,8 +30,11 @@ export const CLAUDE_MODELS: ModelInfo[] = [
   { id: 'claude-haiku-4-5-20251001', label: 'Haiku 4.5', defaultOn: false },
 ];
 
-export const PROVIDER_LABEL: Record<RealProvider, string> = { claude: 'Claude', codex: 'Codex', local: 'Local', openrouter: 'OpenRouter' };
-export const ALL_PROVIDERS: RealProvider[] = ['claude', 'codex', 'local', 'openrouter'];
+export const PROVIDER_LABEL: Record<RealProvider, string> = { claude: 'Claude', codex: 'Codex', local: 'Local', openrouter: 'OpenRouter', stav: 'Stav' };
+export const ALL_PROVIDERS: RealProvider[] = ['claude', 'codex', 'local', 'openrouter', 'stav'];
+
+/** The Settings field that holds each hosted provider's chosen model. */
+export const HOSTED_MODEL_SETTING: Record<HostedId, 'openrouterModel' | 'stavModel'> = { openrouter: 'openrouterModel', stav: 'stavModel' };
 
 /** A model id that's safe to hand a command line: no spaces, and not starting with "-", which a CLI
  *  would read as an option of its own. */
@@ -41,6 +45,7 @@ export const emptyModelPrefs = (): ModelPrefs => ({
   codex: { on: {}, added: [] },
   local: { on: {}, added: [] },
   openrouter: { on: {}, added: [] },
+  stav: { on: {}, added: [] },
 });
 
 const OLD = /legacy|previous generation/i;
@@ -53,8 +58,8 @@ export function catalog(p: RealProvider, prefs: ModelPrefs | undefined, health: 
       ? CLAUDE_MODELS
       : p === 'codex'
         ? (h?.catalog ?? []).map((m) => ({ ...m, defaultOn: !OLD.test(m.note ?? '') }))
-        : p === 'openrouter'
-          ? // Hundreds of models, each costing credit: the user switches on the ones they want.
+        : isHostedId(p)
+          ? // Many models, each costing credit: the user switches on the ones they want.
             (h?.catalog ?? []).map((m) => ({ ...m, defaultOn: false }))
           : (h?.models ?? []).map((id) => ({ id, label: id, note: h?.loaded?.includes(id) ? 'Loaded now' : undefined, defaultOn: true }));
   const seen = new Set(base.map((m) => m.id));
@@ -80,7 +85,7 @@ export function cleanModelPrefs(input: any, was: ModelPrefs): ModelPrefs {
   for (const p of ALL_PROVIDERS) {
     const x = input?.[p];
     if (!x || typeof x !== 'object') {
-      out[p] = was[p];
+      out[p] = was[p] ?? out[p];
       continue;
     }
     const ok = (id: unknown): id is string => validModelId(typeof id === 'string' ? id.trim() : id);
@@ -97,5 +102,5 @@ export function resetOffDefaults(s: Settings, health: Partial<Record<RealProvide
   if (off('claude', s.claudeWorkerModel)) s.claudeWorkerModel = '';
   if (off('codex', s.codexWorkerModel)) s.codexWorkerModel = '';
   if (off('local', s.localModel)) s.localModel = '';
-  if (off('openrouter', s.openrouterModel)) s.openrouterModel = '';
+  for (const id of HOSTED_IDS) if (off(id, s[HOSTED_MODEL_SETTING[id]])) s[HOSTED_MODEL_SETTING[id]] = '';
 }

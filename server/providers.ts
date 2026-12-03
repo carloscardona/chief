@@ -13,7 +13,7 @@ import { validModelId } from '../shared/models.ts';
 import { runMockTurn } from './mock.ts';
 import { MIN_CONTEXT, downloadedModels, hasLms, isLocalLmStudio, serverModels } from './lmstudio.ts';
 import { runQuickTurn } from './quick.ts';
-import type { OpenRouterModel, Usage } from '../shared/openrouter.ts';
+import { HOSTED, HOSTED_IDS, isHostedId, type HostedId, type HostedModel, type Usage } from '../shared/hosted.ts';
 
 /** Provider-neutral stream of what an agent is doing. */
 import { withoutAnthropicSignIn, workerEnv } from './workerEnv.ts';
@@ -53,7 +53,7 @@ export interface TurnOpts {
   webMcpUrl?: string;
   /** Local provider: base URL of the Anthropic-compatible server. */
   localBaseUrl?: string;
-  /** OpenRouter: its address, and the shell command that prints its key (Claude Code runs it). */
+  /** A hosted provider: its address, and the shell command that prints its key (Claude Code runs it). */
   hosted?: { baseUrl: string; keyCommand: string };
   /** Connectors this run may read. Anything not listed is switched off. */
   access?: Access[];
@@ -83,7 +83,7 @@ export interface TurnHandle {
 }
 
 const PM_BUILTINS = 'Read,Glob,Grep,WebSearch,WebFetch';
-// Local models and OpenRouter run Claude Code slimmed down (--bare), which offers only
+// Local models and hosted providers run Claude Code slimmed down (--bare), which offers only
 // Bash, Edit and Read (Edit also creates files; there's no Glob, Grep or Write). Web search and fetch
 // are served by Anthropic, so they're out too. Chief itself gets Read here, and searches files with
 // its own find_files and search_files; workers search with Bash. The health check below makes sure
@@ -92,9 +92,9 @@ export const BARE_TOOLS = ['Bash', 'Edit', 'Read'];
 const LOCAL_PM_BUILTINS = 'Read';
 const LOCAL_WORKER_TOOLS = BARE_TOOLS.join(',');
 
-/** Local models and OpenRouter run through the same Claude Code CLI, pointed at LM Studio or
- *  OpenRouter instead of Anthropic. isHosted: another company's server, reached with a key. */
-export const isHosted = (p: string) => p === 'openrouter';
+/** Local models and the hosted providers run through the same Claude Code CLI, pointed at LM Studio
+ *  or the provider instead of Anthropic. isHosted: another company's server, reached with a key. */
+export const isHosted = (p: string): p is HostedId => isHostedId(p);
 export function claudeArgs(o: TurnOpts): string[] {
   const local = o.provider === 'local';
   const hosted = isHosted(o.provider);
@@ -130,8 +130,8 @@ export function claudeArgs(o: TurnOpts): string[] {
     args.push(`--model=${o.model}`);
   }
   // Claude Code prices turns at Anthropic's rates, which mean nothing for another server.
-  // OpenRouter agents: the streamed events carry each answer's token counts, for live pricing.
-  if (o.provider === 'openrouter' && o.role === 'worker') args.push('--include-partial-messages');
+  // Hosted agents: the streamed events carry each answer's token counts, for live pricing.
+  if (hosted && o.role === 'worker') args.push('--include-partial-messages');
   if (!other && o.role === 'worker' && o.maxBudgetUsd && o.maxBudgetUsd > 0) args.push(`--max-budget-usd=${o.maxBudgetUsd}`);
   if (local) {
     // --bare skips the user's plugins, hooks and CLAUDE.md and never reads the subscription login.
@@ -142,7 +142,7 @@ export function claudeArgs(o: TurnOpts): string[] {
     // server. The key comes from apiKeyHelper: Claude Code runs the command itself, so the key never
     // sits in the environment that the agent's own commands inherit. These models are big enough
     // for Claude Code's own instructions, so Chief's are added to them.
-    if (!o.hosted) throw new Error('OpenRouter isn’t set up.');
+    if (!o.hosted) throw new Error(`${HOSTED[o.provider as HostedId].name} isn’t set up.`);
     args.push('--bare', '--settings', JSON.stringify({ apiKeyHelper: o.hosted.keyCommand }), '--append-system-prompt', o.systemPrompt);
   } else {
     args.push('--append-system-prompt', o.systemPrompt);
@@ -421,27 +421,28 @@ export function localEnv(o: Pick<TurnOpts, 'model' | 'localBaseUrl'>): NodeJS.Pr
   };
 }
 
-/** OpenRouter: Claude Code talks to its server, with the key from apiKeyHelper.
+/** A hosted provider: Claude Code talks to its server, with the key from apiKeyHelper.
  *  Any Anthropic key or token in Chief's own environment is removed, or Claude Code would send that
  *  instead (and to the wrong company). */
 export function hostedEnv(o: { model?: string; hosted?: TurnOpts['hosted'] }): NodeJS.ProcessEnv {
-  if (!o.hosted) throw new Error('No OpenRouter key is set up.');
+  if (!o.hosted) throw new Error('No key is set up for this provider.');
   const env: NodeJS.ProcessEnv = { ...withoutAnthropicSignIn(workerEnv([])), ANTHROPIC_BASE_URL: o.hosted.baseUrl, DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1' };
   // Claude Code's background calls use its "small" model: keep those on the same model (and account).
   if (o.model) for (const k of ['ANTHROPIC_DEFAULT_HAIKU_MODEL', 'ANTHROPIC_DEFAULT_SONNET_MODEL', 'ANTHROPIC_DEFAULT_OPUS_MODEL', 'ANTHROPIC_SMALL_FAST_MODEL']) env[k] = o.model;
   return env;
 }
 
-/** OpenRouter is ready when its key is saved and Claude Code, which runs it, works. */
-export function openrouterHealth(hasKey: boolean, models: OpenRouterModel[], claudeInstalled: boolean, claudeOld: string): ProviderHealth {
+/** A hosted provider is ready when its key is saved and Claude Code, which runs it, works. */
+export function hostedHealth(id: HostedId, hasKey: boolean, models: HostedModel[], claudeInstalled: boolean, claudeOld: string): ProviderHealth {
+  const name = HOSTED[id].name;
   return {
     installed: claudeInstalled,
     loggedIn: hasKey && claudeInstalled && !claudeOld,
     version: models.length ? `${models.length} models` : '',
     detail: !claudeInstalled
-      ? 'Needs the Claude Code program installed (no Claude account): Chief runs OpenRouter models with it'
+      ? `Needs the Claude Code program installed (no Claude account): Chief runs ${name} models with it`
       : claudeOld
-        ? `Chief runs OpenRouter models with the Claude Code program: ${claudeOld}`
+        ? `Chief runs ${name} models with the Claude Code program: ${claudeOld}`
         : hasKey
           ? 'Key saved'
           : 'Not set up',
@@ -712,7 +713,7 @@ async function codexModels(force: boolean) {
   return codexList.list;
 }
 
-/** The test request for an OpenRouter model. With `key`, a key that isn't saved yet: Claude
+/** The test request for a hosted provider's model. With `key`, a key that isn't saved yet: Claude
  *  Code reads it from this process's environment (no tools run in a test, so nothing else can). */
 export function hostedTestCommand(id: string, hosted: { baseUrl: string; keyCommand?: string }, key?: string): { args: string[]; env: NodeJS.ProcessEnv } {
   const keyCommand = key ? 'printf %s "$CHIEF_TEST_KEY"' : hosted.keyCommand;
@@ -738,13 +739,13 @@ export function hostedTestCommand(id: string, hosted: { baseUrl: string; keyComm
 }
 
 /** One tiny request to check that a model id works. Uses a little of the subscription. */
-export function testModel(p: 'claude' | 'codex' | 'openrouter', id: string, hosted?: { baseUrl: string; keyCommand?: string; key?: string }): Promise<{ ok: boolean; message: string }> {
+export function testModel(p: 'claude' | 'codex' | HostedId, id: string, hosted?: { baseUrl: string; keyCommand?: string; key?: string }): Promise<{ ok: boolean; message: string }> {
   const prompt = 'Reply with just: OK';
   let env = childEnv;
   let cmd: string;
   let args: string[];
-  if (p === 'openrouter') {
-    if (!hosted) return Promise.resolve({ ok: false, message: 'OpenRouter isn’t set up.' });
+  if (isHostedId(p)) {
+    if (!hosted) return Promise.resolve({ ok: false, message: `${HOSTED[p].name} isn’t set up.` });
     cmd = 'claude';
     ({ args, env } = hostedTestCommand(id, hosted, hosted.key));
   } else if (p === 'claude') {
@@ -845,7 +846,7 @@ async function bareTools(version: string): Promise<string[] | null> {
   return tools;
 }
 
-/** What local, plan and OpenRouter agents would be missing (null: couldn't tell, so don't complain). */
+/** What local and hosted agents would be missing (null: couldn't tell, so don't complain). */
 export const missingBareTools = (offered: string[] | null) => (offered ? BARE_TOOLS.filter((t) => !offered.includes(t)) : []);
 
 const tooOld = (name: string, version: string, missing: string[], fix: string) =>
@@ -854,7 +855,7 @@ const tooOld = (name: string, version: string, missing: string[], fix: string) =
 export async function checkHealth(
   localBaseUrl: string,
   refreshModels = false,
-  openrouter: { hasKey: boolean; models: OpenRouterModel[] } = { hasKey: false, models: [] },
+  hosted: Partial<Record<HostedId, { hasKey: boolean; models: HostedModel[] }>> = {},
 ): Promise<Record<RealProvider, ProviderHealth>> {
   const [cv, ca, xv, xa, local, codexCatalog] = await Promise.all([
     sh('claude', ['--version']),
@@ -914,6 +915,9 @@ export async function checkHealth(
       outdated: claudeOld || slimBroken || undefined,
       detail: cv.missing ? 'Needs the Claude Code CLI, which runs local models too' : claudeOld ? `Local models run through Claude Code: ${claudeOld}` : slimBroken || local.detail,
     },
-    openrouter: openrouterHealth(openrouter.hasKey, openrouter.models, !cv.missing, claudeOld || slimBroken),
+    ...(Object.fromEntries(HOSTED_IDS.map((id) => [id, hostedHealth(id, hosted[id]?.hasKey ?? false, hosted[id]?.models ?? [], !cv.missing, claudeOld || slimBroken)])) as Record<
+      HostedId,
+      ProviderHealth
+    >),
   };
 }
