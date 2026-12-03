@@ -13,6 +13,7 @@ import { GoalsModal } from './Goals';
 import { TrackRecordModal } from './TrackRecordPage';
 import { weekOf } from '../shared/goals';
 import { fullest, overReserve, usageText, windowsFor } from '../shared/usage';
+import { HOSTED_IDS, isHostedId } from '../shared/hosted';
 import { Resizer, usePanels, useWindowDrag } from './layout';
 import { Locked } from './Locked';
 
@@ -247,8 +248,8 @@ function Sidebar({
       </nav>
 
       <div className="sidebar-foot">
-        {(['claude', 'codex', 'local', 'openrouter'] as const)
-          .filter((k) => !!app.health[k] && (k !== 'openrouter' || !!app.openrouter))
+        {(['claude', 'codex', 'local', ...HOSTED_IDS] as const)
+          .filter((k) => !!app.health[k] && (!isHostedId(k) || !!app[k]))
           .map((k) => {
             const h = app.health[k];
             const ok = h.installed && h.loggedIn;

@@ -1,7 +1,9 @@
 // How much of each subscription is used. Claude Code reports it in its rate_limit_event lines, Codex
-// writes it to its session file after each answer, and OpenRouter's key may have a credit limit.
+// writes it to its session file after each answer, and a hosted provider's key (OpenRouter, Stav) may
+// have a credit limit.
 // Shared by the server (which routes work away from a nearly full subscription) and the interface.
 import type { AppState, Provider, ProviderUsage, UsageWindow } from './types.ts';
+import { isHostedId } from './hosted.ts';
 
 /** With no reset time, trust a reading this long. */
 const STALE_MS = 60 * 60_000;
@@ -46,8 +48,9 @@ export function codexWindows(rl: any): UsageWindow[] {
   return out;
 }
 
-/** OpenRouter: a key with a credit limit, as one window. Credit without a limit isn't a percentage. */
-export function openrouterWindow(or: { limit?: number | null; remaining?: number | null; checkedAt?: number } | null | undefined): UsageWindow | null {
+/** A hosted provider (OpenRouter, Stav): a key with a credit limit, as one window. Credit without a
+ *  limit isn't a percentage. */
+export function creditWindow(or: { limit?: number | null; remaining?: number | null; checkedAt?: number } | null | undefined): UsageWindow | null {
   if (!or || !or.limit || or.limit <= 0 || or.remaining == null) return null;
   return { kind: 'credit', usedPct: Math.max(0, Math.min(100, ((or.limit - or.remaining) / or.limit) * 100)) };
 }
@@ -66,10 +69,10 @@ export function liveWindows(u: ProviderUsage | undefined, now = Date.now()): Usa
 }
 
 /** A provider's usage windows that Chief can trust now: Claude's and Codex's last reports, or the
- *  OpenRouter key's credit limit. */
-export function windowsFor(app: Pick<AppState, 'usage' | 'openrouter'>, p: Provider, now = Date.now()): UsageWindow[] {
-  if (p === 'openrouter') {
-    const w = openrouterWindow(app.openrouter);
+ *  hosted provider key's credit limit. */
+export function windowsFor(app: Pick<AppState, 'usage' | 'openrouter' | 'stav'>, p: Provider, now = Date.now()): UsageWindow[] {
+  if (isHostedId(p)) {
+    const w = creditWindow(app[p]);
     return w ? [w] : [];
   }
   return p === 'claude' || p === 'codex' ? liveWindows(app.usage?.[p], now) : [];

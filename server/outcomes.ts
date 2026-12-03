@@ -3,6 +3,7 @@
 // snapshot and the Track record page.
 import { JOB_KINDS, type Agent, type JobKind, type Outcome } from '../shared/types.ts';
 import { applyVerdict } from '../shared/scorecard.ts';
+import { isHostedId } from '../shared/hosted.ts';
 import { changed, getAgent, state } from './store.ts';
 
 const KEEP = 5_000;
@@ -34,7 +35,7 @@ export function recordOutcome(agent: Agent, status: Outcome['status'], minutes: 
     turns: o.turns + 1,
     steps: agent.toolCalls,
     minutes: Math.round((o.minutes + Math.max(0, minutes)) * 10) / 10,
-    usd: agent.provider === 'openrouter' ? Math.round(agent.costUsd * 1e6) / 1e6 : 0,
+    usd: isHostedId(agent.provider) ? Math.round(agent.costUsd * 1e6) / 1e6 : 0,
     tokensIn: agent.tokensIn || 0,
     tokensOut: agent.tokensOut || 0,
     fellBack: agent.fellBackFrom ? true : undefined,

@@ -5,6 +5,7 @@ import type { Agent, AppState, ConnectorSummary, Outcome, Task } from '../shared
 import { fmtDuration, fmtTokens, modelLabel } from '../shared/describe';
 import { api, useNow } from './store';
 import { fmtUsd, summarize } from '../shared/spending';
+import { HOSTED_IDS, isHostedId } from '../shared/hosted';
 import { ERRANDS, ProviderMark, StatusPill, TaskIcon, finishedErrand, inView } from './bits';
 import { Upcoming, dueLabel } from './Upcoming';
 import { Approvals } from './Approvals';
@@ -13,7 +14,7 @@ import { ProjectFiles } from './ProjectFiles';
 
 const order: Record<Agent['status'], number> = { running: 0, queued: 1, failed: 2, stopped: 3, done: 4 };
 
-const NAME: Record<string, string> = { claude: 'Claude', codex: 'Codex', local: 'Local', openrouter: 'OpenRouter', mock: 'Mock' };
+const NAME: Record<string, string> = { claude: 'Claude', codex: 'Codex', local: 'Local', openrouter: 'OpenRouter', stav: 'Stav', mock: 'Mock' };
 
 const fmtTime = (t: number) => {
   const d = new Date(t);
@@ -24,7 +25,7 @@ const fmtTime = (t: number) => {
 /** A subscription that's out of usage, and where its work is going meanwhile. */
 function Limits({ app }: { app: AppState }) {
   useNow(true, 30_000);
-  const out = (['claude', 'codex', 'local', 'openrouter'] as const).filter((p) => (app.limits?.[p]?.until ?? 0) > Date.now());
+  const out = (['claude', 'codex', 'local', ...HOSTED_IDS] as const).filter((p) => (app.limits?.[p]?.until ?? 0) > Date.now());
   if (!out.length) return null;
   const f = app.settings.fallback;
   return (
@@ -34,7 +35,7 @@ function Limits({ app }: { app: AppState }) {
         const other = p === 'claude' ? 'codex' : 'claude';
         const otherOk = f !== 'off' && app.health[other].installed && app.health[other].loggedIn && !((app.limits[other]?.until ?? 0) > Date.now());
         const where =
-          p === 'local' || p === 'openrouter'
+          p === 'local' || isHostedId(p)
             ? 'Agents on it wait until then.'
             : f === 'off'
               ? 'Its work waits until then (fallback is off in Settings).'
@@ -240,20 +241,18 @@ export function Mission({
 }
 
 /** Money spent per use in this view: finished turns from the spending record, plus what agents still
- *  working have spent so far. Only OpenRouter charges per use. */
+ *  working have spent so far. Only the hosted providers (OpenRouter, Stav) charge per use. */
 function Spending({ app, view }: { app: AppState; view: string | null }) {
   const s = summarize(app.spending, view);
   // Spending not in the record yet (a turn still running): each agent's total minus what's recorded for it.
   const recorded = new Map<string, number>();
   for (const e of app.spending ?? []) recorded.set(e.agentId, (recorded.get(e.agentId) ?? 0) + e.usd);
-  const live = app.agents
-    .filter((a) => a.role === 'worker' && a.provider === 'openrouter' && inView(a.projectId, view))
-    .reduce((sum, a) => sum + Math.max(0, a.costUsd - (recorded.get(a.id) ?? 0)), 0);
+  const live = app.agents.filter((a) => a.role === 'worker' && isHostedId(a.provider) && inView(a.projectId, view)).reduce((sum, a) => sum + Math.max(0, a.costUsd - (recorded.get(a.id) ?? 0)), 0);
   const total = s.total + live;
   if (total <= 0) return null;
   const projectName = (id: string | null) => (id ? (app.projects.find((p) => p.id === id)?.name ?? 'Deleted project') : 'Errands and the main chat');
   const lines = [
-    'Charged per use, at OpenRouter’s prices. Claude, Codex, local models and free models cost nothing per use.',
+    'Charged per use, at OpenRouter’s or Stav’s prices. Claude, Codex, local models and free models cost nothing per use.',
     '',
     ...(view === null && s.byProject.length > 1 ? [...s.byProject.map((p) => `${projectName(p.projectId)}: ${fmtUsd(p.usd)}`), ''] : []),
     ...s.byModel.map((m) => `${m.model || 'unknown model'}: ${fmtUsd(m.usd)}`),
@@ -388,7 +387,7 @@ function AgentCard({
         )}
         {a.tokensIn + a.tokensOut > 0 && (
           <span>
-            <Coins size={11} /> {a.provider === 'openrouter' && a.costUsd > 0 ? `$${a.costUsd < 0.01 ? a.costUsd.toFixed(4) : a.costUsd.toFixed(2)}` : fmtTokens(a.tokensIn + a.tokensOut)}
+            <Coins size={11} /> {isHostedId(a.provider) && a.costUsd > 0 ? `$${a.costUsd < 0.01 ? a.costUsd.toFixed(4) : a.costUsd.toFixed(2)}` : fmtTokens(a.tokensIn + a.tokensOut)}
           </span>
         )}
       </div>

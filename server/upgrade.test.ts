@@ -42,7 +42,7 @@ t('OpenRouter’s default model is kept', s.openrouterModel === 'moonshotai/kimi
 t('an agent that ran on the plan is now a Claude agent', state.agents[0].provider === 'claude');
 t('nothing reports a plan any more', !('plan' in state.health) && !('plan' in (state as any)));
 
-const { forgetOldPlanKey } = await import('./openrouter.ts');
+const { forgetOldPlanKey } = await import('./hosted.ts');
 forgetOldPlanKey();
 t('the plan’s old key file is removed', !fs.existsSync(path.join(home, 'plan.json')));
 forgetOldPlanKey();

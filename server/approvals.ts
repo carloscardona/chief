@@ -9,6 +9,7 @@ import { notify } from './notify.ts';
 import { setMode } from './n8n.ts';
 import { actionKey, findRepeat, record, repeatNote } from './ledger.ts';
 import { applyEdit, describeEdit } from '../shared/approvalEdit.ts';
+import { isHostedId as isHosted } from '../shared/hosted.ts';
 import { setDescriber, useApprovals } from './connectorHub.ts';
 
 const KEEP_DECIDED = 60;
@@ -126,10 +127,10 @@ export async function gate(agent: Agent, args: any): Promise<Answer> {
   const tool = String(args?.tool_name ?? '');
   const input = args?.input ?? {};
   const v = check(tool, input, agent.cwd, careful());
-  // Local models, OpenRouter and Careful mode send everything that needs permission here, not
+  // Local models, hosted providers and Careful mode send everything that needs permission here, not
   // just risky steps; the rules decide those. On Balanced, a call here means the hook or Claude
   // Code's own check wants a human, so it always goes to the user.
-  const ruleDecides = agent.provider === 'local' || agent.provider === 'openrouter' || careful();
+  const ruleDecides = agent.provider === 'local' || isHosted(agent.provider) || careful();
   if ((ruleDecides && !v.ask) || allowedInProject(agent, tool, input)) return { allow: true };
 
   const toolUseId = String(args?.tool_use_id ?? '');

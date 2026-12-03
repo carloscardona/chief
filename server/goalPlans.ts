@@ -12,6 +12,7 @@ import { notify } from './notify.ts';
 import { wakePM } from './agents.ts';
 import { readGoal, targetText, trendText, weekOf } from './goals.ts';
 import { isMet, kindOf, pace } from '../shared/goals.ts';
+import { isHostedId } from '../shared/hosted.ts';
 
 /** Swappable in tests. */
 export const wake = { pm: wakePM };
@@ -40,7 +41,7 @@ export function goalAllows(g: Goal, job: { provider: string }, now = Date.now())
   if (plan.status === 'draft') return `This week’s plan for goal "${g.title}" is waiting for the user’s approval in Goals. Jobs can start once they approve it.`;
   if (plan.status === 'declined') return `The user declined this week’s plan for goal "${g.title}". Ask them what to change, then propose a new plan.`;
   if (g.week.jobs >= g.budget.jobsPerWeek) return `Goal "${g.title}" has used all ${g.budget.jobsPerWeek} of its jobs this week. Wait until Monday, or ask the user to raise its budget.`;
-  if (job.provider === 'openrouter') {
+  if (isHostedId(job.provider)) {
     if (!g.budget.usdPerWeek) return `Goal "${g.title}" has no budget for paid models. Use a subscription or the local model, or ask the user to allow a weekly amount.`;
     if (g.week.usd >= g.budget.usdPerWeek) return `Goal "${g.title}" has spent its $${g.budget.usdPerWeek} for paid models this week. Use a subscription or the local model.`;
   }

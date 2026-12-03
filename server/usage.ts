@@ -6,7 +6,7 @@ import { changed, state } from './store.ts';
 import { mergeUsage, overReserve, usageText, windowName, windowsFor } from '../shared/usage.ts';
 import { PROVIDER_NAME } from './limits.ts';
 
-/** Only the subscriptions that report usage. Local models and OpenRouter's credit are read elsewhere. */
+/** Only the subscriptions that report usage. Local models and the hosted providers' credit are read elsewhere. */
 const reports = (p: Provider): p is 'claude' | 'codex' => p === 'claude' || p === 'codex';
 
 /** A provider reported its usage. */

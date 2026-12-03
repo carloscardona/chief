@@ -6,8 +6,8 @@ before anything risky. You watch every agent live in one place.
 
 **It works with what you already have:**
 - **Your AI subscriptions and models:** Claude Code and Codex on the subscriptions you already pay
-  for, free local models in LM Studio, and hundreds of others through OpenRouter, with your own key
-  and a cost limit.
+  for, free local models in LM Studio, and hundreds of others through OpenRouter or Stav, with your own
+  key and a cost limit.
 - **n8n:** Chief runs your workflows (with your OK unless you allow a workflow to run without
   asking), and can build and fix workflows for you.
 - **Other agents and bots:** they get their own key, send Chief work, and receive the result when
@@ -142,6 +142,31 @@ agent's own shell commands, so local agents are told to pipe long output through
 `grep`, and to write big results to a file and read it in parts. Claude and Codex agents aren't
 affected.
 
+## Pay per use: OpenRouter and Stav
+
+Two providers sell many companies' models for prepaid credit, with one key: **OpenRouter** (hundreds
+of models) and **Stav** (open and commercial models, run where your Stav workspace's policy allows, for
+example only in the EU). Chief runs both the same way: through the Claude Code program, pointed at the
+provider's Anthropic-compatible address and paid from your key, not a Claude subscription. Both are
+in Settings › AI accounts.
+
+- **The key** is checked with the provider (which costs nothing) and kept in the Keychain. Claude Code
+  reads it itself, so it's never in an agent's environment. Give it a spending cap at the provider:
+  that's the surest limit on what Chief can spend. Chief shows the credit left on the key.
+- **Models:** every model that can use tools, with its price. Each one starts off; switch on the few
+  you want. Stav lists only the models your workspace allows.
+- **Never used on its own:** only for agents put there on purpose, or as the last choice when you pause
+  everything else. A usage limit never moves work there. Each turn is priced at the provider's rates
+  and stopped at the cost limit per turn (Settings › Models), and a goal doesn't spend unless you allow
+  a weekly amount.
+- **Stav in US dollars:** Chief counts money in dollars and asks Stav for prices and credit in
+  dollars. A workspace that pays in another currency (NOK, EUR…) still works: Stav converts at the
+  day's rate, and Chief shows the credit as approximate, with the currency it's charged in. The
+  key's cap at Stav is in the workspace's own currency.
+
+Each provider is one entry in `shared/hosted.ts`; `server/hosted.ts` keeps its key, credit and model
+list. Tests: `server/hosted.test.ts`.
+
 ## How it works
 
 <img src="docs/images/how-chief-works.gif" width="640" alt="How Chief works, step by step: you ask Chief; it recalls its notes; it briefs a worker (Claude Code, Codex, a local model or OpenRouter); a risky step waits for your OK; changes in your apps wait for your OK; when one subscription runs out the work moves to another; the worker reports back; and the job is graded and saved on your Mac">
@@ -271,7 +296,7 @@ Each project has its own conversation with Chief, next to the main chat.
 - **Pick a project** in the sidebar and the Chief column switches to that project's conversation. **← Main chat** goes back. On a phone, a project page has **Talk to Chief about this**.
 - **It keeps its own history and session.** Chief continues the same Claude or Codex session for each project, so it remembers what you said there. Starting the main chat over (**New conversation**) never touches a project's conversation, and **Start over** in a project starts only that one over. The project, its tasks, agents and notebook are always kept.
 - **Chief knows which project you mean.** A turn in a project's conversation gets the project's brief, open tasks, notebook and latest agent reports, and new tasks and agents go to that project unless you say otherwise. Chief can still answer about any other project.
-- **Reports come back where you asked.** An agent's report goes to the conversation Chief started it from: a question asked in the main chat is answered there, even if the work is filed under a project. Work Chief starts in a project's conversation, or for a project it just created, reports there. Once Chief has answered it there, the main chat gets a small card with the project, the gist ("Top pick: Uplift V3, $399 on sale.") and **Open conversation**: one card per answer, however many agents reported. If Chief answers the same project again before you write in the main chat (it sent an agent back to finish, say), the newer card replaces the older one. Chief doesn't bring that result into later, unrelated answers in the main chat. A quick question about your connectors ("any email today?") Chief answers itself, without also starting an agent. When you ask how to get Codex, local models or OpenRouter going, it points you to the buttons in Settings › AI accounts. A dot in the sidebar marks projects with replies you haven't seen. Approvals stay in one inbox for everything.
+- **Reports come back where you asked.** An agent's report goes to the conversation Chief started it from: a question asked in the main chat is answered there, even if the work is filed under a project. Work Chief starts in a project's conversation, or for a project it just created, reports there. Once Chief has answered it there, the main chat gets a small card with the project, the gist ("Top pick: Uplift V3, $399 on sale.") and **Open conversation**: one card per answer, however many agents reported. If Chief answers the same project again before you write in the main chat (it sent an agent back to finish, say), the newer card replaces the older one. Chief doesn't bring that result into later, unrelated answers in the main chat. A quick question about your connectors ("any email today?") Chief answers itself, without also starting an agent. When you ask how to get Codex, local models, OpenRouter or Stav going, it points you to the buttons in Settings › AI accounts. A dot in the sidebar marks projects with replies you haven't seen. Approvals stay in one inbox for everything.
 - **Creating a project in the main chat** copies the talk that led to it (and Chief's answer) into the project's conversation, under "From the main chat".
 - **Projects from before this existed** get their earlier talk back: on start-up Chief looks through the main chat and its archive for turns about each project and copies them in. The main chat itself isn't changed.
 - **Chief answers one conversation at a time.** A message in one waits a moment if Chief is answering in another; the chat says where it's busy.
@@ -316,7 +341,7 @@ Claude Code's own web search runs on Anthropic's servers, so a local model can't
 - **Brave** (recommended if local agents search often): reliable. Paste a free key from brave.com/search/api into Settings › Models. It's kept in `~/.chief/search.json` (mode 600), and Settings only shows its last 4 characters.
 - **Off:** local agents can only read pages they're given.
 
-Searches go to DuckDuckGo or Brave, so search queries leave this Mac. Chief allows 20 searches a minute and caches repeated queries for 10 minutes. **Test search** in Settings runs one search for a sample question with the saved choice and says what it searched; it needs no model. The search setting only shows once local models or OpenRouter are ready, since only they use it. Chief gives local agents simple lookups and short research. Open-ended research still goes to Claude or Codex.
+Searches go to DuckDuckGo or Brave, so search queries leave this Mac. Chief allows 20 searches a minute and caches repeated queries for 10 minutes. **Test search** in Settings runs one search for a sample question with the saved choice and says what it searched; it needs no model. The search setting only shows once local models, OpenRouter or Stav are ready, since only they use it. Chief gives local agents simple lookups and short research. Open-ended research still goes to Claude or Codex.
 
 ## Quick jobs on the local model
 
@@ -393,29 +418,29 @@ Every job an agent finishes gets a grade, good or bad. Chief keeps a track recor
 
 - **Your verdict counts first:** 👍 or 👎 on a finished agent's panel. Chief rates the reports it reviews too, but yours always win over its.
 - **Without a verdict, what happened decides:** a job that failed, that was sent back with a follow-up after it finished, or that a later job of the same kind on the same task redid, is bad. A job left alone for a day after it finished is good. Until then it isn't graded yet. A job you or Chief stopped isn't counted either way, since stopping it may just mean a change of mind, unless it was also sent back or redone.
-- **What a job cost:** money for OpenRouter, and tokens for every provider, so jobs on a subscription can be compared too.
+- **What a job cost:** money for OpenRouter and Stav, and tokens for every provider, so jobs on a subscription can be compared too.
 - **The report card** (above the track record): per kind of job, this month so far against last month: the share of jobs graded good, how many jobs, and the tokens and money per job, green where it got better. A job counts in the month it started. The first check-in of each month brings last month's report card, and Chief tells you in a line or two what improved and what slipped.
 - Work that only ran on a model because the chosen one was out of usage isn't held against that model. Tests: `server/grades.test.ts`, `server/scorecard.test.ts`.
 
 ## Getting a model ready
 
-Settings › AI accounts lists Claude, Codex, local models and OpenRouter. One that isn't ready shows a
+Settings › AI accounts lists Claude, Codex, local models, OpenRouter and Stav. One that isn't ready shows a
 button for its next step instead of a command to copy:
 - **Claude or Codex:** **Install**, **Update** or **Sign in** opens Terminal with the official
   command, and the row turns green when it's done.
 - **Local models:** **Get LM Studio** opens lmstudio.ai. Once it's installed, the row says to
   download a model in it; Chief finds it.
-- **OpenRouter:** **Add a key** jumps to the OpenRouter section below.
+- **OpenRouter or Stav:** **Add a key** jumps to its section below.
 
 ## Pausing a model
 
-Settings › AI accounts has a **Pause** button on each provider that's ready (Claude, Codex, local, OpenRouter). Pausing doesn't sign anything out. Chief just stops giving it new work:
+Settings › AI accounts has a **Pause** button on each provider that's ready (Claude, Codex, local, OpenRouter, Stav). Pausing doesn't sign anything out. Chief just stops giving it new work:
 - **Agents already running on it** finish their current step.
 - **New work, and follow-ups** for its agents, go to the other cloud provider. This happens even if fallback is set to "wait", since a pause doesn't end by itself.
 - **If Chief itself runs on it,** Chief moves too, taking the recent chat.
 - **If both Claude and Codex are paused,** Chief and new work use the local model, whatever the fallback setting.
 - **Local model paused:** local agents wait and quick jobs are off. If Chief runs on the local model, it moves to Claude or Codex.
-- **Everything paused except OpenRouter:** Chief and new work move to OpenRouter as the last choice, since you left it on. It spends your credit, and the chat says so. A usage limit alone never moves work there.
+- **Everything paused except OpenRouter or Stav:** Chief and new work move there as the last choice (OpenRouter first, if both are on), since you left it on. It spends your credit, and the chat says so. A usage limit alone never moves work there.
 - **Everything paused:** Chief waits and answers when you resume one.
 
 The local model also has **Stop**. It pauses the model, stops any local agents, unloads the model from LM Studio and stops LM Studio's server, which frees about 6 GB of memory. LM Studio itself stays open. After **Resume**, the next local job starts the server and loads the model again (about 30–45 s).
@@ -503,7 +528,7 @@ Settings › Notifications › Script Editor.
 
 ## Skills
 
-A skill is a set of instructions for a kind of work (a `SKILL.md`, sometimes with helper files), like the ones Claude Code and Codex use. In Chief, agents on any model can use them: Claude, Codex, local models and OpenRouter. Each agent's instructions list the skills it may use, and it reads one when a job fits.
+A skill is a set of instructions for a kind of work (a `SKILL.md`, sometimes with helper files), like the ones Claude Code and Codex use. In Chief, agents on any model can use them: Claude, Codex, local models, OpenRouter and Stav. Each agent's instructions list the skills it may use, and it reads one when a job fits.
 
 **You choose every skill.** Chief never adds one by itself. In **Settings › Skills**, add one:
 - **From this Mac:** the skills Claude Code and Codex have here: your own (`~/.claude/skills`, `~/.codex/skills`), the ones from your Claude account (Claude Code keeps them in `~/.claude/skills/synced`), and the ones Claude plugins bring. Each shows where it came from.
@@ -532,7 +557,7 @@ Each skill goes to **all agents** (the default), **some projects**, or is **off*
 Agents normally read web pages as text. With **Settings › Browser** on (**Fresh browser**), Chief can also give an agent a real browser, for pages that need it: ones that only work with JavaScript, take several steps, or have a form to fill in. It's off by default, and turning it on asks for a yes on the Mac's screen.
 
 - **A fresh browser each time.** Each agent gets its own Google Chrome, signed in to nothing, and it's thrown away with everything in it when the agent's turn ends. It never uses your Chrome, your sign-ins or your cookies. It runs hidden unless you choose **Show its window**.
-- **Who gets it:** Chief decides per job (`spawn_agent` with `browser: true`), for Claude, local and OpenRouter agents. Codex agents and anything a bot asked for don't get it, and it needs approvals on. At most two agents use it at once; others wait their turn. Stopping an agent that's waiting ends its request there: it never opens a browser, and its place goes to the next one in line.
+- **Who gets it:** Chief decides per job (`spawn_agent` with `browser: true`), for Claude, local, OpenRouter and Stav agents. Codex agents and anything a bot asked for don't get it, and it needs approvals on. At most two agents use it at once; others wait their turn. Stopping an agent that's waiting ends its request there: it never opens a browser, and its place goes to the next one in line.
 - **What asks:**
   - **Reading pages and clicking:** no. In Careful mode, clicking asks once per site.
   - **Typing into a website:** the first time on each site in a job, because what's typed can be sent to it. **Always allow here** covers that site in the project.
@@ -579,7 +604,7 @@ A goal is an outcome Chief owns over weeks, not a task: "keep unread client emai
 - **The measure:** read once a day from a web page or a connector Chief can read itself (the same sources as the watch list), or recorded by hand when nothing can give it (Chief asks you, or you tell it). A goal whose measure can't be read when you set it isn't made.
 - **Cheap by design:** if the source hasn't changed, the last number stands, with no model involved. A bare number, a list (its length) or a count is taken by plain code. Only other text goes to the cheapest model, which is told what number to find. Every reading is checked: one that isn't a number, or is more than 1,000 times away from the last, is refused as a misreading and shown as a problem.
 - **The weekly plan:** on the goal's plan day (Monday by default, from 8 in the morning, or later in the week if the Mac slept through it), Chief reads the measure and drafts a few steps for the week. The plan shows in the chat with a notification, and you approve or decline it in the app. No tool can approve a plan, so an agent or a bot can't approve one, and the app's route needs the launch key. A new plan for the same week needs approving again.
-- **Jobs only within the plan and budget:** a job for a goal is refused, in plain words, until this week's plan is approved, and once the week's jobs are used up. The budget is 5 jobs a week by default (0 to 50), and no paid models unless you allow a weekly amount for OpenRouter. A goal whose jobs overspend that amount pauses itself and tells you. Each job still asks before risky steps, exactly as any other job.
+- **Jobs only within the plan and budget:** a job for a goal is refused, in plain words, until this week's plan is approved, and once the week's jobs are used up. The budget is 5 jobs a week by default (0 to 50), and no paid models unless you allow a weekly amount for OpenRouter and Stav. A goal whose jobs overspend that amount pauses itself and tells you. Each job still asks before risky steps, exactly as any other job.
 - **No uncounted jobs:** where a goal is active (in its project, or outside any project for a goal without one), every job Chief starts has to say which goal it's for, or "none" for other work. A job that says neither is refused, so work Chief forgets to name doesn't slip past the budget. Quick jobs (short free text jobs on the local model) aren't counted.
 - **The Goals page** (in the sidebar, with a count of plans waiting for you): each goal's number against its target, a small line of its recent readings, which way it moved this week, this week's plan with **Approve** and **Decline**, the jobs and money used this week, and what the goal has cost since it started: its jobs, time worked (in minutes, or hours from an hour up), tokens, money on paid models, and how many were graded good (see Grades and the track record). The totals come from the track record, so they stay after jobs are cleared from the list. You can read the number now, pause, stop (keeping the history) or delete a goal there. In the demo, any message with the word "goal" sets a sample one.
 - **Reach or keep:** a *reach* goal is something to get to once ("newsletter at 5,000"). When a reading crosses the target it's marked met, you're told, and Chief stops planning work for it. A reach goal already past its target isn't made; Chief offers a higher target or a keep goal instead. A *keep* goal is something to hold ("inbox under 20", "4 workouts a week"). It's never marked met, gets a plan every week, and check-ins raise it when it slips out of range. A met reach goal can be turned into a keep goal to hold it there.
@@ -620,7 +645,7 @@ Push keys and the devices list live in `~/.chief/push.json`.
 ## Settings worth knowing
 
 **Where things are.** Settings has two groups, each tab about one thing:
-- **Chief:** **General** (check-ins, desktop notifications, quiet hours, updates, removing Chief), **AI accounts** (Claude, Codex, local models and OpenRouter: signing in, pausing, the LM Studio address, what happens when one runs out of usage, Run setup again), **Models** (which models Chief may use, the defaults, limits per agent turn, web search for local agents), **Safety** (how much agents may do, asking before risky steps, file limits) and **Memory**.
+- **Chief:** **General** (check-ins, desktop notifications, quiet hours, updates, removing Chief), **AI accounts** (Claude, Codex, local models, OpenRouter and Stav: signing in, pausing, the LM Studio address, what happens when one runs out of usage, Run setup again), **Models** (which models Chief may use, the defaults, limits per agent turn, web search for local agents), **Safety** (how much agents may do, asking before risky steps, file limits) and **Memory**.
 - **Connections:** **Connectors**, **Skills**, **Browser**, **Phone** (phone access and phone notifications) and **Bots and n8n**.
 
 How each model has done (the report card and track record) is on the **Track record** page in the sidebar, and recent answers to approvals are folded under the approvals in Mission control.
@@ -710,7 +735,7 @@ To report a security problem, see [SECURITY.md](SECURITY.md): please use GitHub'
 - **Who can reach Chief:** Chief listens on 127.0.0.1 only. It refuses requests from other websites (it checks the Host and Origin headers, and writes must be JSON). From other devices, only your Tailscale account on devices you've allowed and paired gets in.
 - **Stop really stops:** Stop signals the agent and everything it started, then kills whatever is still there 4 seconds later. Most of what an agent starts shares its process group, but Claude Code runs background commands (`&`, background shells) in groups of their own, so Stop first reads the agent's whole process tree and signals every group in it (never Chief's own). Chief also records the agent's processes every second while the turn runs, so a helper that later leaves the agent's folder or group, or loses its parent, is still stopped. A command ending in `&` is orphaned at once (its shell exits and macOS's launchd becomes its parent), so no tree leads to it: Stop also stops programs left without a parent that started during that turn and are running in the agent's folder. The same cleanup runs when a turn ends by itself, so nothing an agent starts outlives its turn: ask an agent to start a server and it stops when the agent finishes. Two exceptions keep it from touching what isn't the agent's: when another agent is working in the same folder, leftovers that started after that agent's turn began are left alone (they could be its), and `/` and your home folder are never swept (apps you open from the Dock have no parent either). Something you started yourself in a terminal isn't touched: it has the terminal as its parent, and if it loses it (you close the window) Chief remembers it as yours, even in the agent's folder. That way a program that ignores the polite signal can't keep changing files. This happens even if the agent's CLI has already exited and left something running. A turn also ends a few seconds after the CLI exits, even when something it left behind still holds its output open, and that leftover is stopped. When Chief quits, agents get 2 seconds before they're killed. Tests: `server/stop.test.ts`.
 - **An agent's links to Chief last one turn:** the addresses an agent uses to reach its connectors (email, calendar…), approvals, n8n and browser carry a secret made for that turn. When the turn ends, or you press Stop, they stop working at once, and the next turn gets new ones. So an address seen in a log or a process list (Codex gets its connector address on its command line) is no use afterwards, and Chief's debug log hides them. Tests: `server/guards.test.ts`.
-- **Agents don't get your other credentials:** an agent's process sees only an allowlist of Chief's environment: the basics (`PATH`, `HOME`, language, temp folder, proxy and certificate settings, where developer tools are installed) and its own provider's sign-in. A Claude agent keeps `ANTHROPIC_API_KEY`/`ANTHROPIC_AUTH_TOKEN`, a Codex agent `OPENAI_API_KEY`, and local and OpenRouter agents neither, even if you grant one by name (an Anthropic token would otherwise be sent to the model's address). Two basics are left out unless you grant them: a proxy address with a name and password in it (`http://alex:secret@proxy:8080`), and your SSH agent (`SSH_AUTH_SOCK`), which signs as you for anything that asks, not only an approved `git push`. If you push over SSH with keys held in an agent (1Password, a passphrase in the Keychain), grant it: `CHIEF_WORKER_ENV=SSH_AUTH_SOCK`. Pushing over https, or with a key file in `~/.ssh`, doesn't need it. This keeps the agent's address out of an agent's environment; it isn't a wall, since a process running as you could still look for the socket. `GH_TOKEN`, `GITHUB_TOKEN`, cloud keys and anything else stay out. Tools that sign in on their own (`gh auth login`, `aws sso`) still work. To give every agent a variable anyway, name it when starting Chief: `CHIEF_WORKER_ENV=GH_TOKEN,NPM_TOKEN`. Tests: `server/workerEnv.test.ts`.
+- **Agents don't get your other credentials:** an agent's process sees only an allowlist of Chief's environment: the basics (`PATH`, `HOME`, language, temp folder, proxy and certificate settings, where developer tools are installed) and its own provider's sign-in. A Claude agent keeps `ANTHROPIC_API_KEY`/`ANTHROPIC_AUTH_TOKEN`, a Codex agent `OPENAI_API_KEY`, and local, OpenRouter and Stav agents neither, even if you grant one by name (an Anthropic token would otherwise be sent to the model's address). Two basics are left out unless you grant them: a proxy address with a name and password in it (`http://alex:secret@proxy:8080`), and your SSH agent (`SSH_AUTH_SOCK`), which signs as you for anything that asks, not only an approved `git push`. If you push over SSH with keys held in an agent (1Password, a passphrase in the Keychain), grant it: `CHIEF_WORKER_ENV=SSH_AUTH_SOCK`. Pushing over https, or with a key file in `~/.ssh`, doesn't need it. This keeps the agent's address out of an agent's environment; it isn't a wall, since a process running as you could still look for the socket. `GH_TOKEN`, `GITHUB_TOKEN`, cloud keys and anything else stay out. Tools that sign in on their own (`gh auth login`, `aws sso`) still work. To give every agent a variable anyway, name it when starting Chief: `CHIEF_WORKER_ENV=GH_TOKEN,NPM_TOKEN`. Tests: `server/workerEnv.test.ts`.
 - **Other programs on this Mac can't use Chief:** being on this Mac isn't enough, because a script an agent runs (an npm script, a test) is on this Mac too and could otherwise approve its own blocked step. Every API call needs a key made fresh each time Chief starts. The Mac app makes it and hands it to the server on its input, never in arguments, the environment, a file or the log, which other programs could read. The page gets it once and keeps it as a cookie only the browser holds; the app's own calls send it as a header, and files you open from Chief are fetched by the app with it. A server started by hand (`npm run dev`) makes its own and prints a link with it. Without the key the page says to open Chief from the Mac app. The only call open without it is `/api/idle`, which says how many agents are running or queued and how many approvals wait, with no details. Changing the case of an address (`/API/…`) or percent-encoding it doesn't get round the key: Chief's routes match only as written, and its checks ignore case. Tests: `server/uiKey.test.ts`.
 - **Programs on this Mac, Chief's own agents included, run as you and could call Chief's API too.** Two guards cover that:
   - **Agents ask first:** an agent's command, or code it writes, that mentions Chief's address or port waits for your OK, whatever language it's in. It's a tripwire: code that builds the address in pieces could get past it.
@@ -791,6 +816,7 @@ The screen lists what goes and what stays, with sizes, before anything happens, 
 | `server/browser.ts` | The browser for agents: one Playwright MCP per agent behind Chief's proxy, address checks and what asks (rules in `policy.ts`) |
 | `server/browserProxy.ts` | The fresh browser's only way out: refuses requests to this Mac or the local network before they're sent |
 | `shared/models.ts` | Each provider's model list and which models are switched on (with `server/models.test.ts`) |
+| `shared/hosted.ts`, `server/hosted.ts`, `src/HostedSetup.tsx` | Pay-per-use providers (OpenRouter, Stav): their addresses, keys, credit, model lists and prices (with `server/hosted.test.ts`) |
 | `server/search.ts` | Web search for local agents (DuckDuckGo or Brave), with `search.test.ts` |
 | `server/notebook.ts` | Project notebooks (NOTEBOOK.md): decisions, facts, shipped, flags; with `notebook.test.ts` |
 | `server/backup.ts` | Daily backups to `~/.chief-backups` (last 7 days) |

@@ -1,4 +1,5 @@
 import { ALL_PROVIDERS, enabledModels } from '../shared/models.ts';
+import { HOSTED, HOSTED_IDS, isHostedId, type HostedId } from '../shared/hosted.ts';
 import { fmtUsd, summarize } from '../shared/spending.ts';
 import { scorecard, trackRecordLine } from '../shared/scorecard.ts';
 import { fmtSize } from '../shared/format.ts';
@@ -112,7 +113,7 @@ Other programs the user allows (a bot, a script) send <bot_message from="…"> b
 - Report faithfully: if something failed or wasn't verified, say so.
 
 ## Helping with Chief itself
-- Getting a model going: Settings › AI accounts lists Claude, Codex, local models and OpenRouter. One that isn't ready has a button for its next step: Install, Update or Sign in (opens Terminal with the official command; the row turns green when done) for Claude and Codex, Get LM Studio for local models, Add a key for OpenRouter. Point the user there rather than giving Terminal commands. Codex needs a paid ChatGPT plan.
+- Getting a model going: Settings › AI accounts lists Claude, Codex, local models, OpenRouter and Stav. One that isn't ready has a button for its next step: Install, Update or Sign in (opens Terminal with the official command; the row turns green when done) for Claude and Codex, Get LM Studio for local models, Add a key for OpenRouter or Stav. Point the user there rather than giving Terminal commands. Codex needs a paid ChatGPT plan.
 - Other settings: Settings › General (check-ins, notifications, quiet hours, updates), Models (which models, limits per agent turn), Safety, Memory, Connectors (what you may read), Skills, Browser (a web browser agents can use), Phone (phone access), Bots and n8n. "Run setup again" in Settings › AI accounts repeats first-run setup. How each model has done is on the Track record page in the sidebar.`;
 
 /** What a project agent gets from the project's notebook, and how to add to it. */
@@ -168,7 +169,7 @@ ${
       : appState.settings.approvals === 'off' && appState.settings.autonomy === 'edits'
         ? "- Safety is set to Careful, so you can read files and run commands that only read, but you can't change any file. Put what should change in your report (the exact edits, or a patch) instead.\n"
         : '- Some steps need the user\'s OK. When a command or file edit is blocked with "Needs the user\'s OK", Chief has asked them: carry on with other work, or wait a minute (`sleep 60`), then run exactly the same step again to get their answer. If they declined, skip that step and say so in your report. Never try to get the same thing done another way.\n'
-  }${agent.provider === 'local' || agent.provider === 'openrouter' ? "- Your tools are Bash, Read and Edit (Edit also creates new files; there is no Glob, Grep or Write tool). Find files and text with Bash, e.g. `find . -name '*.md'` or `grep -rn 'word' .`.\n" : ''}${agent.provider === 'local' || agent.provider === 'openrouter' ? (appState.settings.localSearch === 'off' ? '- You cannot search the web. To read a web page, use fetch_url with its full address; long pages come back in slices. If a site refuses, say so and move on rather than guessing what it said.\n' : '- To find pages, use search_web with short, specific queries, then read the best results with fetch_url (long pages come back in slices). A few searches are usually enough: read results rather than rewording the same search. Check facts on the page itself, not the snippet, and name the sites you used in your report. If a site refuses, try another result rather than guessing what it said. If search_web fails twice, stop searching and finish with what you have.\n') : ''}${agent.provider === 'local' ? '- Your context is small, so keep what you read small. Pipe long command output through head, tail or grep (e.g. `npm test 2>&1 | tail -40`, `grep -n error log.txt | head`). For a big result, write it to a file and read it in parts (Read with offset and limit). Tool results over about 6,000 characters are cut in the middle, with a note saying how to read the rest.\n' : ''}- Your final message is your report to the project manager, and the only thing it will read. Make it complete and standalone: what you did, what you found or produced (with file paths), what you verified and how, and anything unfinished or uncertain. State failures plainly.${project ? notebookBlock(project) : ''}${similarJobsBlock(agent)}${skillIndex(project?.id)}`;
+  }${agent.provider === 'local' || isHostedId(agent.provider) ? "- Your tools are Bash, Read and Edit (Edit also creates new files; there is no Glob, Grep or Write tool). Find files and text with Bash, e.g. `find . -name '*.md'` or `grep -rn 'word' .`.\n" : ''}${agent.provider === 'local' || isHostedId(agent.provider) ? (appState.settings.localSearch === 'off' ? '- You cannot search the web. To read a web page, use fetch_url with its full address; long pages come back in slices. If a site refuses, say so and move on rather than guessing what it said.\n' : '- To find pages, use search_web with short, specific queries, then read the best results with fetch_url (long pages come back in slices). A few searches are usually enough: read results rather than rewording the same search. Check facts on the page itself, not the snippet, and name the sites you used in your report. If a site refuses, try another result rather than guessing what it said. If search_web fails twice, stop searching and finish with what you have.\n') : ''}${agent.provider === 'local' ? '- Your context is small, so keep what you read small. Pipe long command output through head, tail or grep (e.g. `npm test 2>&1 | tail -40`, `grep -n error log.txt | head`). For a big result, write it to a file and read it in parts (Read with offset and limit). Tool results over about 6,000 characters are cut in the middle, with a note saying how to read the rest.\n' : ''}- Your final message is your report to the project manager, and the only thing it will read. Make it complete and standalone: what you did, what you found or produced (with file paths), what you verified and how, and anything unfinished or uncertain. State failures plainly.${project ? notebookBlock(project) : ''}${similarJobsBlock(agent)}${skillIndex(project?.id)}`;
 }
 
 const clip = (s: string, n: number) => {
@@ -181,13 +182,14 @@ export const MEMORY_BUDGET = 2500;
 /** Finished agents shown per project (busy ones always are). */
 const RECENT_AGENTS = 3;
 
-/** OpenRouter spends the user's credit on every request, so Chief is told when it may use it. */
-function openrouterLine(state: AppState): string {
-  const o = state.openrouter;
+/** A hosted provider spends the user's credit on every request, so Chief is told when it may use it. */
+function hostedLine(state: AppState, id: HostedId): string {
+  const o = state[id];
   if (!o) return ' (not set up)';
   const left =
     typeof o.remaining === 'number' ? `$${o.remaining.toFixed(2)} credit left on the key` : typeof o.usage === 'number' ? `$${o.usage.toFixed(2)} spent so far, no limit on the key` : 'credit unknown';
-  return ` (PAY PER USE: every request spends the user's credit; ${left}. Use it only when the user asks for OpenRouter or for a model only it has. Prefer cheap models, say the model's price in why_model, and never move work there to save other usage; prices are in the model notes below)`;
+  const about = o.billedIn ? `, about: charged in ${o.billedIn}` : '';
+  return ` (PAY PER USE: every request spends the user's credit; ${left}${about}. Use it only when the user asks for ${HOSTED[id].name} or for a model only it has. Prefer cheap models, say the model's price in why_model, and never move work there to save other usage; prices are in the model notes below)`;
 }
 
 /** What Chief reads after a message that came with files: where they are and how to look at them. */
@@ -215,7 +217,7 @@ export function snapshot(state: AppState): string {
   };
   const localModel = state.settings.localModel || h.local.models?.[0];
   lines.push(
-    `providers: claude ${ready('claude')}, codex ${ready('codex')}, local ${ready('local')}${localModel ? ` (model ${localModel})` : ''}, openrouter ${ready('openrouter')}${openrouterLine(state)}; web search for local and openrouter agents: ${state.settings.localSearch ?? 'duckduckgo'}${(state.settings.localSearch ?? 'duckduckgo') === 'duckduckgo' && searchBlockedUntil() ? ` (UNAVAILABLE until ${new Date(searchBlockedUntil()).toLocaleTimeString()}: DuckDuckGo is refusing searches; don't give search work to local agents until then)` : ''}; default worker provider: ${state.settings.defaultWorkerProvider}`,
+    `providers: claude ${ready('claude')}, codex ${ready('codex')}, local ${ready('local')}${localModel ? ` (model ${localModel})` : ''}, ${HOSTED_IDS.map((id) => `${id} ${ready(id)}${hostedLine(state, id)}`).join(', ')}; web search for local and hosted (${HOSTED_IDS.join(', ')}) agents: ${state.settings.localSearch ?? 'duckduckgo'}${(state.settings.localSearch ?? 'duckduckgo') === 'duckduckgo' && searchBlockedUntil() ? ` (UNAVAILABLE until ${new Date(searchBlockedUntil()).toLocaleTimeString()}: DuckDuckGo is refusing searches; don't give search work to local agents until then)` : ''}; default worker provider: ${state.settings.defaultWorkerProvider}`,
   );
   lines.push(
     `models on (pick only these for spawn_agent's model): ${ALL_PROVIDERS.map(
@@ -232,8 +234,8 @@ export function snapshot(state: AppState): string {
       `usage limits: ${state.settings.fallback === 'off' ? 'fallback is OFF: work for a provider that reached its limit waits for the reset' : `work for a provider that reached its limit moves automatically to ${state.settings.fallback === 'any' ? 'another provider (Claude ↔ Codex, else local)' : 'the other cloud provider (Claude ↔ Codex)'}; agents with a Claude-only connector or n8n access wait for Claude`}. You can still spawn on any provider; Chief reroutes it.`,
     );
   // How full each plan is, so Chief can pick a provider with room for a long job.
-  const used = (['claude', 'codex', 'openrouter'] as const)
-    .map((p) => usageText(windowsFor(state, p)) && `${p === 'claude' ? 'Claude' : p === 'codex' ? 'Codex' : 'OpenRouter'} ${usageText(windowsFor(state, p))}`)
+  const used = (['claude', 'codex', ...HOSTED_IDS] as const)
+    .map((p) => usageText(windowsFor(state, p)) && `${p === 'claude' ? 'Claude' : p === 'codex' ? 'Codex' : HOSTED[p].name} ${usageText(windowsFor(state, p))}`)
     .filter(Boolean);
   if (used.length)
     lines.push(
@@ -245,7 +247,7 @@ export function snapshot(state: AppState): string {
   if (spend.turns) {
     const name = (id: string | null) => (id ? (state.projects.find((p) => p.id === id)?.name ?? 'a deleted project') : 'errands and the main chat');
     lines.push(
-      `money spent per use (OpenRouter only; Claude, Codex, local and free models cost nothing per use): today ${fmtUsd(spend.today)}, this month ${fmtUsd(spend.month)}, all time ${fmtUsd(spend.total)}; by project: ${spend.byProject.map((p) => `${name(p.projectId)} ${fmtUsd(p.usd)}`).join(', ')}`,
+      `money spent per use (OpenRouter and Stav only; Claude, Codex, local and free models cost nothing per use): today ${fmtUsd(spend.today)}, this month ${fmtUsd(spend.month)}, all time ${fmtUsd(spend.total)}; by project: ${spend.byProject.map((p) => `${name(p.projectId)} ${fmtUsd(p.usd)}`).join(', ')}`,
     );
   }
   const canSend = state.settings.approvals !== 'off';
@@ -258,7 +260,7 @@ export function snapshot(state: AppState): string {
   // Claude-only connectors load only when Chief runs on Claude: say so on Codex or the local model.
   const me = state.agents.find((a) => a.role === 'pm')?.provider;
   const claudeOnly = on.filter((c) => c.route === 'claude');
-  if (claudeOnly.length && (me === 'codex' || me === 'local' || me === 'openrouter')) {
+  if (claudeOnly.length && (me === 'codex' || me === 'local' || isHostedId(me))) {
     const lim = state.limits?.claude;
     const claudeBack = state.settings.paused?.claude
       ? 'Claude is paused by the user, so that waits until they unpause it'
@@ -266,7 +268,7 @@ export function snapshot(state: AppState): string {
         ? `Claude is out of usage${lim.known && lim.until ? ` until about ${new Date(lim.until).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''}, so that waits for the reset`
         : 'Claude is available, so that can start now';
     lines.push(
-      `SOME CONNECTORS ARE OFF RIGHT NOW: you're running on ${me === 'codex' ? 'Codex' : me === 'openrouter' ? 'OpenRouter' : 'the local model'}, and ${claudeOnly.map((c) => c.name).join(', ')} only work${claudeOnly.length === 1 ? 's' : ''} on Claude. Don't call their tools. Work that needs them goes to a Claude worker with access; ${claudeBack}. Tell the user that plainly and offer to queue it.${on.length > claudeOnly.length ? ' The other connectors work as usual.' : ''}`,
+      `SOME CONNECTORS ARE OFF RIGHT NOW: you're running on ${me === 'codex' ? 'Codex' : isHostedId(me) ? HOSTED[me].name : 'the local model'}, and ${claudeOnly.map((c) => c.name).join(', ')} only work${claudeOnly.length === 1 ? 's' : ''} on Claude. Don't call their tools. Work that needs them goes to a Claude worker with access; ${claudeBack}. Tell the user that plainly and offer to queue it.${on.length > claudeOnly.length ? ' The other connectors work as usual.' : ''}`,
     );
   }
   if (state.n8n?.configured) {

@@ -35,7 +35,7 @@ export function ReportCard({ app }: { app: AppState }) {
               <th title="Jobs graded good, of those graded">Good</th>
               <th title="Jobs started">Jobs</th>
               <th title="Average tokens per job, every provider">Tokens / job</th>
-              {anyUsd && <th title="Average money per job (OpenRouter)">Cost / job</th>}
+              {anyUsd && <th title="Average money per job (OpenRouter, Stav)">Cost / job</th>}
             </tr>
           </thead>
           <tbody>

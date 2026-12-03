@@ -52,7 +52,7 @@ const { snapshot } = await import('./prompts.ts');
 const snap = snapshot(state);
 t(
   'Chief sees spending by project',
-  /money spent per use \(OpenRouter only;.*this month \$0\.0036, all time \$0\.05; by project: errands and the main chat \$0\.05, Las Vegas \$0\.0036/.test(snap),
+  /money spent per use \(OpenRouter and Stav only;.*this month \$0\.0036, all time \$0\.05; by project: errands and the main chat \$0\.05, Las Vegas \$0\.0036/.test(snap),
   snap.match(/money spent per use[^\n]*/)?.[0],
 );
 
