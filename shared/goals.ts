@@ -68,8 +68,8 @@ export const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday'
 export interface GoalTotals {
   /** Jobs that finished at least one turn. */
   jobs: number;
-  /** Time the jobs spent working, all turns. */
-  hours: number;
+  /** Time the jobs spent working, all turns, in minutes (to a tenth). */
+  minutes: number;
   /** Tokens, every provider (jobs from before 0.1.22 kept none). */
   tokens: number;
   /** Money on paid models (OpenRouter). */
@@ -87,26 +87,37 @@ export interface GoalTotals {
 export function goalTotals(g: Goal, outcomes: Outcome[] | undefined, agents: Agent[] = [], now = Date.now()): GoalTotals {
   const ids = new Set([...(g.week?.agentIds ?? []), ...agents.filter((a) => a.goalId === g.id).map((a) => a.id)]);
   const mine = (outcomes ?? []).filter((o) => o && (o.goalId ? o.goalId === g.id : ids.has(o.agentId)));
-  const t: GoalTotals = { jobs: mine.length, hours: 0, tokens: 0, usd: 0, graded: 0, good: 0 };
+  const t: GoalTotals = { jobs: mine.length, minutes: 0, tokens: 0, usd: 0, graded: 0, good: 0 };
   for (const o of mine) {
-    t.hours += (o.minutes || 0) / 60;
+    t.minutes += o.minutes || 0;
     t.tokens += (o.tokensIn || 0) + (o.tokensOut || 0);
     t.usd += o.usd || 0;
     const grade = gradeOf(o, now).grade;
     if (grade === 'good' || grade === 'bad') t.graded++;
     if (grade === 'good') t.good++;
   }
-  t.hours = Math.round(t.hours * 10) / 10;
+  t.minutes = Math.round(t.minutes * 10) / 10;
   t.usd = Math.round(t.usd * 1e4) / 1e4;
   if (t.graded) t.rate = t.good / t.graded;
   return t;
 }
 
+/** "under a minute", "1 minute", "25 minutes", "2.5 hours". Short jobs are common, so a goal's
+ *  time is added up in minutes and only shown in hours from an hour up. */
+export function workTime(minutes: number): string {
+  if (minutes < 0.5) return 'under a minute';
+  if (minutes < 59.5) {
+    const m = Math.round(minutes);
+    return m === 1 ? '1 minute' : `${m} minutes`;
+  }
+  const h = Math.round(minutes / 6) / 10;
+  return h === 1 ? '1 hour' : `${h} hours`;
+}
+
 /** "6 jobs so far: 2.5 hours of work, 340k tokens, $0.42 on paid models, 4 of 5 graded good (80%)". */
 export function totalsText(t: GoalTotals): string {
   if (!t.jobs) return 'No jobs finished yet';
-  const hours = t.hours < 1 ? `${Math.round(t.hours * 60)} minutes` : `${t.hours} hours`;
-  const parts = [`${hours} of work`];
+  const parts = [`${workTime(t.minutes)} of work`];
   if (t.tokens) parts.push(`${fmtTokens(t.tokens)} tokens`);
   if (t.usd) parts.push(`$${t.usd < 0.01 ? t.usd.toFixed(4) : t.usd.toFixed(2)} on paid models`);
   parts.push(t.graded ? `${t.good} of ${t.graded} graded good (${fmtRate(t.rate)})` : 'none graded yet');

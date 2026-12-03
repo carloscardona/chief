@@ -180,7 +180,7 @@ t('turning a met goal into a keep goal makes it active again', ol.kind === 'keep
 // ---- what a goal has cost, from the track record
 {
   const { recordOutcome } = await import('./outcomes.ts');
-  const { goalTotals, totalsText } = await import('../shared/goals.ts');
+  const { goalTotals, totalsText, workTime } = await import('../shared/goals.ts');
   const cost: any = await goalTools.create_goal.run({ title: 'Inbox', measure: 'unread client emails', target_op: 'at_most', target: 20, start: 40 });
   const cg = state.goals.find((x) => x.id === cost.id)!;
   t('a goal with no jobs says so', totalsText(goalTotals(cg, state.outcomes, state.agents)) === 'No jobs finished yet');
@@ -197,9 +197,12 @@ t('turning a met goal into a keep goal makes it active again', ol.kind === 'keep
   old.updatedAt = Date.now() - 2 * 86_400_000;
   state.outcomes.find((o) => o.agentId === 'w0')!.updatedAt = Date.now() - 2 * 86_400_000;
   const tot = goalTotals(cg, state.outcomes, state.agents);
-  t('totals add up the goal’s jobs only: hours, tokens, money', tot.jobs === 3 && tot.hours === 3 && tot.tokens === 60_000 && tot.usd === 0.3, tot);
+  t('totals add up the goal’s jobs only: hours, tokens, money', tot.jobs === 3 && tot.minutes === 180 && tot.tokens === 60_000 && tot.usd === 0.3, tot);
   t('…and the share graded good (a failed job is bad)', tot.graded === 3 && tot.good === 2 && Math.round(tot.rate! * 100) === 67, tot);
   t('…in one plain line', totalsText(tot) === '3 jobs so far: 3 hours of work, 60k tokens, $0.30 on paid models, 2 of 3 graded good (67%)', totalsText(tot));
+  t('short work shows in minutes, not as 0', workTime(0.2) === 'under a minute' && workTime(0.8) === '1 minute' && workTime(2.4) === '2 minutes' && workTime(45) === '45 minutes');
+  t('…and in hours from an hour up', workTime(60) === '1 hour' && workTime(150) === '2.5 hours');
+  t('a goal of short jobs adds them up in minutes', totalsText({ jobs: 3, minutes: 2.4, tokens: 0, usd: 0, graded: 0, good: 0 }) === '3 jobs so far: 2 minutes of work, none graded yet');
   t('the user’s verdict counts', (old.verdict = 'bad') && (old.by = 'user') && goalTotals(cg, state.outcomes).good === 1);
   t('Chief sees it in the goal’s detail', /^3 jobs so far/.test(String(g.describeGoal(cg).so_far)));
 }
