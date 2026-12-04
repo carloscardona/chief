@@ -349,6 +349,10 @@ t('a worker without it has no browser entry', !cfg(claudeArgs({ ...base, provide
 const { browserProxyFor, setBase } = await import('./approvals.ts');
 setBase('http://127.0.0.1:4477');
 t('Codex agents never get a browser address', browserProxyFor({ ...agent, provider: 'codex' }) === null && !!browserProxyFor(agent));
+const approvalsWere = state.settings.approvals;
+state.settings.approvals = 'off';
+t('with approvals off a worker still gets its browser address (own pages only)', !!browserProxyFor(agent) && b.ownPagesOnly());
+state.settings.approvals = approvalsWere;
 
 // ---- Chief's tool: who may give it out
 const agents = await import('./agents.ts');

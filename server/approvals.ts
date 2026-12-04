@@ -47,9 +47,10 @@ export function n8nProxyFor(agent: Agent): string | null {
   return `${base}/mcp/n8n/${tokenFor(agent.id)}`;
 }
 
-/** The browser for a worker Chief gave it to (served through Chief, see browser.ts). */
+/** The browser for a worker Chief gave it to (served through Chief, see browser.ts). With approvals
+ *  off it still gets it, but browser.ts opens only the project's own pages there. */
 export function browserProxyFor(agent: Agent): string | null {
-  if (!agent.browser || agent.role !== 'worker' || agent.provider === 'codex' || !base || state.settings.approvals === 'off') return null;
+  if (!agent.browser || agent.role !== 'worker' || agent.provider === 'codex' || !base) return null;
   return `${base}/mcp/browser/${tokenFor(agent.id)}`;
 }
 
