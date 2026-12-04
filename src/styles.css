@@ -5130,3 +5130,58 @@ a.btn {
   max-height: 160px;
   overflow: auto;
 }
+
+/* A file shown inside Chief (FilePreview.tsx): Markdown reads like a page */
+.modal.file-preview {
+  width: min(820px, calc(100vw - 32px));
+  height: calc(100vh - 64px);
+}
+.modal.file-preview > header h2 {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fp-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+.fp-body {
+  flex: 1;
+  padding: 18px 28px 32px;
+}
+.fp-body .md {
+  font-size: 14.5px;
+  line-height: 1.65;
+  max-width: 70ch;
+}
+.fp-body .md h1 {
+  font-size: 1.6em;
+  margin-bottom: 0.6em;
+}
+.fp-body .md h2 {
+  font-size: 1.25em;
+  margin-top: 1.6em;
+  padding-bottom: 0.3em;
+  border-bottom: 1px solid var(--line);
+}
+.fp-body .md h3 {
+  font-size: 1.08em;
+  margin-top: 1.3em;
+}
+.fp-body .md table {
+  display: block;
+  overflow-x: auto;
+}
+.fp-text {
+  margin: 0;
+  font:
+    12.5px/1.55 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Copy, Download, Flag, NotebookPen, Pencil, Plus, Trash2 } from 'lucide-react';
 import type { AppState, Notebook, NotebookEntry, NoteKind, Project } from '../shared/types';
 import { api } from './store';
-import { fileUrl } from './bits';
+import { FileLink } from './bits';
 
 type Tab = 'notes' | NoteKind;
 const TABS: [Tab, string][] = [
@@ -158,9 +158,9 @@ export function NotebookSection({ app, project }: { app: AppState; project: Proj
           <div className="grow">
             <span className="nb-text">{e.text}</span>
             {e.kind === 'shipped' && shippedFile(e.text, project.path) && (
-              <a className="nb-file" href={fileUrl(shippedFile(e.text, project.path)!)} target="_blank" rel="noreferrer" title="Open this file">
+              <FileLink className="nb-file" path={shippedFile(e.text, project.path)!} title="Open this file">
                 <Download size={11} /> Open
-              </a>
+              </FileLink>
             )}
             {e.resolution && <span className="nb-why">→ {e.resolution}</span>}
             {e.why && <span className="nb-why">Why: {e.why}</span>}

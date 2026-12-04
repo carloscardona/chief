@@ -15,6 +15,7 @@ import { weekOf } from '../shared/goals';
 import { SidebarProviders } from './SidebarProviders';
 import { Resizer, usePanels, useWindowDrag } from './layout';
 import { Locked } from './Locked';
+import { FilePreviewHost } from './FilePreview';
 
 /** When each project's conversation was last looked at, on this device. */
 const SEEN = 'chief.threadSeen';
@@ -131,6 +132,7 @@ export function App() {
       {playbooks && <PlaybooksModal app={app} onClose={() => setPlaybooks(false)} />}
       {goals && <GoalsModal app={app} onClose={() => setGoals(false)} />}
       {record && <TrackRecordModal app={app} onClose={() => setRecord(false)} />}
+      <FilePreviewHost />
       <nav className="tabbar">
         <button className={tab === 'chat' ? 'on' : ''} onClick={() => setTab('chat')}>
           <MessageCircle size={20} />

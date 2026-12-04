@@ -5,7 +5,7 @@ import { FileText, X } from 'lucide-react';
 import type { Attachment } from '../shared/types';
 import { fmtSize } from '../shared/format';
 import { upload } from './store';
-import { fileUrl } from './bits';
+import { FileLink, fileUrl } from './bits';
 
 export type Pending = { id: string; name: string; size: number; progress: number; preview?: string; done?: Attachment; error?: string };
 
@@ -151,10 +151,10 @@ function FileChip({ f, gone }: { f: Attachment; gone: boolean }) {
     );
   const url = fileUrl(f.path);
   return (
-    <a className={`msg-file ${image ? 'image' : ''}`} href={url} target="_blank" rel="noreferrer" title={f.path}>
+    <FileLink className={`msg-file ${image ? 'image' : ''}`} path={f.path} title={f.path}>
       {image ? <img src={url} alt={f.name} loading="lazy" onError={() => setBroken(true)} /> : <FileText size={14} />}
       <span className="attach-name">{f.name}</span>
       <span className="attach-meta">{fmtSize(f.size)}</span>
-    </a>
+    </FileLink>
   );
 }
