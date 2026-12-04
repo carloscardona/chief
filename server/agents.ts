@@ -1164,6 +1164,7 @@ function startTurn(agent: Agent, message: string, retried = false) {
                     : 'Chief',
             body: agent.result,
             reason: pmTrigger === 'scheduled' ? 'scheduled' : 'update',
+            fromBot: pmTrigger === 'bot',
           });
         return pmPump();
       }

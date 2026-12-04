@@ -1,5 +1,6 @@
 // The bot webhook: when work a bot asked for is finished, Chief POSTs the result to one address
-// the user set in Settings (a bot's "job finished" routine). Nothing else ever goes there.
+// the user set in Settings (a bot's "job finished" routine). If the user turns them on, Chief's
+// notifications go there too (botNotify.ts). Nothing else ever goes there.
 import fs from 'node:fs';
 import path from 'node:path';
 import type { BotMessage } from '../shared/types.ts';
@@ -122,7 +123,11 @@ export function rateLimiter(perMinute: number) {
 const limiter = rateLimiter(PER_MINUTE);
 const overLimit = () => limiter.over();
 
-async function post(body: unknown): Promise<PostResult> {
+/** Whether a webhook is set. */
+export const webhookSet = () => !!config;
+
+/** One POST to the webhook now, counted against the per-minute cap. */
+export async function post(body: unknown): Promise<PostResult> {
   if (!config) return { ok: false, retry: false, error: 'No webhook set' };
   const headers: Record<string, string> = {};
   if (config.key && config.keyHeader) headers[config.keyHeader] = config.key;
@@ -143,23 +148,26 @@ export function queueDelivery(m: BotMessage) {
   changed();
 }
 
+export type Delivery = NonNullable<BotMessage['webhook']>;
+
 let busy = false;
-/** Send what's due. Runs on a timer, so deliveries queued before a restart go out after it. */
-export async function deliverDue(payload: (m: BotMessage) => unknown) {
+/** Send what's due: finished bot work and notifications, each with its own delivery record.
+ *  Runs on a timer, so deliveries queued before a restart go out after it. */
+export async function deliverDue(items: { webhook?: Delivery; body: () => unknown }[]) {
   if (busy) return;
   busy = true;
   try {
-    for (const m of state.botMessages) {
-      const w = m.webhook;
+    for (const { webhook: w, body } of items) {
       if (w?.status !== 'pending' || (w.nextAt ?? 0) > Date.now()) continue;
       if (!config) {
-        m.webhook = { ...w, status: 'off', nextAt: undefined };
+        Object.assign(w, { status: 'off', nextAt: undefined });
         changed();
         continue;
       }
       if (overLimit()) break;
-      const r = await post(payload(m));
+      const r = await post(body());
       w.attempts++;
+      w.code = r.status;
       if (r.ok) Object.assign(w, { status: 'sent', nextAt: undefined, lastError: undefined, sentAt: Date.now() });
       else if (r.retry && w.attempts <= RETRY_MS.length) Object.assign(w, { lastError: r.error, nextAt: Date.now() + RETRY_MS[w.attempts - 1] });
       else Object.assign(w, { status: 'failed', lastError: r.error, nextAt: undefined });

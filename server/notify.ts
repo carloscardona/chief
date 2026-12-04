@@ -12,6 +12,8 @@ export interface Notice {
   url?: string;
   /** Approval notices: which approval, so the Mac app's Approve/Decline buttons can answer it. */
   approvalId?: string;
+  /** Chief's answer to a bot: the bot gets that through the webhook already, not as a notification. */
+  fromBot?: boolean;
 }
 
 let macApp = () => false;

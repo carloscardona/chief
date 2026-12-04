@@ -91,6 +91,7 @@ const defaultSettings: Settings = {
   autonomy: 'auto',
   notifications: 'scheduled',
   phoneNotifications: 'scheduled',
+  botNotifications: 'off',
   // The old on/off switches, read once into connectorPrefs. Off for new installs: every connector starts off.
   connectors: { email: false, calendar: false, airtable: false },
   connectorPrefs: {},
@@ -193,6 +194,7 @@ function load(): AppState {
     playbooks: [],
     notebooks: {},
     botMessages: saved.botMessages ?? [],
+    botNotices: Array.isArray(saved.botNotices) ? saved.botNotices : [],
     ledger: Array.isArray(saved.ledger) ? saved.ledger : [],
     spending: Array.isArray(saved.spending) ? saved.spending.filter((e: any) => e && typeof e.usd === 'number' && typeof e.at === 'number') : spendingFrom(saved.agents),
     update: { current: '', dismissed: typeof saved.update?.dismissed === 'string' ? saved.update.dismissed : undefined },

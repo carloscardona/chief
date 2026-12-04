@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Bot, Copy } from 'lucide-react';
 import type { AppState } from '../shared/types';
 import { api } from './store';
+import { BotNotifySettings } from './BotNotifySettings';
 
 const when = (t: number) => new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
@@ -134,6 +135,7 @@ curl -s -X POST ${base}/api/bot/message \\
             )}
             {hookNote && <span className="muted">{hookNote}</span>}
           </div>
+          {wh.configured && <BotNotifySettings app={app} />}
         </div>
       )}
       {recent.length > 0 && (

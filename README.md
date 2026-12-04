@@ -378,6 +378,14 @@ Settings › Bots and n8n gives another program (a bot of yours, a script) its o
 
 **Bot webhook.** Settings › Bots and n8n › *Bot webhook* takes an address (https, or plain http only for this Mac or the tailnet), a header name and a key. When everything a bot message started is finished (the agents Chief started for it, and any follow-ups Chief started while reading their reports), Chief POSTs `{id, from, request, status: done|failed, reply, project, tasks, finished_at}` to it. `reply` is the agents' own reports (up to 8,000 characters), or Chief's answer if it started no work. It tries up to 4 times on network errors and 5xx, not on 4xx. Polling shows the same as `final_reply`. The config is in `~/.chief/bot-webhook.json` (mode 600). The key is never logged or shown.
 
+**Bot notifications.** Under the webhook, *Bot notifications* sends Chief's notifications there too, with the same choices as phone notifications: **Off** (the default), **Scheduled** (steps waiting for your OK, reminders, what Chief reports after a scheduled run) or **Everything** (also Chief's reports on agents, and usage limits). Quiet hours apply as on the phone. Each is POSTed as `{id: "bn_…", type: "notify", kind: approval|update|reminder|scheduled|limit, title, text, project: {id, name}|null, created_at}`, with the same key, retries and limit as finished work; `type` tells it apart from a finished job, whose payload is unchanged. The bot gets the same short line a phone does (about 240 characters), with two limits, because the bot is usually someone else's service:
+- **A step waiting for your OK** says only who is waiting and in which project ("A step is waiting for your OK (Email writer, Landing page)"), never what the step is: no recipient, subject or command. The bot still can't approve it.
+- **Chief's answer to a bot** isn't sent as a notification: the job-finished webhook carries it, and a bot woken by its own answer could start a loop.
+
+The same notification twice within 5 minutes goes once. *Send test notification* sends `{type: "notify", kind: "update", text: "Test notification from Chief"}`. The last 50, with how each delivery went (sent, or not sent with the status code), show under the switch. Code: `server/botNotify.ts`; tests: `server/botNotify.test.ts`.
+
+**Files and projects.** A bot can send files first, `POST /api/bot/files?name=<file name>&from=<bot>&project_id=<optional>` with the file's bytes as the body, then list the returned names in the message's `files` (up to 10, each under the limit in Settings › Safety › Files). `GET /api/bot/status` lists projects with their `id`, which a bot can pass as `project_id` to file a message or a file under that project.
+
 Bot messages get turns of their own, shown in the chat as "From <bot>". In those turns Chief has no email or calendar, can't grant that access to agents, keeps private details out of replies, and asks you before anything outward-facing.
 
 ## n8n
@@ -840,6 +848,7 @@ The screen lists what goes and what stays, with sizes, before anything happens, 
 | `server/workerEnv.ts` | What an agent's process sees of Chief's environment (an allowlist); with `workerEnv.test.ts` |
 | `server/uiKey.ts` | Who may use the API: this launch's key on this Mac, a paired key on each device; with `uiKey.test.ts` |
 | `server/push.ts` | Phone notifications (Web Push) |
+| `server/botNotify.ts` | Chief's notifications to the bot webhook |
 | `server/approvals.ts` | The approval inbox: hook decisions, the approval tool, your answers |
 | `server/policy.ts` | Which steps need your yes (with `policy.test.ts`) |
 | `server/shellWords.ts` | A command's words as the shell will see them, for Careful mode |

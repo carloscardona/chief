@@ -91,7 +91,7 @@ export function GeneralSettings({ app, s, save }: { app: AppState; s: Settings; 
 
       <h3>Quiet hours</h3>
       <p className="hint">
-        During quiet hours, notifications on this Mac and your phone wait, and arrive as one summary when they end. Reminders you set for a time still go off.
+        During quiet hours, notifications on this Mac, your phone and your bot wait, and arrive as one summary when they end. Reminders you set for a time still go off.
         {s.quietHours.approvals === 'hold' && ' Held approvals can time out before morning (Safety sets how long they wait), and the agent then skips that step.'}
       </p>
       <div className="quiet-row">

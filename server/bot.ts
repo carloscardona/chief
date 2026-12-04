@@ -9,6 +9,7 @@ import type express from 'express';
 import type { BotMessage } from '../shared/types.ts';
 import { HOME, changed, state, uid } from './store.ts';
 import { deliverDue, queueDelivery } from './webhook.ts';
+import { noticeDeliveries } from './botNotify.ts';
 import { attachFiles, saveUpload } from './uploads.ts';
 import { readUpload } from './files.ts';
 
@@ -155,7 +156,7 @@ function tick() {
     if (m.finishedAt) continue;
     if (m.status === 'failed' || (m.status === 'answered' && !stillWorking(m.id))) finish(m);
   }
-  void deliverDue(payload);
+  void deliverDue([...state.botMessages.map((m) => ({ webhook: m.webhook, body: () => payload(m) })), ...noticeDeliveries()]);
 }
 setInterval(tick, 3000).unref();
 
