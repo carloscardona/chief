@@ -14,6 +14,7 @@ import { nextCheckin, runCheckin, startCheckins } from './checkins.ts';
 import { proxyRpc } from './n8nproxy.ts';
 import { cleanProfile, mountBrowser } from './browser.ts';
 import { forgetJobs, mountJobLog } from './jobLog.ts';
+import { mountTold } from './pmTold.ts';
 import { emit as emitN8n, setBuild, refreshN8n, removeEvents, removeN8n, saveEvents, saveN8n, setChiefUrl, setMode, startN8n, testEvents } from './n8n.ts';
 import { setMacAppCheck } from './notify.ts';
 import { stopLocal } from './lmstudio.ts';
@@ -272,6 +273,7 @@ app.all('/mcp/connectors/:token', async (req, res) => {
 
 mountBrowser(app);
 mountJobLog(app);
+mountTold(app);
 mountCodexGate(app);
 app.all('/mcp/n8n/:token', async (req, res) => {
   const agent = agentForToken(req.params.token);

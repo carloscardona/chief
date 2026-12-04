@@ -17,6 +17,7 @@ import { describeTool } from '../shared/describe.ts';
 import { HOME, WORKSPACES, addEvent, bus, changed, chatId, deleteArchivedEvents, deleteEvents, evId, getAgent, readArchivedEvents, readEvents, state, uid, archiveEvents } from './store.ts';
 import { isHosted, runTurn, type Norm, type TurnHandle } from './providers.ts';
 import { PM_SYSTEM, attachmentNote, pmPrompt, workerSystem } from './prompts.ts';
+import { notePmTurn, replyInfo } from './pmTold.ts';
 import { notify } from './notify.ts';
 import { NoGit, changes, restore, snapshot, summary } from './checkpoints.ts';
 import { ensureLocal, isLocalLmStudio } from './lmstudio.ts';
@@ -983,7 +984,7 @@ function startTurn(agent: Agent, message: string, retried = false) {
       role: agent.role,
       maxBudgetUsd: agent.role === 'worker' && !agent.quick ? state.settings.agentLimits.costUsd : undefined,
       prompt,
-      systemPrompt: agent.role === 'pm' ? PM_SYSTEM : workerSystem(agent, project),
+      systemPrompt: agent.role === 'pm' ? notePmTurn(agent, PM_SYSTEM, prompt) : workerSystem(agent, project),
       cwd: agent.cwd,
       sessionId: agent.sessionId,
       resume,
@@ -1011,8 +1012,7 @@ function startTurn(agent: Agent, message: string, retried = false) {
 
     handle.done.then(({ code, stderr }) => {
       handles.delete(agent.id);
-      // Money spent per use this turn (hosted providers' free models, local models and the
-      // subscriptions cost nothing per use), kept for spending by project.
+      // Money spent per use this turn (free models, local and subscriptions cost nothing), by project.
       const spent = isHosted(agent.provider) ? agent.costUsd - turnCost0 : 0;
       if (spent > 0) {
         state.spending.push({
@@ -1113,7 +1113,7 @@ function startTurn(agent: Agent, message: string, retried = false) {
         if (!agent.quick) agent.sessionLive = true;
         agent.turns++;
         agent.result = res!.text || lastText;
-        addEvent(evId(agent), { kind: 'result', text: 'Finished' });
+        addEvent(evId(agent), { kind: 'result', text: 'Finished', ...replyInfo(agent) });
       } else if (wasStopped) {
         agent.status = agent.role === 'pm' ? 'done' : 'stopped';
         if (agent.role === 'worker') addEvent(evId(agent), { kind: 'result', text: 'Stopped', isError: true });
@@ -1121,7 +1121,7 @@ function startTurn(agent: Agent, message: string, retried = false) {
         agent.status = 'failed';
         agent.error = failure;
         if (failure.trim() !== lastText.trim()) addEvent(evId(agent), { kind: 'error', text: failure });
-        addEvent(evId(agent), { kind: 'result', text: 'Failed', isError: true });
+        addEvent(evId(agent), { kind: 'result', text: 'Failed', isError: true, ...replyInfo(agent) });
       }
       if (agent.role === 'worker' && !agent.quick) {
         const how = ok ? 'done' : wasStopped ? 'stopped' : 'failed';

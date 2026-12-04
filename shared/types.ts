@@ -395,6 +395,8 @@ export interface AgentEvent {
   imported?: boolean;
   /** Chief's result for a project, in the main chat: shown as a card; a newer one replaces it. */
   result?: boolean;
+  /** On Chief's own result events: who answered the turn, its tool steps, and its cost when paid per use. */
+  reply?: { provider: Provider; model?: string; steps: number; costUsd?: number };
 }
 
 /** A saved playbook: how a kind of job was done well. The steps live in its file. */
