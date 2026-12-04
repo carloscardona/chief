@@ -54,6 +54,7 @@ export function describeTool(name: string, input: any): { label: string; detail:
     return { label: conn[1] === 'Gmail' ? `Gmail: ${what}` : `Calendar: ${what}`, detail: short(detail) };
   }
   if (name === 'mcp__web__fetch_url') return { label: 'Fetch', detail: short(i.url) + (i.start ? ` (from ${i.start})` : '') };
+  if (name === 'mcp__web__search_web') return { label: 'Search web', detail: short(i.query) };
   if (name.startsWith('mcp__')) {
     const [, server, ...rest] = name.split('__');
     return { label: `${server}: ${rest.join(' ').replace(/[_-]/g, ' ')}`, detail: short(i, 80) };

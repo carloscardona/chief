@@ -110,7 +110,7 @@ export function toolIcon(name: string): LucideIcon {
     if (t.includes('schedule')) return CalendarClock;
     return ListChecks;
   }
-  if (name === 'mcp__web__fetch_url') return Globe;
+  if (name === 'mcp__web__fetch_url' || name === 'mcp__web__search_web') return Globe;
   if (name.startsWith('mcp__claude_ai_Gmail__')) return Mail;
   if (name.startsWith('mcp__claude_ai_Google_Calendar__')) return CalendarDays;
   switch (name) {
