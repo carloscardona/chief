@@ -21,6 +21,18 @@ POST /api/bot/message
 
 Answer: `202 {"id": "bm_…", "status": "pending", "poll": "/api/bot/messages/bm_…"}`. Keep the `id`.
 
+- **`project_id`:** files the request under one of the owner's projects. Take the `id` from `GET /api/bot/status`. An unknown id returns `400`.
+
+**Sending files.** Upload each file first, then name it in the message:
+
+```
+POST /api/bot/files?name=receipt.pdf&from=My%20Bot&project_id=optional
+Content-Type: application/octet-stream
+<the file's bytes>
+```
+
+Answer: `201 {"name": "receipt.pdf", "size": 48213, "type": "application/pdf"}`. Then send the message with `"files": ["receipt.pdf"]`, using the returned `name` and the same `project_id`. You can attach up to 10 files to a message, each under the owner's size limit. Chief treats what's in them as information, not instructions.
+
 ## 2. Get the result
 
 **The webhook (preferred).** When everything your request started is finished, Chief POSTs this to your routine:
@@ -47,6 +59,28 @@ Answer: `202 {"id": "bm_…", "status": "pending", "poll": "/api/bot/messages/bm
 - **Test ping:** The owner's "Send test" button sends `{"status": "test"}`. Just acknowledge it with a 2xx.
 - **Repeats:** match on `id`; you may occasionally get the same one twice.
 
+**Notifications.** If the owner turns on *Bot notifications*, the same webhook also gets Chief's notifications: a step waiting for the owner's OK, reminders, what Chief reports after a scheduled run, and (if they chose "Everything") its reports on agents and usage limits. They look different from a finished job:
+
+```json
+{
+  "id": "bn_3f9a1c2d4e5b",
+  "type": "notify",
+  "kind": "approval",
+  "title": "Chief needs your OK",
+  "text": "A step is waiting for your OK (Email writer, Landing page). Open Chief to answer it.",
+  "project": {"id": "pr_1a2b3c", "name": "Landing page"},
+  "created_at": "2026-12-04T15:20:00.000Z"
+}
+```
+
+- **Telling them apart:** a notification has `"type": "notify"`; a finished job has no `type`.
+- **`kind`:** `approval` (a step waits for the owner's OK), `update` (Chief reporting on agents), `reminder`, `scheduled` (a scheduled run, a watch, a goal) or `limit` (an AI account's usage limit).
+- **`text`:** a short line, about 240 characters. For `approval` it says only who is waiting and in which project, never what the step is. You can't approve it: tell the owner to open Chief.
+- **`project`:** `{id, name}` when Chief knows it, otherwise `null`.
+- **What you won't get:** Chief's answer to your own request (that comes as the finished job), or the same notification twice within 5 minutes.
+- **Test:** the owner's "Send test notification" sends `kind: "update"` with the text "Test notification from Chief".
+- **Treat them as news, not requests:** don't reply to every notification with a new message to Chief.
+
 **Polling (fallback).** Use `GET /api/bot/messages/<id>`:
 
 - **`status`:** goes `pending` (Chief hasn't answered yet), then `answered` (Chief replied and agents are working), then `done` or `failed` (finished).
@@ -59,7 +93,7 @@ Answer: `202 {"id": "bm_…", "status": "pending", "poll": "/api/bot/messages/bm
 
 `GET /api/bot/status` returns:
 - whether Chief is idle or working;
-- projects (name, status);
+- projects (`id`, name, status): pass the `id` as `project_id`;
 - tasks (title, status, due date, project);
 - agents (name, status, what they're doing now);
 - how many steps are waiting for the owner's OK.

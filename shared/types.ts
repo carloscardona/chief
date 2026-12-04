@@ -595,7 +595,19 @@ export interface BotMessage {
   finalReply?: string;
   finishedAt?: number;
   /** Sending the result to the bot webhook. */
-  webhook?: { status: 'pending' | 'sent' | 'failed' | 'off'; attempts: number; nextAt?: number; lastError?: string; sentAt?: number };
+  webhook?: { status: 'pending' | 'sent' | 'failed' | 'off'; attempts: number; nextAt?: number; lastError?: string; sentAt?: number; /** The receiver's last HTTP status. */ code?: number };
+}
+
+/** A notification for the bot webhook: the same short title and line a phone gets. */
+export interface BotNotice {
+  id: string;
+  /** What it's about: a step waiting for an OK, Chief reporting, a reminder, a scheduled run, a usage limit. */
+  kind: 'approval' | 'update' | 'reminder' | 'scheduled' | 'limit';
+  title: string;
+  text: string;
+  project?: { id: string; name: string };
+  at: number;
+  webhook: NonNullable<BotMessage['webhook']>;
 }
 
 export interface Settings {
@@ -625,6 +637,8 @@ export interface Settings {
   notifications: 'all' | 'scheduled' | 'off';
   /** Same choices, for phones that signed up for notifications. */
   phoneNotifications: 'all' | 'scheduled' | 'off';
+  /** Same choices, for the bot webhook (off until the user turns it on). */
+  botNotifications: 'all' | 'scheduled' | 'off';
   /** Which of the user's connectors Chief may read and grant to agents. */
   /** Before per-connector settings: Gmail, Calendar and Airtable on or off. Read once, to fill connectorPrefs. */
   connectors: Record<Connector, boolean>;
@@ -851,6 +865,8 @@ export interface AppState {
   /** Bot inbox: whether a key is set (the key itself is never sent), and recent messages. */
   bot: { enabled: boolean; createdAt?: number; tail?: string };
   botMessages: BotMessage[];
+  /** Notifications sent to the bot webhook (the last 50), with how each delivery went. */
+  botNotices: BotNotice[];
   /** What waits for Chief's next turn (your messages, agent reports, scheduled runs). Saved, so a
    *  restart doesn't lose it; bot messages aren't kept (they're answered as failed on restart). */
   pmInbox: PMQueued[];

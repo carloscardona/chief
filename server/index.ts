@@ -9,6 +9,7 @@ import { addEvent, bus, changed, flush, loadProblem, readEvents, state, HOME } f
 import { keepLogTrimmed } from './serverLog.ts';
 import { botRoutes, newKey, turnOff } from './bot.ts';
 import { removeWebhook, saveWebhook, testWebhook } from './webhook.ts';
+import { startBotNotify, testNotice } from './botNotify.ts';
 import { deletePlaybook, markReviewed, playbookFile, writePlaybookFile } from './playbooks.ts';
 import { nextCheckin, runCheckin, startCheckins } from './checkins.ts';
 import { proxyRpc } from './n8nproxy.ts';
@@ -115,6 +116,7 @@ setInterval(() => {
 }, 60_000).unref();
 setBase(`http://${HOST}:${PORT}`);
 startPush();
+startBotNotify();
 state.remote = tailnet;
 
 async function refreshHealth(refreshModels = false) {
@@ -638,6 +640,7 @@ app.post(
     if (['edits', 'auto', 'full'].includes(b.autonomy)) s.autonomy = b.autonomy;
     if (['all', 'scheduled', 'off'].includes(b.notifications)) s.notifications = b.notifications;
     if (['all', 'scheduled', 'off'].includes(b.phoneNotifications)) s.phoneNotifications = b.phoneNotifications;
+    if (['all', 'scheduled', 'off'].includes(b.botNotifications)) s.botNotifications = b.botNotifications;
     if (b.approvals === 'risky' || b.approvals === 'off') s.approvals = b.approvals;
     if (Number.isFinite(b.uploadLimitMb)) s.uploadLimitMb = Math.max(1, Math.min(500, Math.round(b.uploadLimitMb)));
     if (Number.isFinite(b.uploadsKeepDays)) s.uploadsKeepDays = Math.max(0, Math.min(3650, Math.round(b.uploadsKeepDays)));
@@ -785,6 +788,7 @@ app.post(
     const b = req.body ?? {};
     if (b.action === 'off') return removeWebhook();
     if (b.action === 'test') return testWebhook();
+    if (b.action === 'test-notice') return testNotice();
     saveWebhook(b);
   }),
 );
