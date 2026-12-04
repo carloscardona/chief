@@ -60,6 +60,7 @@ import { startGoalPlans } from './goalPlans.ts';
 import { forgetProject as forgetSkillProject } from './skills.ts';
 import { goalRouter, skillRouter, watchRouter } from './listRoutes.ts';
 import { uninstallRouter } from './uninstall.ts';
+import { resetRouter } from './reset.ts';
 import { fromOwner, isOwner, refreshTailnet, selfId, setServing, tailnet, whois, type Who } from './tailnet.ts';
 import { notify } from './notify.ts';
 import { addDevice, publicKey, pushTest, removeDevice, startPush } from './push.ts';
@@ -406,6 +407,7 @@ app.use('/api', filesRouter);
 app.use('/api', watchRouter);
 app.use('/api', goalRouter);
 app.use('/api', uninstallRouter);
+app.use('/api', resetRouter);
 app.use('/api', skillRouter);
 
 app.post(

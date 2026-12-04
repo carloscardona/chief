@@ -3,6 +3,7 @@ import type { AppState, Settings } from '../shared/types';
 import { api } from './store';
 import { Field, Seg } from './bits';
 import { UpdateSettings } from './UpdateSettings';
+import { ResetChief } from './ResetChief';
 import { RemoveChief } from './RemoveChief';
 
 const NOTIFY: { id: Settings['notifications']; title: string; body: string }[] = [
@@ -114,6 +115,7 @@ export function GeneralSettings({ app, s, save }: { app: AppState; s: Settings; 
       </Field>
 
       <UpdateSettings app={app} s={s} save={save} />
+      <ResetChief />
       <RemoveChief />
     </>
   );

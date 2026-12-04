@@ -43,7 +43,7 @@ const DATA_NAMES = ['.chief', '.chief-backups'];
 
 /** The backups belong to this Chief: the real one's, or ones named for this copy. A test copy with
  *  its own data folder (CHIEF_HOME) but no CHIEF_BACKUPS would otherwise point at the real backups. */
-const ownBackups = () => !!process.env.CHIEF_BACKUPS || path.resolve(HOME) === path.join(os.homedir(), '.chief');
+export const ownBackups = () => !!process.env.CHIEF_BACKUPS || path.resolve(HOME) === path.join(os.homedir(), '.chief');
 
 /** Whether a folder is one Chief may remove: its own data folder or backups, never your home, the
  *  disk or a folder that holds them. A test copy (in the temporary folder) counts as Chief's. */
@@ -61,7 +61,7 @@ export function removable(dir: string): boolean {
   return DATA_NAMES.includes(path.basename(real)) || real.startsWith(tmp + path.sep);
 }
 
-function size(dir: string): number {
+export function size(dir: string): number {
   let total = 0;
   let seen = 0;
   const walk = (d: string) => {
@@ -134,10 +134,10 @@ function saveTakeaway(): string {
 }
 
 /** Move a folder to the Trash (a name that doesn't clash), or delete it if the Trash is on another disk. */
-function toTrash(dir: string): 'trash' | 'deleted' {
+export function toTrash(dir: string, name = path.basename(dir).replace(/^\./, '')): 'trash' | 'deleted' {
   fs.mkdirSync(where.trash, { recursive: true });
-  let dest = path.join(where.trash, `${path.basename(dir).replace(/^\./, '')} ${day()}`);
-  for (let i = 2; exists(dest); i++) dest = path.join(where.trash, `${path.basename(dir).replace(/^\./, '')} ${day()} ${i}`);
+  let dest = path.join(where.trash, `${name} ${day()}`);
+  for (let i = 2; exists(dest); i++) dest = path.join(where.trash, `${name} ${day()} ${i}`);
   try {
     fs.renameSync(dir, dest);
     return 'trash';

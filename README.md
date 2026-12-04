@@ -768,6 +768,15 @@ Once a day, Chief copies what it can't rebuild into `~/.chief-backups/<date>/` (
 
 Project folders themselves aren't copied. `README.txt` in each backup says how to restore it.
 
+## Resetting Chief
+
+**Settings › General › Reset Chief** starts over as if Chief was just installed. Every chat, project, task, goal, schedule, memory, playbook and skill goes, along with the track record, the money it tracked, and the files agents made in Chief's workspaces (`~/.chief/workspaces`: uploads, outputs and project work there). You pick one thing:
+
+- **Keep my keys and settings:** AI-account keys (OpenRouter, Stav), connectors, n8n, bots, web search, phone pairing and every setting stay, so Chief starts empty but ready to work.
+- **Remove keys and settings too:** those go as well, with Chief's Keychain secrets and phone access through Tailscale, and the setup screen shows again.
+
+The screen warns first and lists what goes and what stays, with sizes. You type `reset`, and Chief asks once more on the Mac's own screen, so another program on the Mac can't reset it through the API. Running agents are stopped. The whole of `~/.chief` goes to the Trash as *chief before reset <date>*, never straight to deletion, so a reset by mistake can be undone until you empty the Trash (put it back as `~/.chief` with Chief quit). Your daily backups in `~/.chief-backups`, project folders outside Chief, and your Claude and Codex sign-ins are never touched. Then Chief restarts on the fresh folder (the Mac app starts it again; with `npm run dev`, start it yourself). In the demo nothing is reset. Tests: `server/reset.test.ts`.
+
 ## Removing Chief
 
 **Settings › General › Remove Chief** takes Chief off this Mac properly. Dragging the app to the Trash would leave things behind, some of them still running. Pick what to keep:
