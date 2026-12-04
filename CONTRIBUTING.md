@@ -30,7 +30,10 @@ of them.
 **Building the app.** `npm run mac` builds a developer copy of the Mac app that runs from this
 folder. `npm run release` builds the downloadable one, `mac/build/Chief-<version>.dmg` (Apple
 silicon). It carries its own Node (the version and checksum are pinned in `scripts/build-mac.sh`)
-and the server packed into one file. Test a release build with its own data:
+and the server packed into one file. It's signed with the maintainer's Developer ID and notarized
+by Apple, which needs their certificate and a saved `notarytool` profile (the top of
+`scripts/build-mac.sh` says how). Without them, `CHIEF_UNSIGNED=1 npm run release` builds an
+unsigned copy for your own testing. Test a release build with its own data:
 `CHIEF_PORT=4516 CHIEF_HOME=/tmp/chief-rel /path/to/Chief.app/Contents/MacOS/Chief`.
 
 **Never test against your real data.** Each test suite makes its own temporary `CHIEF_HOME`. For

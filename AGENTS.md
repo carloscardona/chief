@@ -50,7 +50,9 @@ The developer Mac app (`~/Applications/Chief.app`) runs the server from this fol
 ## Releasing (maintainers)
 
 1. `npm test`, then `npm version X.Y.Z --no-git-tag-version`.
-2. `npm run release`, which builds `mac/build/Chief-X.Y.Z.dmg`. Attach it twice: as `Chief-X.Y.Z.dmg`
+2. `npm run release`, which builds `mac/build/Chief-X.Y.Z.dmg`, signed with the Developer ID in the
+   login keychain and notarized by Apple (profile `chief-notary`; a few minutes). It stops if it
+   can't sign or Apple doesn't accept it: don't publish an unsigned build. Attach it twice: as `Chief-X.Y.Z.dmg`
    (so the download shows its version) and as `Chief.dmg` (the README's "latest" link needs that
    name). Put the SHA-256 in the notes, and start them with "Chief X.Y.Z".
 3. Commit "Version X.Y.Z", tag `vX.Y.Z`, push `main` and the tag.

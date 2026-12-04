@@ -2,10 +2,25 @@
 # Build Chief's Mac app. Needs only the Command Line Tools (swift), not Xcode.
 #   scripts/build-mac.sh            developer build: runs Chief from this folder, installed to ~/Applications
 #   scripts/build-mac.sh --release  the downloadable app: carries its own Node and Chief, packed as
-#                                   mac/build/Chief-<version>.dmg (Apple silicon)
-# Both are signed for this Mac only (ad-hoc) for now.
+#                                   mac/build/Chief-<version>.dmg (Apple silicon), signed with the
+#                                   maintainer's Developer ID and notarized by Apple
+# The developer build is signed for this Mac only (ad-hoc).
+#
+# Signing a release needs, once, on the Mac that builds it:
+#   - a "Developer ID Application" certificate with its private key in the login keychain;
+#   - notarization credentials saved as a keychain profile:
+#       xcrun notarytool store-credentials chief-notary --apple-id <apple id> --team-id <team id>
+# CHIEF_SIGN_ID and CHIEF_NOTARY_PROFILE pick others. Without a certificate a release stops, unless
+# CHIEF_UNSIGNED=1 (a contributor's own test build: macOS will warn whoever opens it).
 set -e
 RELEASE=0; [[ "$1" == "--release" ]] && RELEASE=1
+SIGN_ID=""
+if (( RELEASE )) && [[ -z "$CHIEF_UNSIGNED" ]]; then
+  SIGN_ID="${CHIEF_SIGN_ID:-$(security find-identity -v -p codesigning | sed -n 's/.*"\(Developer ID Application: .*\)"$/\1/p' | head -1)}"
+  NOTARY="${CHIEF_NOTARY_PROFILE:-chief-notary}"
+  [[ -n "$SIGN_ID" ]] || { echo "No Developer ID Application certificate in the keychain, so the release can't be signed. Set CHIEF_UNSIGNED=1 for an unsigned test build."; exit 1; }
+  echo "Signing as $SIGN_ID"
+fi
 # The Node inside the downloadable app: official build, checked against nodejs.org's SHASUMS256.txt.
 NODE_VERSION="26.7.0"
 NODE_SHA256="7ee659a7768e641bbfd5360940660b8e8fd0052f77488f365562bac522fc15d4"
@@ -85,7 +100,19 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-codesign --force --deep --sign - "$APP"
+if [[ -n "$SIGN_ID" ]]; then
+  # Inside out, every program with the hardened runtime and a secure timestamp (notarization needs
+  # both): the Node and any other binary under Resources first, then the app itself.
+  find "$APP/Contents/Resources" -type f \( -perm +111 -o -name "*.node" -o -name "*.dylib" \) | while read -r f; do
+    file -b "$f" | grep -q Mach-O || continue
+    ent=(); [[ "$f" == */node/bin/node ]] && ent=(--entitlements "$DIR/mac/node.entitlements")
+    codesign --force --options runtime --timestamp $ent --sign "$SIGN_ID" "$f"
+  done
+  codesign --force --options runtime --timestamp --sign "$SIGN_ID" "$APP"
+  codesign --verify --strict --deep "$APP"
+else
+  codesign --force --deep --sign - "$APP"
+fi
 
 if (( RELEASE )); then
   DMG="$OUT/Chief-$VERSION.dmg"
@@ -95,6 +122,20 @@ if (( RELEASE )); then
   ln -s /Applications "$STAGE/Applications"
   hdiutil create -volname "Chief" -srcfolder "$STAGE" -fs HFS+ -format UDZO -ov "$DMG" >/dev/null
   rm -rf "$STAGE"
+  if [[ -n "$SIGN_ID" ]]; then
+    codesign --force --timestamp --sign "$SIGN_ID" "$DMG"
+    echo "Sending to Apple for notarization (usually a few minutes)…"
+    LOG="$OUT/notarize.log"
+    xcrun notarytool submit "$DMG" --keychain-profile "$NOTARY" --wait | tee "$LOG"
+    grep -q "status: Accepted" "$LOG" || { echo "Apple didn't accept it. Details: xcrun notarytool log <id above> --keychain-profile $NOTARY"; exit 1; }
+    xcrun stapler staple "$DMG"
+    # What a downloader's Mac checks: the disk image and the app inside it.
+    spctl --assess --type open --context context:primary-signature "$DMG"
+    spctl --assess --type execute "$APP"
+    echo "Signed and notarized."
+  else
+    echo "Not signed: macOS will warn whoever opens it."
+  fi
   echo "Built $DMG ($(du -h "$DMG" | cut -f1))"
   exit 0
 fi

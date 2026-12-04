@@ -52,8 +52,9 @@ subscription, no usage, and its data in a folder of its own (`.chief-demo`). Ope
 2. Open Chief. A short setup walks you through the rest (below).
 3. Tell Chief what you're working on.
 
-Until the app is signed by Apple, macOS blocks it the first time: open **System Settings › Privacy &
-Security** and choose **Open Anyway** for Chief.
+The app is signed with its developer's Apple Developer ID and checked by Apple (notarized), so
+macOS opens it without a warning. Chief 0.1.32 and earlier weren't: macOS blocked them the first
+time until you chose **Open Anyway** in **System Settings › Privacy & Security**.
 
 **Updates.** Once a day the app asks GitHub for Chief's newest release. When there is one, the
 chat shows "Chief 0.1.8 is available". **Download** downloads the new Chief-X.Y.Z.dmg straight away (only ever from Chief's own GitHub releases), and **What's new** opens its release notes. Install it the same way, replacing the
