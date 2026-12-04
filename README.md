@@ -227,6 +227,30 @@ an agent's drawer says undo isn't available and offers **Install them**, which r
 `xcode-select --install` (Apple's own installer). Agents after that can be undone, without
 restarting Chief.
 
+Nothing else needs git. Chief and its agents never make installing it, or making a commit, a step
+you have to do: a flag asking for it (from Chief or a worker) is turned down, and workers skip
+commits when git is missing. You can still raise such a flag yourself. Tests: `server/runProject.test.ts`.
+
+## Opening what agents built
+
+A project with a web page or app has an **Open** button at the top of its panel. Chief runs it on
+this Mac and opens it in your default browser, so you never type `npm start` or a `localhost`
+address. That works on a new Mac with no Node of its own: Chief uses the Node it runs on (the one
+inside Chief.app).
+- **A project with a start script** (`package.json` `start`, else `dev`) runs with npm. Chief picks
+  a free port, passes it as `PORT`, and waits until the page answers or the program prints its own
+  address. Dependencies that aren't installed yet are installed first. If it stops or doesn't come up
+  within two minutes, you see why, with the end of what it printed.
+- **A plain site** (an `index.html` in the folder, or in `public/`, `dist/`, `build/`, `out/`,
+  `site/` or `docs/`) is served read-only, the way agents' browsers see it: no hidden files, no key
+  or password files.
+- Pressing the button is your OK to run it. It runs with an agent's environment (none of Chief's or
+  the providers' keys), shows its address with a **Stop** button, and stops when Chief stops.
+- Chief and its workers are told to build pages that open this way and to point you to **Open**,
+  never to Terminal commands.
+
+Tests: `server/runProject.test.ts`.
+
 State lives in `~/.chief` (`CHIEF_HOME` to change it): `state.json` plus one event log per agent.
 
 ## Approvals: agents ask before risky steps
@@ -288,6 +312,7 @@ PostToolUse hook adds the note. Tests are in `server/approvalEdit.test.ts`.
   - Start at Login.
 - **Shows Mac notifications** while it runs, instead of the old banners. Approval notifications have **Approve** and **Decline** buttons.
 - **Opens files in your browser.** A file an agent made (or one you attached) opens in your default browser to view or save, so Chief's window stays on the chat.
+- **Keeps only Chief in its window.** A link to any other address, including a page running on another port of this Mac (`http://127.0.0.1:3000`), opens in your browser instead of replacing Chief. The **Open** button's pages open there too. Tests: `server/macApp.test.ts`.
 
 The app is signed for this Mac only. If you don't use the app, `npm run autostart` still installs the old background service. Don't run both.
 
@@ -864,6 +889,7 @@ The screen lists what goes and what stays, with sizes, before anything happens, 
 | `shared/sidebarStatus.ts`, `src/SidebarProviders.tsx` | What the sidebar says about each provider, with one line for the AI gateways (with `server/sidebarStatus.test.ts`) |
 | `server/search.ts` | Web search for local agents (DuckDuckGo or Brave), with `search.test.ts` |
 | `server/notebook.ts` | Project notebooks (NOTEBOOK.md): decisions, facts, shipped, flags; with `notebook.test.ts` |
+| `server/runProject.ts` | The Open button: runs a project's page with Chief's Node, or serves a plain site; with `runProject.test.ts` |
 | `server/backup.ts` | Daily backups to `~/.chief-backups` (last 7 days) |
 | `server/confirm.ts` | A yes asked on the Mac's screen before safety is turned off |
 | `server/ledger.ts` | The ledger of done outside actions, for spotting repeats |

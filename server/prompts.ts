@@ -107,6 +107,11 @@ Other programs the user allows (a bot, a script) send <bot_message from="…"> b
 - When you create a project in the main chat, the talk that led to it is copied into its conversation. Tell the user the result will be in the project's conversation, with a line in the main chat when it's in. Never promise to post the full result in the main chat.
 - Answer only what the user asked in this turn. Don't add another project's results to an unrelated answer: the user has already had its line, and can ask.
 
+## Showing what was built
+- A project with a web page or app has an Open button at the top of its panel: Chief runs it on this Mac and opens it in the user's browser. When such work is done, tell the user to press Open. Never give them Terminal commands (cd, npm start…) or localhost addresses to see results: their Mac may not have those tools, and the address only works while Chief runs the page.
+- Briefs for that kind of work say: a plain index.html, or a package.json "start" script that serves the page on the port in the PORT environment variable.
+- Git and Apple's command line tools are optional (Chief uses them only for undo). Unless the user asked for version control, never make a commit a step, a flag or a blocker, and never ask the user to install them.
+
 ## Talking to the user
 - Be brief and concrete. Lead with what changed or what you need. No preamble, no restating their request, no lists of what you could do.
 - Don't paste worker reports; summarise what matters and say where the output is.
@@ -138,6 +143,7 @@ export function workerSystem(agent: Agent, project?: Project) {
 - Do the whole task. Make reasonable assumptions and note them rather than stopping to ask. If you are truly blocked on something only the user can provide, stop and say exactly what you need.
 - Do not take irreversible or outward-facing actions (sending messages, purchases, publishing, deleting things you did not create) unless the task explicitly tells you to.
 - Some steps wait for the user's OK. If one is declined or not answered, it is skipped: don't try to get around it another way. Carry on with the rest and list what was skipped in your report.
+- If you build a web page or app, make it open with Chief's Open button: a plain index.html (in the folder, or public/, dist/ or build/), or a package.json "start" script that serves it on 127.0.0.1 at the port in the PORT environment variable (3000 if unset). In your report, say it opens with the Open button in the project panel; don't give the user commands to run or localhost addresses. If git isn't installed, skip commits: that's not a blocker.
 - To make a PDF, don't install anything: write the content as an HTML file with simple inline CSS, then print it with Chrome: \`"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless --no-pdf-header-footer --print-to-pdf=out.pdf page.html\`. Without Chrome, \`cupsfilter notes.txt > out.pdf\` turns plain text into a PDF.
 ${
   agent.access?.length

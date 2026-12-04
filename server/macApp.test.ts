@@ -76,6 +76,35 @@ for (const v of fs.existsSync('/Volumes') ? fs.readdirSync('/Volumes').map((n) =
   t(`${v} is ${internal && !removable ? 'this Mac’s own' : 'external'}, as Disk Utility says`, said === (!internal || removable));
 }
 
+// Links in Chief's window (LinkRoute.swift): only Chief's own port stays in the window.
+fs.mkdirSync(path.join(dir, 'links-src'));
+fs.writeFileSync(
+  path.join(dir, 'links-src', 'main.swift'),
+  `
+import Foundation
+for raw in CommandLine.arguments.dropFirst() {
+  let u = URL(string: raw)!
+  print(raw + "|" + String(LinkRoute.isChief(u, port: 4477)) + "," + String(LinkRoute.mayOpen(u, port: 4477)))
+}
+`,
+);
+const links = path.join(dir, 'links');
+execFileSync('xcrun', ['swiftc', '-o', links, path.join(root, 'mac/Sources/Chief/LinkRoute.swift'), path.join(dir, 'links-src', 'main.swift')], { stdio: 'pipe' });
+const routes = Object.fromEntries(
+  execFileSync(links, ['http://127.0.0.1:4477/?x', 'http://localhost:4477/', 'http://127.0.0.1:3000/', 'http://localhost:5173/', 'https://example.com/', 'file:///etc/hosts', 'javascript:alert(1)'], {
+    encoding: 'utf8',
+  })
+    .trim()
+    .split('\n')
+    .map((l) => l.split('|')),
+);
+t('Chief’s own address stays in the window', routes['http://127.0.0.1:4477/?x'] === 'true,false' && routes['http://localhost:4477/'] === 'true,false', routes);
+t('a page on another port of this Mac opens in the browser', routes['http://127.0.0.1:3000/'] === 'false,true' && routes['http://localhost:5173/'] === 'false,true');
+t('…as do websites', routes['https://example.com/'] === 'false,true');
+t('the Open button can’t open files or scripts', routes['file:///etc/hosts'] === 'false,false' && routes['javascript:alert(1)'] === 'false,false');
+const win = fs.readFileSync(path.join(root, 'mac/Sources/Chief/ChiefWindow.swift'), 'utf8');
+t('the window decides with LinkRoute', /LinkRoute\.isChief\(url, port: Config\.port\)/.test(win) && /LinkRoute\.mayOpen\(url, port: Config\.port\)/.test(win));
+
 const server = fs.readFileSync(path.join(root, 'mac/Sources/Chief/ServerProcess.swift'), 'utf8');
 t('the app starts the server with the chosen node', /NodePick\.choose\(whichAll\("node"\)\)/.test(server));
 

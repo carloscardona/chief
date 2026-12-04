@@ -11,6 +11,7 @@ import { Upcoming, dueLabel } from './Upcoming';
 import { Approvals } from './Approvals';
 import { NotebookSection, OpenFlags } from './Notebook';
 import { ProjectFiles } from './ProjectFiles';
+import { ProjectRun } from './ProjectRun';
 
 const order: Record<Agent['status'], number> = { running: 0, queued: 1, failed: 2, stopped: 3, done: 4 };
 
@@ -158,6 +159,7 @@ export function Mission({
       <div className="mission-scroll">
         <Limits app={app} />
         <Approvals app={app} projectId={projectId} onOpenAgent={onOpenAgent} />
+        {project && <ProjectRun project={project} agentsBusy={agents.filter((a) => a.status === 'running').length} />}
         {project && <OpenFlags app={app} project={project} />}
         {!errands && <Upcoming app={app} projectId={projectId} onProject={onProject} />}
 

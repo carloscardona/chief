@@ -297,11 +297,19 @@ export function setNotes(projectId: string, text: string) {
   write(p, nb);
 }
 
+/** "Install git / Apple's command line tools": never a blocker. Chief only uses git for undo, and a
+ *  page is seen with the Open button, so models that raise it anyway are turned down here. */
+export const DEV_TOOLS_CHORE = /xcode-select|command[- ]line tools|\bxcode\b|install(?:ing)? git\b|\bgit (?:is ?n[o’']?t|isn['’]t|is not|not) (?:installed|available)|\bno git\b|without git\b/i;
+
 /** A blocker. On a task, the task becomes blocked. */
 export function raiseFlag(projectId: string, text: string, waitingOn: unknown, taskId: string | undefined, source: string): string {
   const p = project(projectId);
   const t = clean(String(text ?? ''));
   if (!t) throw new Error('Say what the blocker is.');
+  if (source !== 'user' && DEV_TOOLS_CHORE.test(t))
+    throw new Error(
+      'Not a blocker: git and Apple’s command line tools are optional (Chief uses them only for undo). The user sees a page with the Open button in the project panel; leave commits out and don’t ask them to install anything for this.',
+    );
   noSecrets(t);
   const w = waitingOn === 'external' || waitingOn === 'agent' ? waitingOn : 'user';
   const task = taskId ? state.tasks.find((x) => x.id === taskId) : undefined;
