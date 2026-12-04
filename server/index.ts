@@ -41,6 +41,7 @@ import { startUploadCleanup } from './uploads.ts';
 import { checkForUpdate, dismissUpdate, startUpdateChecks } from './updates.ts';
 import { rateAgent, resetOutcomes } from './outcomes.ts';
 import { filesRouter } from './files.ts';
+import { runRouter, stopAllProjects } from './runProject.ts';
 import { callTool, contextSize, mcpHandler, toolsVersion, warnIfLarge, workerMcpHandler } from './tools.ts';
 import { isAction, newlyReady, openInTerminal, shownActions } from './setup.ts';
 import { checkHealth, childEnv, killAll, killAllNow, testModel } from './providers.ts';
@@ -408,6 +409,7 @@ const text = (req: express.Request) => {
 };
 
 app.use('/api', filesRouter);
+app.use('/api', runRouter);
 app.use('/api', watchRouter);
 app.use('/api', goalRouter);
 app.use('/api', uninstallRouter);
@@ -1090,6 +1092,7 @@ server.on('error', (e: NodeJS.ErrnoException) => {
 
 function shutdown() {
   killAll();
+  stopAllProjects();
   flush();
   server.close();
   // Agents get a moment to finish up; whatever ignores that is killed before Chief exits.

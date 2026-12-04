@@ -5091,3 +5091,42 @@ a.btn {
     max-height: none;
   }
 }
+
+/* Open: run the project's page and see it in the browser. */
+.project-run {
+  margin-bottom: 14px;
+}
+.project-run .pr-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.project-run .pr-note,
+.project-run .pr-url {
+  color: var(--text-2);
+  font-size: 12px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.project-run .pr-url {
+  flex: 1;
+  text-decoration: none;
+}
+.project-run .pr-url:hover {
+  color: var(--accent);
+}
+.project-run .pr-error {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--bg-2, rgba(255, 80, 80, 0.06));
+  color: var(--text-2);
+  font-size: 11.5px;
+  white-space: pre-wrap;
+  max-height: 160px;
+  overflow: auto;
+}

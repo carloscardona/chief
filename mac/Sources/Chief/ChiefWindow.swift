@@ -96,7 +96,8 @@ final class ChiefWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUID
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard let url = action.request.url else { return decisionHandler(.allow) }
-        let ours = url.host == "127.0.0.1" || url.host == "localhost" || url.scheme == "about" || url.scheme == "data"
+        // Anything else opens in the browser (LinkRoute).
+        let ours = Self.isChief(url) || url.scheme == "about" || url.scheme == "data"
         // Files (an agent's PDF, an attachment) open in the browser, which can show or save them: in
         // this window there would be no way back to the chat.
         if ours && !Self.isFile(url) { return decisionHandler(.allow) }
@@ -107,7 +108,7 @@ final class ChiefWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUID
     // target="_blank" links: open in the browser, or in this window if they're Chief's own.
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         if let url = action.request.url {
-            if Self.isFile(url) { openFile(url) } else if url.host == "127.0.0.1" { web.load(URLRequest(url: url)) } else { NSWorkspace.shared.open(url) }
+            if Self.isFile(url) { openFile(url) } else if Self.isChief(url) { web.load(URLRequest(url: url)) } else { NSWorkspace.shared.open(url) }
         }
         return nil
     }
@@ -130,8 +131,10 @@ final class ChiefWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUID
 
     /** A file Chief serves (`/api/files?path=…`), not a page of the app. */
     static func isFile(_ url: URL) -> Bool {
-        (url.host == "127.0.0.1" || url.host == "localhost") && url.path == "/api/files"
+        isChief(url) && url.path == "/api/files"
     }
+
+    static func isChief(_ url: URL) -> Bool { LinkRoute.isChief(url, port: Config.port) }
 
     // The web screens use confirm() and alert().
     func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
@@ -168,6 +171,10 @@ final class ChiefWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUID
             // Only for a press that's still held and just happened (event times count from boot).
             guard let down = web.lastMouseDown, NSEvent.pressedMouseButtons & 1 == 1, ProcessInfo.processInfo.systemUptime - down.timestamp < 2 else { return }
             window.performDrag(with: down)
+        case "open":
+            // The Open button: a project's page, opened in the browser once Chief has it running.
+            guard let raw = (body as? [String: Any])?["url"] as? String, let url = URL(string: raw), LinkRoute.mayOpen(url, port: Config.port) else { return }
+            NSWorkspace.shared.open(url)
         case "zoom":
             if UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") == "Minimize" { window.miniaturize(nil) } else { window.zoom(nil) }
         default:
