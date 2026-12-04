@@ -5036,3 +5036,58 @@ a.btn {
 .remove-typed input {
   width: 110px;
 }
+
+/* ───────── who answered a reply, and what Chief was told ───────── */
+.reply-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin-top: -6px;
+  font-size: 11.5px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.reply-line.err {
+  color: var(--accent);
+}
+.reply-told {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: var(--text-2);
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.reply-told:hover {
+  color: var(--text);
+}
+.modal.told {
+  width: min(760px, calc(100vw - 32px));
+}
+.told-text {
+  margin: 0;
+  padding: 12px 14px;
+  max-height: 46vh;
+  overflow: auto;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font:
+    12px/1.5 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--text-2);
+}
+@media (max-width: 760px) {
+  .told-text {
+    max-height: none;
+  }
+}

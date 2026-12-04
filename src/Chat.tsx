@@ -9,6 +9,7 @@ import { AttachList, FileChips, useAttachments } from './Attachments';
 import { ERRANDS, Logo, MD, providerName, toolIcon } from './bits';
 import type { Panels } from './layout';
 import { UpdateNotice } from './UpdateNotice';
+import { ReplyLine, ToldModal } from './ReplyInfo';
 
 const EMPTY: AgentEvent[] = [];
 
@@ -18,6 +19,7 @@ type Block =
   | { type: 'error'; ev: AgentEvent }
   | { type: 'notice'; ev: AgentEvent }
   | { type: 'reminder'; ev: AgentEvent }
+  | { type: 'reply'; ev: AgentEvent }
   | { type: 'actions'; key: string; tools: AgentEvent[] };
 
 function toBlocks(events: AgentEvent[]): Block[] {
@@ -31,7 +33,7 @@ function toBlocks(events: AgentEvent[]): Block[] {
       else blocks.push({ type: 'actions', key: ev.id, tools: [ev] });
     } else if (ev.kind === 'user' || ev.kind === 'text' || ev.kind === 'error' || ev.kind === 'notice' || ev.kind === 'reminder') {
       blocks.push({ type: ev.kind, ev });
-    }
+    } else if (ev.kind === 'result' && ev.reply) blocks.push({ type: 'reply', ev });
   }
   return blocks;
 }
@@ -79,6 +81,9 @@ export function Chat({
   const elsewhere = pm.status === 'running' && !here;
   const elsewhereName = elsewhere ? (app.projects.find((p) => p.id === app.pmActiveThread)?.name ?? 'the main chat') : '';
   const blocks = useMemo(() => toBlocks(events), [events]);
+  /** Only the last turn's instructions are kept, so only the last reply offers them. */
+  const lastReply = useMemo(() => blocks.map((b) => b.type).lastIndexOf('reply'), [blocks]);
+  const [showTold, setShowTold] = useState(false);
   const lastImported = useMemo(() => {
     let n = -1;
     blocks.forEach((b, i) => 'ev' in b && b.ev.imported && (n = i));
@@ -102,8 +107,10 @@ export function Chat({
     return map;
   }, [events]);
 
-  const block = (b: Block) => {
+  const block = (b: Block, i: number) => {
     switch (b.type) {
+      case 'reply':
+        return <ReplyLine key={b.ev.id} reply={b.ev.reply!} error={b.ev.isError} onTold={i === lastReply ? () => setShowTold(true) : undefined} />;
       case 'user':
         return (
           <div key={b.ev.id} className={`msg-user ${b.ev.from ? 'from-bot' : ''}${b.ev.imported ? ' imported' : ''}`}>
@@ -295,7 +302,7 @@ export function Chat({
             </div>
           ) : (
             blocks.map((b, i) => {
-              const el = block(b);
+              const el = block(b, i);
               const first = i === 0 && lastImported >= 0;
               const last = i === lastImported && lastImported < blocks.length - 1;
               if (!first && !last) return el;
@@ -324,6 +331,7 @@ export function Chat({
         </div>
       </div>
 
+      {showTold && <ToldModal thread={thread} onClose={() => setShowTold(false)} />}
       <Composer app={app} busy={busy} elsewhere={elsewhere} thread={thread} projectName={project?.name} onPlaybooks={onPlaybooks} />
     </main>
   );

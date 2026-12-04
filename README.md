@@ -195,6 +195,19 @@ you ⇄ Chief (PM agent) ──spawn_agent──▶ worker ─┐   each worker 
 - Each project has a workspace folder (`~/.chief/workspaces/<name>` by default, or an existing
   directory such as a repo if you tell Chief where it is).
 
+### Who answered, and what Chief was told
+
+Under each of Chief's replies, in the main chat and in project conversations, a quiet line says
+which provider and model answered (for example "Stav · openai/gpt-oss-120b"), how many actions
+Chief took in that turn ("answered directly" when it took none), and what the turn cost on a
+pay-per-use provider. A turn that didn't finish says so.
+
+The last reply in a conversation also has **What Chief was told**: the message Chief was sent for
+that turn (what it knew at the time: providers, models, projects, tasks, plus your message) and
+its standing instructions, read-only. It's useful when a weaker model answers oddly. Only the last
+turn of each conversation is kept, in memory, never on disk, so it's gone after Chief restarts.
+Keys, tokens and the app's own key are hidden before it's shown.
+
 ### Undoing an agent's changes
 
 Before and after every worker turn, Chief snapshots the project folder. An agent's drawer lists
@@ -843,6 +856,7 @@ The screen lists what goes and what stays, with sizes, before anything happens, 
 | `server/backup.ts` | Daily backups to `~/.chief-backups` (last 7 days) |
 | `server/confirm.ts` | A yes asked on the Mac's screen before safety is turned off |
 | `server/ledger.ts` | The ledger of done outside actions, for spotting repeats |
+| `server/pmTold.ts`, `src/ReplyInfo.tsx` | Who answered each of Chief's replies, and "What Chief was told" for the last turn (keys hidden); with `pmTold.test.ts` |
 | `server/jobLog.ts` | The log of past jobs: what's kept, word search, and earlier jobs in a new brief; with `jobLog.test.ts` |
 | `server/memoryReview.ts` | The nightly memory review (local model first, then Claude Haiku, then Codex) |
 | `server/checkpoints.ts` | Folder snapshots for listing and undoing agents' changes |
