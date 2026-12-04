@@ -133,7 +133,7 @@ so they get the same file and shell tools and live monitoring. They never use yo
 and run one at a time. Chief serves them two web tools of its own: `search_web` (see below) and
 `fetch_url`, which reads a page and refuses localhost and private network addresses. Chief itself can run locally too, but a small model makes a poor
 manager. When Chief runs on a local model or an AI gateway (OpenRouter, Stav), it gets the same two tools, read-only, since
-Claude's own web search only works on Claude: a quick fact like today's weather it looks up and answers itself.
+Claude's own web search only works on Claude: a quick fact like today's weather it looks up and answers itself. In the activity list these show as *Search web* with the search words, and *Fetch* with the page's address.
 
 **Keeping results small.** A 32k context fills fast, so a big page or command output can push the
 task itself out. Results from Chief's two web tools are cut to about 6,000 characters for local

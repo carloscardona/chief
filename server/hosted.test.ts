@@ -152,6 +152,10 @@ t(
   'Chief is told it can look up a quick fact itself, without the browser',
   /search_web and fetch_url on any other model/.test(PM_SYSTEM) && /don't ask the user to turn the browser on/.test(PM_SYSTEM),
 );
+const { describeTool } = await import('../shared/describe.ts');
+const step = describeTool('mcp__web__search_web', { query: 'weather in Madrid today', count: 5 });
+t('the activity list shows a search as "Search web" and its words, not raw JSON', step.label === 'Search web' && step.detail === 'weather in Madrid today', step);
+t('…and reading a page as "Fetch" and its address', describeTool('mcp__web__fetch_url', { url: 'https://wttr.in/Madrid' }).detail === 'https://wttr.in/Madrid');
 const env = hostedEnv({ model: 'google/gemini-4-neon', hosted: run });
 t('env: OpenRouter’s address, no Anthropic key, the key not in it', env.ANTHROPIC_BASE_URL === 'https://openrouter.ai/api' && !('ANTHROPIC_API_KEY' in env) && !Object.values(env).includes(KEY));
 
