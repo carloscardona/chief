@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, type ReactNode } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import {
@@ -26,12 +26,38 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import type { AgentStatus, Provider, TaskStatus } from '../shared/types';
+import { previewKind } from '../shared/preview';
 
 /** A file on the Mac, to open (or save) through Chief: only files in a project folder or Chief's
  *  workspaces, and never keys or passwords; the server checks. */
 export const fileUrl = (path: string, download = false) => `/api/files?path=${encodeURIComponent(path)}${download ? '&download=1' : ''}`;
 /** An absolute (or ~/) path to a file, as agents and Chief write them in `code`. */
 export const FILE_PATH = /^(\/|~\/)[^\n`]*[^/\s]\.[A-Za-z0-9]{1,8}$/;
+
+/** Show a file in Chief's preview (FilePreview.tsx listens). */
+export const openPreview = (path: string) => window.dispatchEvent(new CustomEvent('chief:preview', { detail: path }));
+
+/** A link to a file: Markdown and text open formatted in Chief; other files (and Cmd-click) open in
+ *  the browser as before. */
+export function FileLink({ path, className, title, children }: { path: string; className?: string; title?: string; children: ReactNode }) {
+  const kind = previewKind(path);
+  return (
+    <a
+      className={className}
+      href={fileUrl(path)}
+      target="_blank"
+      rel="noreferrer"
+      title={title}
+      onClick={(e) => {
+        if (!kind || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+        e.preventDefault();
+        openPreview(path);
+      }}
+    >
+      {children}
+    </a>
+  );
+}
 
 const mdComponents = {
   a: (p: any) => <a {...p} target="_blank" rel="noreferrer" />,
@@ -40,9 +66,9 @@ const mdComponents = {
     const t = String(children ?? '');
     if (!className && FILE_PATH.test(t.trim()))
       return (
-        <a className="md-file" href={fileUrl(t.trim())} target="_blank" rel="noreferrer" title="Open this file">
+        <FileLink className="md-file" path={t.trim()} title="Open this file">
           <code {...rest}>{children}</code>
-        </a>
+        </FileLink>
       );
     return (
       <code className={className} {...rest}>

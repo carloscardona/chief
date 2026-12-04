@@ -246,6 +246,13 @@ inside Chief.app).
   or password files.
 - Pressing the button is your OK to run it. It runs with an agent's environment (none of Chief's or
   the providers' keys), shows its address with a **Stop** button, and stops when Chief stops.
+
+Files agents write (a plan, a report, notes) open inside Chief when you click them in a reply, the
+project's Files list, the notebook or an attached file. Markdown (`.md`) is shown formatted, like a
+page, and plain text (`.txt`, `.csv`, `.json`, `.log`, YAML) as it is. The preview has buttons to
+copy the text, save a copy, or open it in your browser. Cmd-click opens it in the browser directly.
+Pages, pictures and PDFs open in the browser as before. A very long file shows its start, with a
+note to save it for the rest.
 - Chief and its workers are told to build pages that open this way and to point you to **Open**,
   never to Terminal commands.
 
@@ -884,6 +891,7 @@ The screen lists what goes and what stays, with sizes, before anything happens, 
 | `server/n8nproxy.ts` | The n8n tools agents get for building and fixing workflows, with the OK rules |
 | `server/browser.ts` | The browser for agents: one Playwright MCP per agent behind Chief's proxy, address checks and what asks (rules in `policy.ts`) |
 | `server/browserProxy.ts` | The fresh browser's only way out: refuses requests to this Mac or the local network before they're sent |
+| `shared/preview.ts`, `src/FilePreview.tsx` | Which files open in Chief's own preview, and the preview itself (with `server/filePreview.test.ts`) |
 | `shared/models.ts` | Each provider's model list and which models are switched on (with `server/models.test.ts`) |
 | `shared/hosted.ts`, `server/hosted.ts`, `src/HostedSetup.tsx` | Pay-per-use providers (OpenRouter, Stav): their addresses, keys, credit, model lists and prices (with `server/hosted.test.ts`) |
 | `shared/sidebarStatus.ts`, `src/SidebarProviders.tsx` | What the sidebar says about each provider, with one line for the AI gateways (with `server/sidebarStatus.test.ts`) |

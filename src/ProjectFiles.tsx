@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Download, FolderOpen, RefreshCw } from 'lucide-react';
 import type { Project } from '../shared/types';
-import { fileUrl } from './bits';
+import { FileLink, fileUrl } from './bits';
 import { fmtSize } from '../shared/format';
 
 type Item = { path: string; rel: string; size: number; at: number };
@@ -38,9 +38,9 @@ export function ProjectFiles({ project, agentsBusy }: { project: Project; agents
       <ul>
         {shown.map((f) => (
           <li key={f.path}>
-            <a className="pf-name" href={fileUrl(f.path)} target="_blank" rel="noreferrer" title={`Open ${f.rel}`}>
+            <FileLink className="pf-name" path={f.path} title={`Open ${f.rel}`}>
               {f.rel}
-            </a>
+            </FileLink>
             <span className="pf-meta">
               {fmtSize(f.size)} · {ago(f.at)}
             </span>
