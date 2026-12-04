@@ -672,6 +672,10 @@ How each model has done (the report card and track record) is on the **Track rec
   option (`$X`, `-de*`) asks. `git diff`, `log` and `show` ask when git's settings name a diff
   program (`diff.*.textconv`, `diff.*.command`, `diff.external`), since they would run it, unless
   the command has `--no-ext-diff --no-textconv`. Tests: `server/policy.test.ts`.
+  On *Careful* with approvals off (*Don't ask*), nothing can ask you, so any other command is
+  refused at once: an agent can't run a script, install anything, build or run tests. Chief is told,
+  so before starting a job that needs that it says it can't run with these settings and how to allow
+  it, and workers are told to say in their report what should be run. Tests: `server/guards.test.ts`.
   **Codex** agents ask too, in their own way. Codex can't hold a step while you decide (it gives
   up on a call after about a minute), so Chief adds a hook to every Codex run that checks each
   shell command and file edit with the same rules as Claude agents. A step that needs your OK is

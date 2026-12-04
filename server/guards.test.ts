@@ -240,8 +240,19 @@ state.settings.approvals = 'off';
 const { workerSystem } = await import('./prompts.ts');
 const careful = workerSystem({ id: 'ag_c', role: 'worker', provider: 'codex', name: 'x', prompt: 'x' } as any);
 t('with approvals off, a Careful Codex worker is told it can’t change files', /can.t change any file/.test(careful));
-t('…a Claude worker isn’t', !/can.t change any file/.test(workerSystem({ id: 'ag_d', role: 'worker', provider: 'claude', name: 'x', prompt: 'x' } as any)));
+const claudeCareful = workerSystem({ id: 'ag_d', role: 'worker', provider: 'claude', name: 'x', prompt: 'x' } as any);
+t('…a Claude worker isn’t', !/can.t change any file/.test(claudeCareful));
+t(
+  '…a Claude worker is told it can edit but can’t run scripts, and to say what should run',
+  /read and edit files/.test(claudeCareful) && /refused at once/.test(claudeCareful) && /what should be run/.test(claudeCareful),
+  claudeCareful,
+);
+t('…so is a local one', /refused at once/.test(workerSystem({ id: 'ag_l', role: 'worker', provider: 'local', name: 'x', prompt: 'x' } as any)));
+const { snapshot: snapCareful } = await import('./prompts.ts');
+t('…and Chief is told, so it says so before starting such a job', /AGENTS CAN'T RUN COMMANDS/.test(snapCareful(state)) && /Settings › Safety/.test(snapCareful(state)));
 state.settings.approvals = 'risky';
+t('with approvals on, Chief isn’t told that', !/AGENTS CAN'T RUN COMMANDS/.test(snapCareful(state)));
+t('…nor is a Claude worker', !/refused at once/.test(workerSystem({ id: 'ag_f', role: 'worker', provider: 'claude', name: 'x', prompt: 'x' } as any)));
 t(
   'with approvals on, a Careful Codex worker is told how a blocked step works instead',
   /Needs the user's OK/.test(workerSystem({ id: 'ag_e', role: 'worker', provider: 'codex', name: 'x', prompt: 'x' } as any)) &&
