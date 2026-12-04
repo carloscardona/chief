@@ -8,6 +8,9 @@
 // among them). Playwright MCP says itself that it isn't a security boundary, so this is the boundary.
 // The fresh browser also reaches the web only through Chief's proxy (browserProxy.ts), which refuses
 // every request to this Mac or the local network before it's sent, not just the tab it ends up in.
+// The one exception is the agent's own project folder, which Chief serves itself to that agent's
+// browser only (browserPreview.ts), so it can look at pages it built. With approvals off, nothing
+// can ask the user, so the browser opens only those pages.
 import { spawn, type ChildProcess } from 'node:child_process';
 import dns from 'node:dns/promises';
 import fs from 'node:fs';
@@ -21,6 +24,7 @@ import { browserCheck, browserFileProblem, browserUrlProblem, BROWSER_TOOLS, rul
 import { changed, HOME, state } from './store.ts';
 import { isPrivate } from './web.ts';
 import { startProxy } from './browserProxy.ts';
+import { isOwnPage, previewPort, projectAddress, stopPreview } from './browserPreview.ts';
 
 /** The Playwright MCP command, next to Chief's server (the repo, or app/ in the Mac app). */
 const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'node_modules', '@playwright', 'mcp', 'cli.js');
@@ -82,13 +86,16 @@ export function browserProblem(): string | null {
   if (state.mock) return 'The browser isn’t available in demo mode.';
   const b = state.settings.browser;
   if (b?.mode !== 'fresh' && b?.mode !== 'chrome') return 'The browser for agents is off. The user can turn it on in Settings › Browser.';
-  if (state.settings.approvals === 'off') return 'The browser needs approvals on (typing into websites and uploads wait for the user’s yes), and they are off in Settings.';
   if (!fs.existsSync(chromePath)) return 'The browser needs Google Chrome, which isn’t installed on this Mac.';
   if (b.mode === 'chrome' && !b.profile) return 'Your-Chrome mode needs the Chrome profile to use, in Settings › Browser.';
   if (b.mode === 'chrome' && b.connect === 'token' && !readToken()) return 'Your-Chrome mode needs the Playwright Extension’s token, in Settings › Browser.';
   if (command()[1] === CLI && !fs.existsSync(CLI)) return 'The browser part of Chief is missing (@playwright/mcp). Reinstall Chief.';
   return null;
 }
+
+/** Approvals off: nothing can ask the user, so the browser opens only the agent's own pages. */
+export const ownPagesOnly = () => state.settings.approvals === 'off';
+const ONLY_OWN = 'With approvals off, the browser only opens this project’s own pages (project:/index.html and the like); websites need approvals on in Settings › Safety';
 
 // ── One Playwright MCP process ───────────────────────────────────────────────
 
@@ -238,7 +245,7 @@ async function sessionFor(agent: Agent): Promise<Session> {
   const b = state.settings.browser;
   // The fresh browser gets no way out but Chief's proxy; if it can't start, neither does the browser.
   // (In your Chrome the user's own network settings apply, so the check after each call is the fence.)
-  const proxy = b?.mode === 'chrome' ? undefined : await freshProxy();
+  const proxy = b?.mode === 'chrome' ? undefined : await freshProxy(agent.id);
   // Stopped while waiting for the place or the proxy: hand the place on rather than take it.
   if ((stops.get(agent.id) ?? 0) !== stop) {
     queue.shift()?.go();
@@ -250,22 +257,26 @@ async function sessionFor(agent: Agent): Promise<Session> {
   return s;
 }
 
-/** One proxy for every fresh browser, started when the first one is. */
-let proxyUrl: Promise<string> | null = null;
-function freshProxy(): Promise<string> {
-  proxyUrl ??= startProxy().then(
-    (p) => p.url,
-    (e) => {
-      proxyUrl = null;
-      throw new Error(`Chief couldn’t start the filter that keeps the browser off this Mac and the local network (${e?.message ?? e}).`);
-    },
-  );
-  return proxyUrl;
+/** Each fresh browser's own filter: nothing on this Mac or the local network, except that agent's
+ *  own pages (browserPreview.ts), so one agent's browser can't open another project's. */
+const proxies = new Map<string, () => void>();
+async function freshProxy(agentId: string): Promise<string> {
+  proxies.get(agentId)?.();
+  try {
+    const p = await startProxy((ip, port) => isPrivate(ip) && !(ip === '127.0.0.1' && port === previewPort(agentId)));
+    proxies.set(agentId, p.close);
+    return p.url;
+  } catch (e: any) {
+    throw new Error(`Chief couldn’t start the filter that keeps the browser off this Mac and the local network (${e?.message ?? e}).`);
+  }
 }
 
 /** The agent's turn ended or it was stopped: close its browser (and everything in it). */
 export function stopBrowser(agentId: string) {
   grants.delete(agentId);
+  stopPreview(agentId);
+  proxies.get(agentId)?.();
+  proxies.delete(agentId);
   stops.set(agentId, (stops.get(agentId) ?? 0) + 1);
   // Its requests still waiting for a place end here, before they can open a browser.
   for (let i = queue.length - 1; i >= 0; i--) if (queue[i].agentId === agentId) queue.splice(i, 1)[0].drop(new Error(STOPPED));
@@ -323,28 +334,30 @@ const textOf = (r: any): string =>
 const fail = (text: string) => ({ content: [{ type: 'text', text }], isError: true });
 
 /** After every call: close any tab on a local address (a redirect, a click, a script). */
-async function fenceTabs(s: Session): Promise<string | null> {
+async function fenceTabs(s: Session, agentId: string): Promise<string | null> {
   const tabs = parseTabs(textOf(await s.call('browser_tabs', { action: 'list' })));
   const bad: { index: number; url: string; why: string }[] = [];
   for (const t of tabs) {
-    if (t.url.startsWith('chrome-error://')) continue;
-    const why = await addressProblem(t.url, true);
+    if (t.url.startsWith('chrome-error://') || isOwnPage(agentId, t.url)) continue;
+    const why = ownPagesOnly() && t.url !== 'about:blank' && t.url !== '' ? ONLY_OWN : await addressProblem(t.url, true);
     if (why) bad.push({ ...t, why });
   }
   for (const t of bad.sort((a, b) => b.index - a.index)) await s.call('browser_tabs', { action: 'close', index: t.index }).catch(() => {});
   return bad.length ? `Chief closed ${bad.map((t) => t.url).join(', ')}: ${bad[0].why}.` : null;
 }
 
-/** The current page's website, for asking "type into …?". */
-async function currentSite(s: Session): Promise<string> {
+/** The current page's address, for asking "type into …?". */
+async function currentUrl(s: Session): Promise<string> {
   const tabs = parseTabs(textOf(await s.call('browser_tabs', { action: 'list' })));
-  const cur = tabs.find((t) => t.current) ?? tabs[0];
+  return (tabs.find((t) => t.current) ?? tabs[0])?.url ?? '';
+}
+const hostOf = (url: string) => {
   try {
-    return new URL(cur?.url ?? '').hostname || 'this page';
+    return new URL(url).hostname || 'this page';
   } catch {
     return 'this page';
   }
-}
+};
 
 /** Is this field a password or card field? Chief checks it itself; the snapshot calls both "textbox". */
 const PROBE = '(el) => [el.type, el.autocomplete].join(" ")';
@@ -447,7 +460,7 @@ async function fenceSites(agent: Agent, s: Session): Promise<string | null> {
   const tabs = parseTabs(textOf(await s.call('browser_tabs', { action: 'list' })));
   const declined: number[] = [];
   for (const t of tabs) {
-    const site = siteOf(t.url);
+    const site = isOwnPage(agent.id, t.url) ? '' : siteOf(t.url);
     if (site && (await okInChrome(agent, 'look', site))) declined.push(t.index);
   }
   for (const i of declined.sort((a, b) => b - a)) await s.call('browser_tabs', { action: 'close', index: i }).catch(() => {});
@@ -465,7 +478,16 @@ export async function browserCall(agent: Agent, name: string, args: any): Promis
 
   // Where it may go, and which files it may touch.
   const inChrome = mode() === 'chrome';
-  if (name === 'browser_navigate' || (name === 'browser_tabs' && args.action === 'new' && args.url)) {
+  // The agent's own pages: "project:/…" becomes the address Chief serves its project folder at.
+  if (typeof args.url === 'string') {
+    try {
+      args.url = (await projectAddress(agent.id, agent.cwd, args.url)) ?? args.url;
+    } catch (e: any) {
+      return fail(`Chief couldn’t serve the project’s pages: ${e?.message ?? e}`);
+    }
+  }
+  if ((name === 'browser_navigate' || (name === 'browser_tabs' && args.action === 'new' && args.url)) && !isOwnPage(agent.id, String(args.url))) {
+    if (ownPagesOnly()) return fail(`${ONLY_OWN}.`);
     const why = await addressProblem(String(args.url ?? ''));
     if (why) return fail(`${why}.`);
     if (inChrome) {
@@ -495,8 +517,15 @@ export async function browserCall(agent: Agent, name: string, args: any): Promis
     let secret = false;
     for (const t of targets) if (t && (await secretField(s, t))) secret = true;
     const acting = !READING.has(name);
-    const site = v.need === 'free' && !(inChrome && acting) ? '' : await currentSite(s);
-    if (inChrome && acting && !secret && v.need !== 'each') {
+    const here = v.need === 'free' && !(inChrome && acting) && !secret ? '' : await currentUrl(s);
+    const site = hostOf(here);
+    // On its own pages the agent clicks and types freely: nothing it types leaves for a website.
+    const own = !!here && isOwnPage(agent.id, here);
+    if (own && !secret && v.need !== 'each') {
+      /* its own page */
+    } else if (ownPagesOnly() && (secret || v.need !== 'free' || (inChrome && acting))) {
+      return fail(`${ONLY_OWN}.`);
+    } else if (inChrome && acting && !secret && v.need !== 'each') {
       const denied = await okInChrome(agent, 'act', site, String(args.element ?? '').slice(0, 80));
       if (denied) return fail(denied);
     } else if (secret) {
@@ -525,7 +554,7 @@ export async function browserCall(agent: Agent, name: string, args: any): Promis
     }
 
     const r = await s.call(name, args);
-    const fenced = await fenceTabs(s).catch(() => null);
+    const fenced = await fenceTabs(s, agent.id).catch(() => null);
     if (fenced) return fail(fenced);
     if (inChrome) {
       const unseen = await fenceSites(agent, s);

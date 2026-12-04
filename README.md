@@ -577,7 +577,7 @@ Each skill goes to **all agents** (the default), **some projects**, or is **off*
 Agents normally read web pages as text. With **Settings › Browser** on (**Fresh browser**), Chief can also give an agent a real browser, for pages that need it: ones that only work with JavaScript, take several steps, or have a form to fill in. It's off by default, and turning it on asks for a yes on the Mac's screen.
 
 - **A fresh browser each time.** Each agent gets its own Google Chrome, signed in to nothing, and it's thrown away with everything in it when the agent's turn ends. It never uses your Chrome, your sign-ins or your cookies. It runs hidden unless you choose **Show its window**.
-- **Who gets it:** Chief decides per job (`spawn_agent` with `browser: true`), for Claude, local, OpenRouter and Stav agents. Codex agents and anything a bot asked for don't get it, and it needs approvals on. At most two agents use it at once; others wait their turn. Stopping an agent that's waiting ends its request there: it never opens a browser, and its place goes to the next one in line.
+- **Who gets it:** Chief decides per job (`spawn_agent` with `browser: true`), for Claude, local, OpenRouter and Stav agents. Codex agents and anything a bot asked for don't get it. With approvals off, nothing can ask you, so it opens only the project's own pages (below). At most two agents use it at once; others wait their turn. Stopping an agent that's waiting ends its request there: it never opens a browser, and its place goes to the next one in line.
 - **What asks:**
   - **Reading pages and clicking:** no. In Careful mode, clicking asks once per site.
   - **Typing into a website:** the first time on each site in a job, because what's typed can be sent to it. **Always allow here** covers that site in the project.
@@ -589,6 +589,7 @@ Agents normally read web pages as text. With **Settings › Browser** on (**Fres
   - Tools a page offers the agent itself.
   - Files outside the project folder.
   - Agents are also told never to sign in, pay or solve a CAPTCHA.
+- **Pages the agent built.** Pages on this Mac stay closed, so to let an agent look at a page it made (a landing page, a report), Chief serves that one project folder itself, read-only, at a private address on this Mac that only that agent's browser may open. The agent asks for `project:/index.html` (any path in the folder). Not served: anything outside the folder, also through a link, hidden files and folders (`.env`, `.git`, `.browser`) and key files. Only reading, no folder listings. There the agent clicks and types without asking, since nothing it types goes to a website. Every page comes with a content policy that lets it load and send only to itself and https sites, so a page an agent wrote can't reach Chief's window or other programs on this Mac, even in your own Chrome; the fresh browser's filter lets through that one address for that one agent, and nothing else local. It stops when the agent's turn ends. A page that needs its own server (`npm run dev`) isn't covered: the agent builds it to plain files first. Tests: `server/browser.test.ts`.
 ### Your Chrome
 
 **Your Chrome** gives agents your own Google Chrome instead, signed in as you, for jobs that need an account you're logged in to. What an agent clicks or sends there is really done, so it asks more:

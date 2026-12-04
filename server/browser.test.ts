@@ -131,7 +131,7 @@ t('off by default: the proxy says so', /off/.test(txt(await call('browser_naviga
 t('off: no tools offered', (await rpc(agent, 'tools/list')).result.tools.length === 0);
 state.settings.browser = { mode: 'fresh', headed: false, profile: '', connect: 'token' };
 state.settings.approvals = 'off';
-t('with approvals off it stays unavailable', /approvals/.test(b.browserProblem() ?? ''));
+t('with approvals off it’s still available, for the project’s own pages only', b.browserProblem() === null && b.ownPagesOnly());
 state.settings.approvals = 'risky';
 t('on: no problem', b.browserProblem() === null, b.browserProblem());
 
@@ -229,6 +229,74 @@ await call('browser_navigate', { url: 'http://93.184.215.14/' });
 const m = state.approvals.length;
 t('“always allow” for typing on a site holds in the project', !(await call('browser_type', { element: 'Search', target: 'q', text: 'y' })).isError && state.approvals.length === m);
 
+// ---- the agent's own pages: "project:/…" is the project folder, served by Chief to this agent only
+fs.mkdirSync(path.join(cwd, 'site'), { recursive: true });
+fs.writeFileSync(path.join(cwd, 'site', 'index.html'), '<h1>Fairway</h1>');
+fs.writeFileSync(path.join(cwd, '.env'), 'KEY=tok');
+fs.writeFileSync(path.join(cwd, 'site', 'server.pem'), 'tok');
+fs.writeFileSync(path.join(home, 'outside.txt'), 'not the project’s');
+fs.symlinkSync(path.join(home, 'outside.txt'), path.join(cwd, 'site', 'link.txt'));
+const ownOpened = await call('browser_navigate', { url: 'project:/site/index.html' });
+const ownUrl =
+  calls()
+    .filter((c) => c.name === 'browser_navigate')
+    .at(-1)?.args.url ?? '';
+t('project:/… opens the agent’s own page at its private address', !ownOpened.isError && /^http:\/\/127\.0\.0\.1:\d+\/site\/index\.html$/.test(ownUrl), [txt(ownOpened), ownUrl]);
+t('…and it isn’t closed as a local page', !/Chief closed/.test(txt(ownOpened)));
+const nowArgv: string[] = JSON.parse(fs.readFileSync(path.join(cwd, 'started.json'), 'utf8')).argv;
+const ownProxy = nowArgv[nowArgv.indexOf('--proxy-server') + 1];
+const viaOwnProxy = (target: string, method = 'GET') =>
+  new Promise<{ status: number; body: string; csp: string }>((r) => {
+    const u = new URL(ownProxy);
+    const q = http.request({ host: u.hostname, port: Number(u.port), path: target, method }, (res) => {
+      let body = '';
+      res.on('data', (d) => (body += d));
+      res.on('end', () => r({ status: res.statusCode ?? 0, body, csp: String(res.headers['content-security-policy'] ?? '') }));
+    });
+    q.on('error', () => r({ status: 0, body: '', csp: '' }));
+    q.end();
+  });
+const origin = new URL(ownUrl).origin;
+const page = await viaOwnProxy(`${origin}/site/`);
+t('the agent’s browser can load its page through the filter', page.status === 200 && page.body.includes('Fairway'), page.status);
+t(
+  '…sent with a policy that keeps it off plain http (Chief’s window, other programs on this Mac)',
+  /connect-src 'self' https: wss:/.test(page.csp) && /form-action 'self' https:/.test(page.csp) && !/http:/.test(page.csp),
+  page.csp,
+);
+t('the filter still refuses every other local address', (await viaOwnProxy('http://127.0.0.1:4477/')).status === 403 && (await viaOwnProxy('http://192.168.1.1/')).status === 403);
+for (const [what, p] of [
+  ['a hidden file (.env)', '/.env'],
+  ['a key file', '/site/server.pem'],
+  ['a link to a file outside the folder', '/site/link.txt'],
+  ['a path out of the folder', '/site/../../outside.txt'],
+  ['an encoded path out of the folder', '/site/%2e%2e/%2e%2e/outside.txt'],
+  ['the browser’s own files', '/.browser/page-1.yml'],
+] as const)
+  t(`not served: ${what}`, (await viaOwnProxy(origin + p)).status === 404);
+t('only reading: a POST is refused', (await viaOwnProxy(`${origin}/site/index.html`, 'POST')).status === 405);
+const ownBefore = state.approvals.length;
+state.settings.autonomy = 'edits';
+const ownTyped = await call('browser_type', { element: 'Email', target: 'q', text: 'alex@example.com' });
+const ownClicked = await call('browser_click', { element: 'Sign up', target: 'e1' });
+state.settings.autonomy = 'auto';
+t('on its own page it types and clicks without asking, even in Careful mode', !ownTyped.isError && !ownClicked.isError && state.approvals.length === ownBefore);
+const other: any = { ...agent, id: 'ag_other', cwd: path.join(home, 'other'), projectId: 'pr_2' };
+fs.mkdirSync(other.cwd, { recursive: true });
+t('another agent can’t open this agent’s pages by address', /local network/.test(txt(await call('browser_navigate', { url: ownUrl }, other))));
+b.stopBrowser(other.id);
+
+// ---- approvals off: only the project's own pages
+state.settings.approvals = 'off';
+t('approvals off: a website is refused, saying why', /only opens this project’s own pages/.test(txt(await call('browser_navigate', { url: 'http://93.184.215.14/' }))));
+t('…but its own pages open', !(await call('browser_navigate', { url: 'project:/site/index.html' })).isError);
+const offClick = await call('browser_click', { element: 'Link', target: 'other' });
+t('…and a click that leaves for a website is closed', offClick.isError && /only opens this project’s own pages/.test(txt(offClick)), txt(offClick));
+await call('browser_navigate', { url: 'project:/site/index.html' });
+t('…and an upload is refused, since no one can be asked', /only opens/.test(txt(await call('browser_file_upload', { paths: [path.join(cwd, 'notes.txt')] }))));
+state.settings.approvals = 'risky';
+const servedAt = new URL(ownUrl).port;
+
 // ---- the turn ends: the browser goes
 const pid = JSON.parse(fs.readFileSync(path.join(cwd, 'started.json'), 'utf8')).pid;
 b.stopBrowser(agent.id);
@@ -240,6 +308,11 @@ try {
   alive = false;
 }
 t('stopping the agent closes its browser process', !alive);
+const stillServed = await new Promise<boolean>((r) => {
+  const q = http.get({ host: '127.0.0.1', port: Number(servedAt), path: '/site/' }, () => r(true));
+  q.on('error', () => r(false));
+});
+t('…and stops serving its pages', !stillServed);
 
 // ---- waiting for a place: a stopped agent's request never starts a browser
 const worker = (id: string) => {
