@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Check, Copy, Download, ExternalLink, X } from 'lucide-react';
-import { previewKind, previewText } from '../shared/preview';
+import { previewKind, previewText, withoutComments } from '../shared/preview';
 import { MD, fileUrl } from './bits';
 
 type Loaded = { text: string; cut: boolean } | { error: string };
@@ -68,7 +68,7 @@ function FilePreview({ path, onClose }: { path: string; onClose: () => void }) {
             <p className="hint">{got.error}</p>
           ) : (
             <>
-              {kind === 'markdown' ? <MD text={got.text} /> : <pre className="fp-text">{got.text}</pre>}
+              {kind === 'markdown' ? <MD text={withoutComments(got.text)} /> : <pre className="fp-text">{got.text}</pre>}
               {got.cut && <p className="hint">This is the start of a long file. Save it to see all of it.</p>}
             </>
           )}

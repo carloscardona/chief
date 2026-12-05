@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUp, ChevronRight, CircleCheck, Circle, CircleDot, Square, ThumbsDown, ThumbsUp, Trash2, TriangleAlert, X } from 'lucide-react';
+import { ArrowUp, ChevronRight, CircleCheck, Circle, CircleDot, Eye, Square, ThumbsDown, ThumbsUp, Trash2, TriangleAlert, X } from 'lucide-react';
 import type { AgentEvent, AppState, Outcome } from '../shared/types';
 import { accessText, describeTool, fmtDuration, fmtTokens, modelLabel } from '../shared/describe';
 import { api, loadEvents, useNow, useStore } from './store';
-import { MD, ProviderMark, StatusPill, toolIcon } from './bits';
+import { MD, ProviderMark, StatusPill, openPreview, toolIcon } from './bits';
+import { previewKind } from '../shared/preview';
 import { Edits } from './Edits';
 import { Approvals } from './Approvals';
 import { RememberJob } from './PastJobs';
@@ -196,16 +197,24 @@ function Row({ ev, result, running }: { ev: AgentEvent; result?: AgentEvent; run
       const d = describeTool(ev.toolName!, ev.input);
       const Icon = toolIcon(ev.toolName!);
       const pending = !result && running;
+      const file = fileOf(ev.toolName!, ev.input);
       return (
         <div className={`row-tool${nested} ${result?.isError ? 'failed' : ''}`}>
-          <button onClick={() => setOpen(!open)}>
-            <ChevronRight size={13} className={`chev ${open ? 'open' : ''}`} />
-            <Icon size={14} />
-            <b>{d.label}</b>
-            <span>{d.detail}</span>
-            {pending && <i className="spin" />}
-            {result?.isError && <TriangleAlert size={13} className="warn" />}
-          </button>
+          <div className="row-tool-head">
+            <button onClick={() => setOpen(!open)}>
+              <ChevronRight size={13} className={`chev ${open ? 'open' : ''}`} />
+              <Icon size={14} />
+              <b>{d.label}</b>
+              <span>{d.detail}</span>
+              {pending && <i className="spin" />}
+              {result?.isError && <TriangleAlert size={13} className="warn" />}
+            </button>
+            {file && result && !result.isError && (
+              <button className="icon-btn ghost tool-open" onClick={() => openPreview(file)} title={`Read ${file.split('/').pop()}`}>
+                <Eye size={13} />
+              </button>
+            )}
+          </div>
           {open && (
             <div className="tool-detail">
               <pre>{typeof ev.input === 'string' ? ev.input : JSON.stringify(ev.input, null, 2)}</pre>
@@ -291,4 +300,11 @@ function Verdict({ agentId, outcome }: { agentId: string; outcome?: Outcome }) {
       {err && <span className="verdict-err">{err}</span>}
     </div>
   );
+}
+
+/** The Markdown or text file a Read, Write or Edit step worked on, to open in the preview. */
+function fileOf(tool: string, input: unknown): string | null {
+  if (!['Read', 'Write', 'Edit', 'MultiEdit'].includes(tool)) return null;
+  const p = (input as any)?.file_path;
+  return typeof p === 'string' && /^(\/|~\/)/.test(p) && previewKind(p) ? p : null;
 }
