@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { ChevronRight, Download, FileMinus, FilePen, FilePlus, Redo2, TriangleAlert, Undo2 } from 'lucide-react';
+import { ChevronRight, Download, Eye, FileMinus, FilePen, FilePlus, Redo2, TriangleAlert, Undo2 } from 'lucide-react';
 import type { Agent } from '../shared/types';
 import { api } from './store';
-import { fileUrl } from './bits';
+import { fileUrl, openPreview } from './bits';
+import { previewKind } from '../shared/preview';
 
 const ICON = { added: FilePlus, modified: FilePen, deleted: FileMinus };
 
@@ -101,6 +102,11 @@ export function Edits({ agent }: { agent: Agent }) {
                     <Icon size={13} />
                     <span>{f.path}</span>
                   </button>
+                  {f.status !== 'deleted' && !ed.undone && previewKind(f.path) && (
+                    <button className="icon-btn ghost" onClick={() => openPreview(`${agent.cwd.replace(/\/$/, '')}/${f.path}`)} title={`Read ${f.path}`}>
+                      <Eye size={13} />
+                    </button>
+                  )}
                   {f.status !== 'deleted' && !ed.undone && (
                     <a className="icon-btn ghost" href={fileUrl(`${agent.cwd.replace(/\/$/, '')}/${f.path}`, true)} title={`Download ${f.path}`}>
                       <Download size={13} />

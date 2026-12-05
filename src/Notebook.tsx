@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Copy, Download, Flag, NotebookPen, Pencil, Plus, Trash2 } from 'lucide-react';
 import type { AppState, Notebook, NotebookEntry, NoteKind, Project } from '../shared/types';
 import { api } from './store';
-import { FileLink } from './bits';
+import { FileLink, PathText } from './bits';
 
 type Tab = 'notes' | NoteKind;
 const TABS: [Tab, string][] = [
@@ -156,7 +156,9 @@ export function NotebookSection({ app, project }: { app: AppState; project: Proj
       ) : (
         <>
           <div className="grow">
-            <span className="nb-text">{e.text}</span>
+            <span className="nb-text">
+              <PathText text={e.text} />
+            </span>
             {e.kind === 'shipped' && shippedFile(e.text, project.path) && (
               <FileLink className="nb-file" path={shippedFile(e.text, project.path)!} title="Open this file">
                 <Download size={11} /> Open
@@ -204,7 +206,13 @@ export function NotebookSection({ app, project }: { app: AppState; project: Proj
         <NotebookPen size={13} /> Notebook
       </h3>
       <p className="nb-path muted" title={nb.path}>
-        {nb.path.replace(/^\/Users\/[^/]+/, '~')}
+        {nb.exists ? (
+          <FileLink path={nb.path} className="nb-path-link" title="Read the notebook">
+            {nb.path.replace(/^\/Users\/[^/]+/, '~')}
+          </FileLink>
+        ) : (
+          nb.path.replace(/^\/Users\/[^/]+/, '~')
+        )}
         <button className="icon-btn ghost" title="Copy the file’s path" onClick={() => navigator.clipboard?.writeText(nb.path)}>
           <Copy size={11} />
         </button>

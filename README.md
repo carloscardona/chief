@@ -247,8 +247,9 @@ inside Chief.app).
 - Pressing the button is your OK to run it. It runs with an agent's environment (none of Chief's or
   the providers' keys), shows its address with a **Stop** button, and stops when Chief stops.
 
-Files agents write (a plan, a report, notes) open inside Chief when you click them in a reply, the
-project's Files list, the notebook or an attached file. Markdown (`.md`) is shown formatted, like a
+Files agents write (a plan, a report, notes) open inside Chief when you click them: a path or a
+link to a file in a reply, the project's Files list, the notebook's file and its entries, an
+attached file, an agent's Read, Write or Edit steps and its list of changed files (the eye button). Markdown (`.md`) is shown formatted, like a
 page, and plain text (`.txt`, `.csv`, `.json`, `.log`, YAML) as it is. The preview has buttons to
 copy the text, save a copy, or open it in your browser. Cmd-click opens it in the browser directly.
 Pages, pictures and PDFs open in the browser as before. A very long file shows its start, with a

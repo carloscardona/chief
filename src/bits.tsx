@@ -26,7 +26,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import type { AgentStatus, Provider, TaskStatus } from '../shared/types';
-import { previewKind } from '../shared/preview';
+import { previewKind, splitPaths } from '../shared/preview';
 
 /** A file on the Mac, to open (or save) through Chief: only files in a project folder or Chief's
  *  workspaces, and never keys or passwords; the server checks. */
@@ -59,8 +59,30 @@ export function FileLink({ path, className, title, children }: { path: string; c
   );
 }
 
+/** Plain text whose full file paths (Markdown, text) open in the preview. */
+export function PathText({ text }: { text: string }) {
+  return (
+    <>
+      {splitPaths(text).map((p, i) =>
+        'path' in p ? (
+          <FileLink key={i} path={p.path} className="md-file-link" title="Open this file">
+            {p.path}
+          </FileLink>
+        ) : (
+          p.text
+        ),
+      )}
+    </>
+  );
+}
+
 const mdComponents = {
-  a: (p: any) => <a {...p} target="_blank" rel="noreferrer" />,
+  // A Markdown link to a file on the Mac ([the plan](/…/plan.md)) opens it, not a broken page.
+  a: ({ node: _n, href, ...p }: any) => {
+    const file = typeof href === 'string' ? decodeURI(href.replace(/^file:\/\//, '')) : '';
+    if (FILE_PATH.test(file)) return <FileLink path={file} className="md-file-link" title="Open this file" {...p} />;
+    return <a {...p} href={href} target="_blank" rel="noreferrer" />;
+  },
   // A file path in `code` opens the file.
   code: ({ node: _n, className, children, ...rest }: any) => {
     const t = String(children ?? '');
