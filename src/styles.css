@@ -1722,7 +1722,8 @@ a.btn {
 }
 .grid2 {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  /* Columns never grow past half: a wide row of choices wraps instead of pushing off the edge. */
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 12px 14px;
   margin-top: 16px;
 }
@@ -1760,6 +1761,7 @@ a.btn {
 }
 .seg {
   display: flex;
+  flex-wrap: wrap;
   background: var(--raised);
   border: 1px solid var(--line-strong);
   border-radius: 8px;
@@ -1767,6 +1769,8 @@ a.btn {
 }
 .seg button {
   flex: 1;
+  /* Never squeezed past its label: too many choices for one line wrap onto the next. */
+  min-width: max-content;
   text-align: center;
   padding: 4px 8px;
   border-radius: 6px;
