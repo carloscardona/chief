@@ -1,17 +1,18 @@
 import { useEffect, useState } from 'react';
-import { ExternalLink, KeyRound, Terminal } from 'lucide-react';
+import { Download, ExternalLink, KeyRound, Terminal } from 'lucide-react';
 import type { AppState, ProviderHealth, Settings } from '../shared/types';
 import { HOSTED_IDS } from '../shared/hosted';
 import { api } from './store';
 import { usageText, windowsFor } from '../shared/usage';
 
-type Kind = 'claude' | 'codex' | 'local' | 'openrouter' | 'stav';
+type Kind = 'claude' | 'codex' | 'local' | 'openrouter' | 'stav' | 'opencode';
 const NAMES: Record<Kind, string> = {
   claude: 'Claude (Claude Code)',
   codex: 'OpenAI (Codex)',
   local: 'Local models (LM Studio)',
   openrouter: 'OpenRouter (pay per use)',
   stav: 'Stav (pay per use)',
+  opencode: 'OpenCode (free models)',
 };
 
 const fmtTime = (t: number) => {
@@ -30,7 +31,7 @@ function Detail({ text, ok }: { text: string; ok: boolean }) {
 export function ProviderRows({ app, s, save }: { app: AppState; s: Settings; save: (b: Partial<Settings>) => void }) {
   return (
     <div className="providers">
-      {(['claude', 'codex', 'local', ...HOSTED_IDS] as const).map((k) => {
+      {(['claude', 'codex', 'local', ...HOSTED_IDS, 'opencode'] as const).map((k) => {
         // A server older than this screen doesn't report every provider yet.
         const h = app.health[k] ?? { installed: false, loggedIn: false, version: '', detail: 'Restart Chief to use this' };
         const lim = app.limits?.[k];
@@ -80,6 +81,7 @@ export function ProviderRows({ app, s, save }: { app: AppState; s: Settings; sav
 /** What to do to get one that isn't ready going. */
 function NextStep({ kind, h, mock }: { kind: Kind; h: ProviderHealth; mock: boolean }) {
   if (kind === 'claude' || kind === 'codex') return <TerminalStep kind={kind} h={h} mock={mock} />;
+  if (kind === 'opencode') return <OpenCodeStep h={h} mock={mock} />;
   if (kind === 'local')
     return (
       <span className="provider-next">
@@ -174,5 +176,32 @@ function StopLocal({ app, h }: { app: AppState; h: ProviderHealth }) {
     >
       Stop
     </button>
+  );
+}
+
+/** OpenCode: free models with no account. Set up downloads Chief's pinned copy of OpenCode (once). */
+function OpenCodeStep({ h, mock }: { h: ProviderHealth; mock: boolean }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const setUp = async () => {
+    setBusy(true);
+    setErr('');
+    try {
+      await api('POST', '/opencode/setup', {});
+    } catch (e: any) {
+      setErr(e.message);
+    }
+    setBusy(false);
+  };
+  return (
+    <span className="provider-next">
+      <span className="provider-detail">
+        {err ||
+          (busy ? 'Downloading OpenCode (about 225 MB, once)…' : h.installed ? h.detail : 'Free models for agents, no account needed. Some may keep what you send: Settings › Models says which.')}
+      </span>
+      <button className="btn small primary" disabled={busy || mock} onClick={setUp} title="Downloads OpenCode into Chief’s folder. Nothing else on this Mac changes.">
+        <Download size={12} /> {h.installed ? 'Set up again' : 'Set up'}
+      </button>
+    </span>
   );
 }

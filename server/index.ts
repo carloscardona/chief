@@ -42,6 +42,7 @@ import { checkForUpdate, dismissUpdate, startUpdateChecks } from './updates.ts';
 import { rateAgent, resetOutcomes } from './outcomes.ts';
 import { filesRouter } from './files.ts';
 import { runRouter, stopAllProjects } from './runProject.ts';
+import { opencodeRouter } from './opencode.ts';
 import { callTool, contextSize, mcpHandler, toolsVersion, warnIfLarge, workerMcpHandler } from './tools.ts';
 import { isAction, newlyReady, openInTerminal, shownActions } from './setup.ts';
 import { checkHealth, childEnv, killAll, killAllNow, testModel } from './providers.ts';
@@ -410,6 +411,10 @@ const text = (req: express.Request) => {
 
 app.use('/api', filesRouter);
 app.use('/api', runRouter);
+app.use(
+  '/api',
+  opencodeRouter(() => refreshHealth(true)),
+);
 app.use('/api', watchRouter);
 app.use('/api', goalRouter);
 app.use('/api', uninstallRouter);
@@ -580,9 +585,10 @@ app.post(
     const provider = (v: unknown) => (v === 'claude' || v === 'codex' || v === 'local' || isHostedId(v) ? v : undefined);
     if (!state.mock) {
       s.pmProvider = provider(b.pmProvider) ?? s.pmProvider;
-      s.defaultWorkerProvider = provider(b.defaultWorkerProvider) ?? s.defaultWorkerProvider;
+      // OpenCode runs agents only: Chief itself needs its tools, which OpenCode isn't given.
+      s.defaultWorkerProvider = (b.defaultWorkerProvider === 'opencode' ? 'opencode' : provider(b.defaultWorkerProvider)) ?? s.defaultWorkerProvider;
     }
-    for (const k of ['pmModel', 'claudeWorkerModel', 'codexWorkerModel', 'localModel', 'openrouterModel', 'stavModel'] as const)
+    for (const k of ['pmModel', 'claudeWorkerModel', 'codexWorkerModel', 'localModel', 'openrouterModel', 'stavModel', 'opencodeModel'] as const)
       if (typeof b[k] === 'string') {
         const v = b[k].trim();
         if (v && !validModelId(v)) throw new Error(`"${v}" isn’t a valid model name.`);

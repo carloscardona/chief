@@ -22,7 +22,7 @@ import { notify } from './notify.ts';
 import { NoGit, changes, restore, snapshot, summary } from './checkpoints.ts';
 import { ensureLocal, isLocalLmStudio } from './lmstudio.ts';
 import { localHealth } from './providers.ts';
-import { browserProxyFor, cancelFor, connectorsUrlFor, gateFor, n8nProxyFor, onPMNote } from './approvals.ts';
+import { browserProxyFor, cancelFor, connectorsUrlFor, gateFor, n8nProxyFor, onPMNote, permitFor } from './approvals.ts';
 import { stopBrowser } from './browser.ts';
 import { grantProblem, hubGrants, pmAccess } from './connectorHub.ts';
 import { answerBot, onBotBusy, onBotMessage } from './bot.ts';
@@ -993,6 +993,7 @@ function startTurn(agent: Agent, message: string, retried = false) {
       hosted: isHosted(agent.provider) ? hosted[agent.provider].run() : undefined,
       // Chief reads email and calendar itself; a worker only gets what it was granted, and only on Claude.
       gate: agent.quick ? null : gateFor(agent),
+      permit: permitFor(agent),
       n8nUrl: agent.provider === 'claude' ? n8nProxyFor(agent) : null,
       browserUrl: agent.quick ? null : browserProxyFor(agent),
       quick: agent.quick ? { json: agent.quick.json } : undefined,

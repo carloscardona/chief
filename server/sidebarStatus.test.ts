@@ -46,5 +46,9 @@ ok('one paused, the other not ready: says what to do next', g?.text === 'Sign in
 g = gatewayStatus(app({ ...both, app: { openrouter: key({ limit: 10, remaining: 8 }), stav: key({ limit: 10, remaining: 0.5 }) } }));
 ok('the fuller gateway is shown', g?.text === '95% used' && g.warn, g);
 
+// OpenCode needs no sign-in: set up with free models is Ready, set up with none says so.
+ok('OpenCode with free models reads Ready', providerStatus(app({ health: { opencode: ready } }), 'opencode').text === 'Ready');
+ok('…with none, says so rather than Sign in', providerStatus(app({ health: { opencode: noKey } }), 'opencode').text === 'No models');
+
 console.log(fails ? `\n${fails} failed` : '\nall passed');
 process.exit(fails ? 1 : 0);

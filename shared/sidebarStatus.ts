@@ -20,7 +20,7 @@ export interface SidebarStatus {
 
 type App = Pick<AppState, 'health' | 'limits' | 'settings' | 'usage' | 'openrouter' | 'stav'>;
 
-const LABEL: Record<RealProvider, string> = { claude: 'Claude', codex: 'Codex', local: 'Local models', openrouter: 'OpenRouter', stav: 'Stav' };
+const LABEL: Record<RealProvider, string> = { claude: 'Claude', codex: 'Codex', local: 'Local models', openrouter: 'OpenRouter', stav: 'Stav', opencode: 'OpenCode' };
 
 /** One provider's line. */
 export function providerStatus(app: App, k: RealProvider, now = Date.now()): SidebarStatus {
@@ -44,7 +44,7 @@ export function providerStatus(app: App, k: RealProvider, now = Date.now()): Sid
             ? 'Update'
             : !h || h.detail === 'checking…'
               ? '…'
-              : k === 'local'
+              : k === 'local' || k === 'opencode'
                 ? h.installed
                   ? 'No models'
                   : 'Off'

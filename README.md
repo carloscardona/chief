@@ -175,6 +175,32 @@ in Settings › AI accounts.
 Each provider is one entry in `shared/hosted.ts`; `server/hosted.ts` keeps its key, credit and model
 list. Tests: `server/hosted.test.ts`.
 
+## Free models: OpenCode
+
+[OpenCode](https://opencode.ai) offers a few models free, with no account or key. It lets only its
+own program use them, so Chief runs that program for these agents, the way it runs Claude Code and
+Codex. **Set up** in Settings › AI accounts downloads it (about 225 MB, once) into Chief's folder; nothing
+else on your Mac changes, and OpenCode keeps its data there too.
+
+- **For agents only.** Chief itself never runs on them, and they're never chosen on their own: only
+  for agents you or Chief put there on purpose (Settings › Models › Agents run on, or one job). They're
+  weaker than Claude or Codex, so give them small, clear jobs.
+- **What they keep:** each free model's provider has its own terms, shown next to it in Settings ›
+  Models. Only the ones that keep nothing you send start switched on (DeepSeek V4.1 Flash and Hy4 Flash
+  today). The others may use what you send to improve their model, or log it; switch one on only for
+  work you don't mind sharing. A model Chief doesn't know yet is treated as one that may keep it, and an
+  agent with no model switched on doesn't start (OpenCode's own default may keep what you send).
+- **Every step asks Chief.** OpenCode lets its agents do anything by default. Chief starts it with
+  settings that make every step ask, and switches off the project folder's own OpenCode settings and
+  plugins, so a project can't loosen that. Chief's rules and your approval inbox answer each step,
+  exactly as for other agents; with approvals off, a step the rules would ask about is refused. When a
+  step is refused OpenCode ends the turn there, and the agent's report says which step it was.
+- **What they can't do:** no connectors, no browser, no web search (they can read a page you name).
+- **Cost:** none. Their turns count toward the time and tool-call limits like any other.
+
+The pinned version is in `shared/opencode.ts`, with each free model's terms; `server/opencode.ts` sets
+it up and runs it. Tests: `server/opencode.test.ts`.
+
 ## How it works
 
 <img src="docs/images/how-chief-works.gif" width="640" alt="How Chief works, step by step: you ask Chief; it recalls its notes; it briefs a worker (Claude Code, Codex, a local model or OpenRouter); a risky step waits for your OK; changes in your apps wait for your OK; when one subscription runs out the work moves to another; the worker reports back; and the job is graded and saved on your Mac">
@@ -486,13 +512,14 @@ Every job an agent finishes gets a grade, good or bad. Chief keeps a track recor
 
 ## Getting a model ready
 
-Settings › AI accounts lists Claude, Codex, local models, OpenRouter and Stav. One that isn't ready shows a
+Settings › AI accounts lists Claude, Codex, local models, OpenRouter, Stav and OpenCode. One that isn't ready shows a
 button for its next step instead of a command to copy:
 - **Claude or Codex:** **Install**, **Update** or **Sign in** opens Terminal with the official
   command, and the row turns green when it's done.
 - **Local models:** **Get LM Studio** opens lmstudio.ai. Once it's installed, the row says to
   download a model in it; Chief finds it.
 - **OpenRouter or Stav:** **Add a key** jumps to its section below.
+- **OpenCode:** **Set up** downloads OpenCode's program into Chief's folder (once).
 
 ## Pausing a model
 
@@ -895,6 +922,7 @@ The screen lists what goes and what stays, with sizes, before anything happens, 
 | `shared/preview.ts`, `src/FilePreview.tsx` | Which files open in Chief's own preview, and the preview itself (with `server/filePreview.test.ts`) |
 | `shared/models.ts` | Each provider's model list and which models are switched on (with `server/models.test.ts`) |
 | `shared/hosted.ts`, `server/hosted.ts`, `src/HostedSetup.tsx` | Pay-per-use providers (OpenRouter, Stav): their addresses, keys, credit, model lists and prices (with `server/hosted.test.ts`) |
+| `shared/opencode.ts`, `server/opencode.ts` | OpenCode's free models for agents: the pinned version, each model's terms, setting it up, and running its agents with Chief's approvals (with `server/opencode.test.ts`) |
 | `shared/sidebarStatus.ts`, `src/SidebarProviders.tsx` | What the sidebar says about each provider, with one line for the AI gateways (with `server/sidebarStatus.test.ts`) |
 | `server/search.ts` | Web search for local agents (DuckDuckGo or Brave), with `search.test.ts` |
 | `server/notebook.ts` | Project notebooks (NOTEBOOK.md): decisions, facts, shipped, flags; with `notebook.test.ts` |

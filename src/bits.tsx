@@ -110,7 +110,7 @@ export const MD = memo(function MD({ text }: { text: string }) {
   );
 });
 
-export const providerName: Record<Provider, string> = { claude: 'Claude', codex: 'Codex', local: 'Local', openrouter: 'OpenRouter', stav: 'Stav', mock: 'Demo' };
+export const providerName: Record<Provider, string> = { claude: 'Claude', codex: 'Codex', local: 'Local', openrouter: 'OpenRouter', stav: 'Stav', opencode: 'OpenCode', mock: 'Demo' };
 
 export function ProviderMark({ provider, withName = false }: { provider: Provider; withName?: boolean }) {
   return (

@@ -28,11 +28,15 @@ export function ModelSettings({ app, s, save }: { app: AppState; s: Settings; sa
     offNow('codex', s.codexWorkerModel) && 'the Codex agent model',
     offNow('local', s.localModel) && 'the local model',
     ...HOSTED_IDS.map((id) => offNow(id, s[HOSTED_MODEL_SETTING[id]]) && `the ${HOSTED[id].name} model`),
+    offNow('opencode', s.opencodeModel) && 'the OpenCode model',
   ].filter(Boolean) as string[];
   // A hosted provider is offered once set up (or while something still points at it).
   const uses = (p: string) => s.pmProvider === p || s.defaultWorkerProvider === p;
   const shown = HOSTED_IDS.filter((id) => app[id] || uses(id) || s[HOSTED_MODEL_SETTING[id]]);
   const providers: [string, string][] = [...PROVIDERS, ...shown.filter((id) => app[id] || uses(id)).map((id) => [id, HOSTED[id].name] as [string, string])];
+  // OpenCode's free models run agents only, once it's set up.
+  const opencode = !!app.health.opencode?.installed || s.defaultWorkerProvider === 'opencode';
+  const agentProviders: [string, string][] = opencode ? [...providers, ['opencode', 'OpenCode']] : providers;
   const ready = (k: RealProvider) => !!app.health[k]?.installed && !!app.health[k]?.loggedIn;
 
   return (
@@ -48,7 +52,7 @@ export function ModelSettings({ app, s, save }: { app: AppState; s: Settings; sa
           <Seg value={s.pmProvider} onChange={(v) => save({ pmProvider: v as any })} options={providers} />
         </Field>
         <Field label="Agents run on, by default">
-          <Seg value={s.defaultWorkerProvider} onChange={(v) => save({ defaultWorkerProvider: v as any })} options={providers} />
+          <Seg value={s.defaultWorkerProvider} onChange={(v) => save({ defaultWorkerProvider: v as any })} options={agentProviders} />
         </Field>
         <Field label="Chief’s model">
           {s.pmProvider === 'local' || isHostedId(s.pmProvider) ? (
@@ -77,6 +81,18 @@ export function ModelSettings({ app, s, save }: { app: AppState; s: Settings; sa
             </Field>
           );
         })}
+        {opencode && (
+          <Field label="OpenCode model">
+            <ModelSelect
+              app={app}
+              prefs={s.models}
+              provider="opencode"
+              value={s.opencodeModel}
+              empty={enabledModels('opencode', s.models, app.health)[0] ? `Auto (${enabledModels('opencode', s.models, app.health)[0].label})` : 'Switch some on above'}
+              onChange={(v) => save({ opencodeModel: v })}
+            />
+          </Field>
+        )}
         <Field label="Agents working at once">
           <Seg
             value={String(s.maxConcurrentAgents)}
@@ -95,7 +111,7 @@ export function ModelSettings({ app, s, save }: { app: AppState; s: Settings; sa
         <h4>Limits per agent turn</h4>
         <p className="hint">
           An agent that reaches one is stopped and Chief is told, so a stuck agent can’t run on. Each message to an agent starts a fresh allowance. Time spent waiting for your OK doesn’t count. Cost
-          applies to Claude agents and OpenRouter and Stav ones (priced at their rates); Codex and local agents have no cost per turn. 0 means no limit.
+          applies to Claude agents and OpenRouter and Stav ones (priced at their rates); Codex, local and OpenCode agents have no cost per turn. 0 means no limit.
         </p>
         <div className="grid3">
           <Field label="Minutes">

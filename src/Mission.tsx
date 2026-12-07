@@ -26,7 +26,7 @@ const fmtTime = (t: number) => {
 /** A subscription that's out of usage, and where its work is going meanwhile. */
 function Limits({ app }: { app: AppState }) {
   useNow(true, 30_000);
-  const out = (['claude', 'codex', 'local', ...HOSTED_IDS] as const).filter((p) => (app.limits?.[p]?.until ?? 0) > Date.now());
+  const out = (['claude', 'codex', 'local', ...HOSTED_IDS, 'opencode'] as const).filter((p) => (app.limits?.[p]?.until ?? 0) > Date.now());
   if (!out.length) return null;
   const f = app.settings.fallback;
   return (
@@ -36,7 +36,7 @@ function Limits({ app }: { app: AppState }) {
         const other = p === 'claude' ? 'codex' : 'claude';
         const otherOk = f !== 'off' && app.health[other].installed && app.health[other].loggedIn && !((app.limits[other]?.until ?? 0) > Date.now());
         const where =
-          p === 'local' || isHostedId(p)
+          p === 'local' || p === 'opencode' || isHostedId(p)
             ? 'Agents on it wait until then.'
             : f === 'off'
               ? 'Its work waits until then (fallback is off in Settings).'

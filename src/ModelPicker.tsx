@@ -6,7 +6,7 @@ import { HOSTED, HOSTED_IDS, isHostedId } from '../shared/hosted';
 import { api } from './store';
 
 type Prefs = Settings['models'];
-const TABS: RealProvider[] = ['claude', 'codex', 'local', ...HOSTED_IDS];
+const TABS: RealProvider[] = ['claude', 'codex', 'local', ...HOSTED_IDS, 'opencode'];
 
 /** Settings › Models: every model each provider offers, with a switch. Only models switched on are
  *  offered as defaults and to Chief. Changes go into the section's draft, like the rest of it. */
@@ -70,11 +70,15 @@ export function ModelPicker({ app, prefs, onChange }: { app: AppState; prefs: Pr
         : 'Codex isn’t installed.'
       : tab === 'local'
         ? 'LM Studio has no chat models, or isn’t reachable. Download one in LM Studio, then Refresh models.'
-        : isHostedId(tab)
-          ? app[tab]
-            ? `${HOSTED[tab].name}’s model list hasn’t loaded. Press Refresh models.`
-            : `${HOSTED[tab].name} isn’t set up. Add its key under ${HOSTED[tab].name} above.`
-          : 'No models.';
+        : tab === 'opencode'
+          ? app.health.opencode?.installed
+            ? 'OpenCode didn’t list its free models. Press Refresh models to try again.'
+            : 'OpenCode isn’t set up. Set it up in AI accounts.'
+          : isHostedId(tab)
+            ? app[tab]
+              ? `${HOSTED[tab].name}’s model list hasn’t loaded. Press Refresh models.`
+              : `${HOSTED[tab].name} isn’t set up. Add its key under ${HOSTED[tab].name} above.`
+            : 'No models.';
 
   return (
     <div className="model-picker">
@@ -125,7 +129,7 @@ export function ModelPicker({ app, prefs, onChange }: { app: AppState; prefs: Pr
                 {m.note && <small className="muted mp-note">{m.note}</small>}
                 {t && <small className={`mp-test ${t === 'running' ? '' : t.ok ? 'ok' : 'bad'}`}>{t === 'running' ? 'Testing…' : t.ok ? `Works: “${t.message}”` : `Didn’t work: ${t.message}`}</small>}
               </div>
-              {tab !== 'local' && (
+              {tab !== 'local' && tab !== 'opencode' && (
                 <button
                   className="btn ghost small"
                   disabled={t === 'running' || (isHostedId(tab) && !app[tab])}
@@ -165,6 +169,12 @@ export function ModelPicker({ app, prefs, onChange }: { app: AppState; prefs: Pr
       )}
       {note && <p className="hint">{note}</p>}
       {tab === 'claude' && <p className="hint">Claude Code can’t list its models, so Chief keeps this list. Short names like opus and sonnet always mean the newest version.</p>}
+      {tab === 'opencode' && all.length > 0 && (
+        <p className="hint">
+          OpenCode’s free models, for agents. Each one says what its provider does with what you send: only the ones that keep nothing are on until you switch others on. They’re free for a limited
+          time, so the list changes.
+        </p>
+      )}
       {isHostedId(tab) && app[tab] && (
         <p className="hint">
           Every {HOSTED[tab].name} model that can use tools{tab === 'stav' ? ' and that your workspace allows' : ''}, with its price. Switch on only the few you want Chief to use; each request spends
