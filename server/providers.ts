@@ -13,6 +13,7 @@ import { validModelId } from '../shared/models.ts';
 import { runMockTurn } from './mock.ts';
 import { MIN_CONTEXT, downloadedModels, hasLms, isLocalLmStudio, serverModels } from './lmstudio.ts';
 import { runQuickTurn } from './quick.ts';
+import { openCodeHealth, runOpenCodeTurn, stopAllOpenCode } from './opencode.ts';
 import { HOSTED, HOSTED_IDS, isHostedId, type HostedId, type HostedModel, type Usage } from '../shared/hosted.ts';
 
 /** Provider-neutral stream of what an agent is doing. */
@@ -57,6 +58,9 @@ export interface TurnOpts {
   hosted?: { baseUrl: string; keyCommand: string };
   /** Connectors this run may read. Anything not listed is switched off. */
   access?: Access[];
+  /** OpenCode agents: Chief's answer to each step it asks about (approvals.ts). None: no one is
+   *  asked, so a step Chief's rules would ask about is refused. */
+  permit?: (tool: string, input: Record<string, unknown>, id: string) => Promise<{ allow: boolean; message?: string }>;
   /** Workers: route permission requests to Chief's approval inbox. */
   gate?: { gateUrl: string; hookCommand: string; codexHookUrl?: string } | null;
   /** Chief's connector proxy (connectorHub.ts): the connector tools this agent may use, any provider. */
@@ -502,6 +506,7 @@ export function killAll() {
     quitting.push(...groups);
     signalGroups(groups, 'SIGTERM');
   }
+  stopAllOpenCode();
 }
 
 /** Chief is quitting: anything that ignored SIGTERM is killed now. */
@@ -509,6 +514,7 @@ export function killAllNow() {
   for (const c of live) quitting.push(...groupsFor(c));
   signalGroups([...new Set(quitting)], 'SIGKILL');
   quitting = [];
+  stopAllOpenCode('SIGKILL');
 }
 
 /** The top-level `model = "…"` in Codex's config.toml (before any [section]), if set. */
@@ -545,6 +551,7 @@ export const debugLine = (role: string, line: string) => `[chief] ${role} ← ${
 export function runTurn(o: TurnOpts): TurnHandle {
   if (o.provider === 'mock') return runMockTurn(o);
   if (o.quick) return runQuickTurn({ ...o, json: o.quick.json });
+  if (o.provider === 'opencode') return runOpenCodeTurn(o);
 
   const viaClaude = o.provider === 'claude' || o.provider === 'local' || isHosted(o.provider);
   const bin = viaClaude ? 'claude' : 'codex';
@@ -862,13 +869,14 @@ export async function checkHealth(
   refreshModels = false,
   hosted: Partial<Record<HostedId, { hasKey: boolean; models: HostedModel[] }>> = {},
 ): Promise<Record<RealProvider, ProviderHealth>> {
-  const [cv, ca, xv, xa, local, codexCatalog] = await Promise.all([
+  const [cv, ca, xv, xa, local, codexCatalog, opencode] = await Promise.all([
     sh('claude', ['--version']),
     sh('claude', ['auth', 'status']),
     sh('codex', ['--version']),
     sh('codex', ['login', 'status']),
     localHealth(localBaseUrl),
     codexModels(refreshModels),
+    openCodeHealth(refreshModels),
   ]);
 
   let claudeIn = false;
@@ -920,6 +928,7 @@ export async function checkHealth(
       outdated: claudeOld || slimBroken || undefined,
       detail: cv.missing ? 'Needs the Claude Code CLI, which runs local models too' : claudeOld ? `Local models run through Claude Code: ${claudeOld}` : slimBroken || local.detail,
     },
+    opencode,
     ...(Object.fromEntries(HOSTED_IDS.map((id) => [id, hostedHealth(id, hosted[id]?.hasKey ?? false, hosted[id]?.models ?? [], !cv.missing, claudeOld || slimBroken)])) as Record<
       HostedId,
       ProviderHealth

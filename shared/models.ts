@@ -2,6 +2,7 @@
 // Used by the server (what Chief may pick) and by the Settings screen, so both agree.
 import type { ProviderHealth, RealProvider, Settings } from './types.ts';
 import { HOSTED_IDS, isHostedId, type HostedId } from './hosted.ts';
+import { freeTerms } from './opencode.ts';
 
 export interface ModelInfo {
   id: string;
@@ -30,8 +31,8 @@ export const CLAUDE_MODELS: ModelInfo[] = [
   { id: 'claude-haiku-4-5-20251001', label: 'Haiku 4.5', defaultOn: false },
 ];
 
-export const PROVIDER_LABEL: Record<RealProvider, string> = { claude: 'Claude', codex: 'Codex', local: 'Local', openrouter: 'OpenRouter', stav: 'Stav' };
-export const ALL_PROVIDERS: RealProvider[] = ['claude', 'codex', 'local', 'openrouter', 'stav'];
+export const PROVIDER_LABEL: Record<RealProvider, string> = { claude: 'Claude', codex: 'Codex', local: 'Local', openrouter: 'OpenRouter', stav: 'Stav', opencode: 'OpenCode' };
+export const ALL_PROVIDERS: RealProvider[] = ['claude', 'codex', 'local', 'openrouter', 'stav', 'opencode'];
 
 /** The Settings field that holds each hosted provider's chosen model. */
 export const HOSTED_MODEL_SETTING: Record<HostedId, 'openrouterModel' | 'stavModel'> = { openrouter: 'openrouterModel', stav: 'stavModel' };
@@ -46,6 +47,7 @@ export const emptyModelPrefs = (): ModelPrefs => ({
   local: { on: {}, added: [] },
   openrouter: { on: {}, added: [] },
   stav: { on: {}, added: [] },
+  opencode: { on: {}, added: [] },
 });
 
 const OLD = /legacy|previous generation/i;
@@ -58,15 +60,18 @@ export function catalog(p: RealProvider, prefs: ModelPrefs | undefined, health: 
       ? CLAUDE_MODELS
       : p === 'codex'
         ? (h?.catalog ?? []).map((m) => ({ ...m, defaultOn: !OLD.test(m.note ?? '') }))
-        : isHostedId(p)
-          ? // Many models, each costing credit: the user switches on the ones they want. Only priced
-            // ones: Chief counts what each turn costs from the price.
-            (h?.catalog ?? []).filter((m) => m.price).map((m) => ({ ...m, defaultOn: false }))
-          : (h?.models ?? []).map((id) => ({ id, label: id, note: h?.loaded?.includes(id) ? 'Loaded now' : undefined, defaultOn: true }));
+        : p === 'opencode'
+          ? // Free models: on only when their provider keeps nothing you send, until the user decides.
+            (h?.catalog ?? []).map((m) => ({ ...m, defaultOn: freeTerms(m.id).keepsNothing }))
+          : isHostedId(p)
+            ? // Many models, each costing credit: the user switches on the ones they want. Only priced
+              // ones: Chief counts what each turn costs from the price.
+              (h?.catalog ?? []).filter((m) => m.price).map((m) => ({ ...m, defaultOn: false }))
+            : (h?.models ?? []).map((id) => ({ id, label: id, note: h?.loaded?.includes(id) ? 'Loaded now' : undefined, defaultOn: true }));
   const seen = new Set(base.map((m) => m.id));
   // Paid models only from the provider's list, which is where their prices come from: one typed in
   // by hand would cost money Chief can't count.
-  const added = isHostedId(p) ? [] : (prefs?.[p]?.added ?? []).filter((id) => !seen.has(id)).map((id) => ({ id, label: id, added: true, defaultOn: true }));
+  const added = isHostedId(p) || p === 'opencode' ? [] : (prefs?.[p]?.added ?? []).filter((id) => !seen.has(id)).map((id) => ({ id, label: id, added: true, defaultOn: true }));
   return [...base, ...added];
 }
 
@@ -106,4 +111,5 @@ export function resetOffDefaults(s: Settings, health: Partial<Record<RealProvide
   if (off('codex', s.codexWorkerModel)) s.codexWorkerModel = '';
   if (off('local', s.localModel)) s.localModel = '';
   for (const id of HOSTED_IDS) if (off(id, s[HOSTED_MODEL_SETTING[id]])) s[HOSTED_MODEL_SETTING[id]] = '';
+  if (off('opencode', s.opencodeModel)) s.opencodeModel = '';
 }

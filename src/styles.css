@@ -1158,6 +1158,11 @@ li,
 .provider-mock i {
   background: var(--accent);
 }
+.provider-opencode i {
+  background: var(--text-2);
+  border-radius: 50%;
+  transform: none;
+}
 
 .pill {
   display: inline-flex;

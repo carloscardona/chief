@@ -36,8 +36,9 @@ function Card({ a, app, now, showAgent, onOpenAgent }: { a: Approval; app: AppSt
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
-  const kind = editKind(a.tool, a.input);
   const agent = app.agents.find((x) => x.id === a.agentId);
+  // OpenCode runs a step only as it asked for it: no changing it first.
+  const kind = agent?.provider === 'opencode' ? null : editKind(a.tool, a.input);
   const project = app.projects.find((p) => p.id === a.projectId);
   const mins = Math.max(0, Math.ceil((a.expiresAt - now) / 60_000));
   const answer = async (decision: 'approve' | 'deny', always = false) => {

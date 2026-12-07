@@ -15,7 +15,7 @@ import { BrowserSettings } from './BrowserSettings';
 import { ConnectorSettings } from './Connectors';
 import { SettingsFooter } from './SettingsFooter';
 import { PastJobsSettings, pastJobsChanges } from './PastJobs';
-import { ALL_PROVIDERS, catalog, isOn } from '../shared/models';
+import { ALL_PROVIDERS, PROVIDER_LABEL, catalog, isOn } from '../shared/models';
 
 export const AUTONOMY: { id: Settings['autonomy']; title: string; body: string }[] = [
   {
@@ -55,6 +55,7 @@ const LABEL: Partial<Record<keyof Settings, string>> = {
   claudeWorkerModel: 'Claude agent model',
   codexWorkerModel: 'Codex agent model',
   localModel: 'Local model',
+  opencodeModel: 'OpenCode model',
   localBaseUrl: 'LM Studio server',
   localSearch: 'Web search for local agents',
   resumeAfterRestart: 'Resume agents after a restart',
@@ -96,7 +97,7 @@ const SECTION_OF: Partial<Record<keyof Settings, Section>> = {
   checkUpdates: 'general',
 };
 function show(k: keyof Settings, v: unknown): string {
-  if (v === '' || v == null) return k === 'localModel' ? 'Auto' : 'CLI default';
+  if (v === '' || v == null) return k === 'localModel' || k === 'opencodeModel' ? 'Auto' : 'CLI default';
   if (typeof v === 'boolean') return v ? 'On' : 'Off';
   const named: Record<string, string> = {
     claude: 'Claude',
@@ -121,7 +122,7 @@ function show(k: keyof Settings, v: unknown): string {
   if (k === 'uploadLimitMb') return `${v} MB`;
   if (k === 'uploadsKeepDays') return Number(v) ? `${v} days` : 'Forever';
   if (k === 'approvalTimeoutMin') return Number(v) >= 60 ? `${Number(v) / 60} hour${Number(v) > 60 ? 's' : ''}` : `${v} min`;
-  return named[String(v)] ?? String(v);
+  return named[String(v)] ?? (PROVIDER_LABEL as Record<string, string>)[String(v)] ?? String(v);
 }
 
 export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => void }) {
@@ -151,7 +152,7 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
     for (const [k, v] of Object.entries(patch) as [keyof Settings, any][]) {
       const was = app.settings[k] as any;
       if (k === 'paused') {
-        const name: Record<string, string> = { claude: 'Claude', codex: 'Codex', local: 'Local models', openrouter: 'OpenRouter', stav: 'Stav' };
+        const name: Record<string, string> = { ...PROVIDER_LABEL, local: 'Local models' };
         for (const p of ALL_PROVIDERS) if (!!v?.[p] !== !!was?.[p]) changes.push({ key: `paused.${p}`, section: 'accounts', text: `${name[p]}: ${v?.[p] ? 'pause' : 'resume'}` });
         continue;
       }
@@ -163,7 +164,6 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
         continue;
       }
       if (k === 'models') {
-        const name: Record<string, string> = { claude: 'Claude', codex: 'Codex', local: 'Local', openrouter: 'OpenRouter', stav: 'Stav' };
         for (const p of ALL_PROVIDERS) {
           const before = catalog(p, was, app.health);
           const after = catalog(p, v, app.health);
@@ -175,7 +175,7 @@ export function SettingsModal({ app, onClose }: { app: AppState; onClose: () => 
           const parts = [on.length && `on ${on.join(', ')}`, off.length && `off ${off.join(', ')}`, added.length && `add ${added.join(', ')}`, removed.length && `remove ${removed.join(', ')}`].filter(
             Boolean,
           );
-          if (parts.length) changes.push({ key: `models.${p}`, section: 'models', text: `${name[p]} models: ${parts.join('; ')}` });
+          if (parts.length) changes.push({ key: `models.${p}`, section: 'models', text: `${PROVIDER_LABEL[p]} models: ${parts.join('; ')}` });
         }
         continue;
       }

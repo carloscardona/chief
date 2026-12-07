@@ -1,7 +1,8 @@
-export type Provider = 'claude' | 'codex' | 'local' | 'openrouter' | 'stav' | 'mock';
+export type Provider = 'claude' | 'codex' | 'local' | 'openrouter' | 'stav' | 'opencode' | 'mock';
 /** openrouter and stav: hosted providers (shared/hosted.ts), pay-per-use credit for many companies'
- *  models, run through Claude Code. */
-export type RealProvider = 'claude' | 'codex' | 'local' | 'openrouter' | 'stav';
+ *  models, run through Claude Code. opencode: OpenCode's free models, run through its own program
+ *  (server/opencode.ts); agents only, never Chief itself. */
+export type RealProvider = 'claude' | 'codex' | 'local' | 'openrouter' | 'stav' | 'opencode';
 
 export type AgentStatus = 'queued' | 'running' | 'done' | 'failed' | 'stopped';
 export type TaskStatus = 'todo' | 'in_progress' | 'blocked' | 'done';
@@ -627,6 +628,8 @@ export interface Settings {
   openrouterModel: string;
   /** Stav model id; empty means the first one switched on. */
   stavModel: string;
+  /** OpenCode free model id (opencode/…); empty means the first one switched on. */
+  opencodeModel: string;
   /** How much workers may do without anyone approving it.
    *  edits: edit files in their workspace; anything else that needs approval is denied.
    *  auto:  Claude Code's auto mode decides per action (Codex: sandboxed to the workspace).
