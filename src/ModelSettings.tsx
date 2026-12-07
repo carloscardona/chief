@@ -3,23 +3,13 @@ import type { AppState, RealProvider, Settings } from '../shared/types';
 import { api } from './store';
 import { Field, Seg } from './bits';
 import { ModelPicker } from './ModelPicker';
-import { HOSTED_MODEL_SETTING, enabledModels, modelState } from '../shared/models';
-import { HOSTED, HOSTED_IDS, isHostedId } from '../shared/hosted';
+import { ModelDefaults } from './ModelDefaults';
+import { HOSTED_MODEL_SETTING, modelState } from '../shared/models';
+import { HOSTED, HOSTED_IDS } from '../shared/hosted';
 
-const PROVIDERS: [string, string][] = [
-  ['claude', 'Claude'],
-  ['codex', 'Codex'],
-  ['local', 'Local'],
-];
-
-/** Settings › Models: which models Chief may use and runs on, and the limits on each agent's turn.
- *  How each one has done is on the Track record page. */
+/** Settings › Models: which models Chief may use, what runs Chief and its agents (ModelDefaults), and
+ *  the limits on each agent's turn. How each one has done is on the Track record page. */
 export function ModelSettings({ app, s, save }: { app: AppState; s: Settings; save: (p: Partial<Settings>) => void }) {
-  // Same rule as the server: the loaded model, else the one used last, else the first; only models switched on.
-  const lh = app.health.local;
-  const localOn = (id: string) => modelState('local', id, s.models, app.health) !== 'off';
-  const lm = (lh.models ?? []).filter(localOn);
-  const autoLocal = (lh.loaded ?? []).filter(localOn)[0] || (s.lastLocalModel && lm.includes(s.lastLocalModel) ? s.lastLocalModel : '') || lm[0] || '';
   // Defaults that go back to the default because their model is switched off.
   const offNow = (p: RealProvider, id: string) => !!id && modelState(p, id, s.models, app.health) === 'off';
   const resets = [
@@ -30,13 +20,6 @@ export function ModelSettings({ app, s, save }: { app: AppState; s: Settings; sa
     ...HOSTED_IDS.map((id) => offNow(id, s[HOSTED_MODEL_SETTING[id]]) && `the ${HOSTED[id].name} model`),
     offNow('opencode', s.opencodeModel) && 'the OpenCode model',
   ].filter(Boolean) as string[];
-  // A hosted provider is offered once set up (or while something still points at it).
-  const uses = (p: string) => s.pmProvider === p || s.defaultWorkerProvider === p;
-  const shown = HOSTED_IDS.filter((id) => app[id] || uses(id) || s[HOSTED_MODEL_SETTING[id]]);
-  const providers: [string, string][] = [...PROVIDERS, ...shown.filter((id) => app[id] || uses(id)).map((id) => [id, HOSTED[id].name] as [string, string])];
-  // OpenCode's free models run agents only, once it's set up.
-  const opencode = !!app.health.opencode?.installed || s.defaultWorkerProvider === 'opencode';
-  const agentProviders: [string, string][] = opencode ? [...providers, ['opencode', 'OpenCode']] : providers;
   const ready = (k: RealProvider) => !!app.health[k]?.installed && !!app.health[k]?.loggedIn;
 
   return (
@@ -46,66 +29,7 @@ export function ModelSettings({ app, s, save }: { app: AppState; s: Settings; sa
       <ModelPicker app={app} prefs={s.models} onChange={(models) => save({ models })} />
       {resets.length > 0 && <p className="hint warn">{resets.join(', ')} goes back to the default, because that model is switched off.</p>}
 
-      <h3>Defaults</h3>
-      <div className="grid2">
-        <Field label="Chief runs on">
-          <Seg value={s.pmProvider} onChange={(v) => save({ pmProvider: v as any })} options={providers} />
-        </Field>
-        <Field label="Agents run on, by default">
-          <Seg value={s.defaultWorkerProvider} onChange={(v) => save({ defaultWorkerProvider: v as any })} options={agentProviders} />
-        </Field>
-        <Field label="Chief’s model">
-          {s.pmProvider === 'local' || isHostedId(s.pmProvider) ? (
-            <select disabled value="">
-              <option value="">Uses the {isHostedId(s.pmProvider) ? HOSTED[s.pmProvider].name : 'local'} model below</option>
-            </select>
-          ) : (
-            <ModelSelect app={app} prefs={s.models} provider={s.pmProvider as RealProvider} value={s.pmModel} empty="CLI default" onChange={(v) => save({ pmModel: v })} />
-          )}
-        </Field>
-        <Field label="Claude agent model">
-          <ModelSelect app={app} prefs={s.models} provider="claude" value={s.claudeWorkerModel} empty="CLI default" onChange={(v) => save({ claudeWorkerModel: v })} />
-        </Field>
-        <Field label="Codex agent model">
-          <ModelSelect app={app} prefs={s.models} provider="codex" value={s.codexWorkerModel} empty="CLI default" onChange={(v) => save({ codexWorkerModel: v })} />
-        </Field>
-        <Field label="Local model">
-          <ModelSelect app={app} prefs={s.models} provider="local" value={s.localModel} empty={autoLocal ? `Auto (${autoLocal})` : 'No models found'} onChange={(v) => save({ localModel: v })} />
-        </Field>
-        {shown.map((id) => {
-          const on = enabledModels(id, s.models, app.health);
-          const key = HOSTED_MODEL_SETTING[id];
-          return (
-            <Field key={id} label={`${HOSTED[id].name} model`}>
-              <ModelSelect app={app} prefs={s.models} provider={id} value={s[key]} empty={on[0] ? `Auto (${on[0].label})` : 'Switch some on above'} onChange={(v) => save({ [key]: v })} />
-            </Field>
-          );
-        })}
-        {opencode && (
-          <Field label="OpenCode model">
-            <ModelSelect
-              app={app}
-              prefs={s.models}
-              provider="opencode"
-              value={s.opencodeModel}
-              empty={enabledModels('opencode', s.models, app.health)[0] ? `Auto (${enabledModels('opencode', s.models, app.health)[0].label})` : 'Switch some on above'}
-              onChange={(v) => save({ opencodeModel: v })}
-            />
-          </Field>
-        )}
-        <Field label="Agents working at once">
-          <Seg
-            value={String(s.maxConcurrentAgents)}
-            onChange={(v) => save({ maxConcurrentAgents: Number(v) })}
-            options={[
-              ['2', '2'],
-              ['4', '4'],
-              ['6', '6'],
-              ['8', '8'],
-            ]}
-          />
-        </Field>
-      </div>
+      <ModelDefaults app={app} s={s} save={save} />
 
       <div className="agent-limits">
         <h4>Limits per agent turn</h4>
@@ -223,40 +147,5 @@ function LocalSearch({ app, value, onChange }: { app: AppState; value: Settings[
       )}
       {note && <p className="hint">{note}</p>}
     </div>
-  );
-}
-
-/** A default-model choice: the models switched on for that provider, plus the default. */
-function ModelSelect({
-  app,
-  prefs,
-  provider,
-  value,
-  empty,
-  onChange,
-}: {
-  app: AppState;
-  prefs: Settings['models'];
-  provider: RealProvider;
-  value: string;
-  empty: string;
-  onChange: (v: string) => void;
-}) {
-  const on = enabledModels(provider, prefs, app.health);
-  const st = value ? modelState(provider, value, prefs, app.health) : 'on';
-  return (
-    <select value={value} onChange={(e) => onChange(e.target.value)}>
-      <option value="">{empty}</option>
-      {on.map((m) => (
-        <option key={m.id} value={m.id}>
-          {m.label !== m.id ? `${m.label} (${m.id})` : m.id}
-        </option>
-      ))}
-      {value && st !== 'on' && (
-        <option value={value}>
-          {value} {st === 'off' ? '(switched off)' : '(not in the list)'}
-        </option>
-      )}
-    </select>
   );
 }

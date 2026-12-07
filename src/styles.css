@@ -5230,3 +5230,138 @@ a.nb-path-link:hover {
 .md a.md-file-link:hover {
   text-decoration: underline;
 }
+
+/* Settings › Models › Defaults (ModelDefaults.tsx): a block for Chief and one for agents, each a list
+   of providers with what they cost and whether they're ready, then a summary in words. */
+.defaults-block {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin-top: 12px;
+}
+.defaults-title {
+  font-weight: 600;
+  font-size: 13.5px;
+}
+.defaults-block > .hint {
+  margin: 2px 0 8px;
+}
+.provider-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.provider-choice {
+  border-radius: 8px;
+}
+.provider-choice.on {
+  background: var(--raised-2);
+}
+.provider-choice-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  cursor: pointer;
+  font-size: 13px;
+}
+.provider-choice-row input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+.provider-choice-name {
+  flex: 1;
+  min-width: 0;
+}
+.provider-choice-cost {
+  color: var(--text-3);
+  font-size: 12px;
+  text-align: right;
+}
+.provider-choice-status {
+  font-size: 11px;
+  font-weight: 550;
+  padding: 1px 8px;
+  border-radius: 999px;
+  min-width: 64px;
+  text-align: center;
+  white-space: nowrap;
+}
+.provider-choice-status.ok {
+  color: var(--green);
+  background: var(--green-soft);
+}
+.provider-choice-status.warn {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.provider-choice-model {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0 8px 8px 31px;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+.provider-choice-model select,
+.defaults-line select {
+  background: var(--raised);
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  padding: 4px 8px;
+  font-size: 12.5px;
+  color: var(--text);
+  max-width: 100%;
+}
+.provider-choice-model .muted {
+  font-size: 12px;
+}
+.defaults-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.defaults-summary {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--blue-soft);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.defaults-summary p {
+  margin: 0;
+}
+.defaults-summary.warn {
+  background: var(--accent-soft);
+}
+.defaults-warning {
+  margin-top: 6px !important;
+  color: var(--accent);
+}
+.defaults-more {
+  margin-top: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 2px 14px;
+}
+.defaults-more-toggle {
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  padding: 8px 0;
+  font-size: 13px;
+  color: var(--text);
+}
+.defaults-more .grid2 {
+  margin: 4px 0 12px;
+}
+@media (max-width: 640px) {
+  .provider-choice-cost {
+    display: none;
+  }
+}

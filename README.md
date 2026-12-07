@@ -498,7 +498,25 @@ Settings › Models has a model picker with a tab for each provider: **Claude**,
 - **Claude:** Claude Code can't list its models, so Chief keeps its own list, and you can **add** any model id. The short names (`opus`, `sonnet`, `haiku`, `fable[1m]`) always mean the newest version. Older full ids start switched off.
 - **Test** sends a model one tiny request and shows whether it works, or why not (for example a Claude Code that's too old for that model). It uses a little of your subscription.
 - **Refresh models** loads the Codex and LM Studio lists again.
-- **Switching off a model that's set as a default:** when you save, that default goes back to the CLI default (Auto, for local). Agents already running keep their model.
+- **Switching off a model that's set as a default:** when you save, that default goes back to the provider's default (Auto, for local). Agents already running keep their model.
+
+Below the list, **Defaults** answers two questions in separate blocks:
+
+- **Chief, your manager:** what runs Chief itself. **Agents, who do the work:** where new agents go
+  unless Chief or you pick another provider for a job, and how many work at once.
+- **Each choice says what it means:** what it costs (your Claude or ChatGPT subscription, free on this
+  Mac, pay per use, or free but weaker for OpenCode) and whether it's ready now, in the same words as
+  the sidebar. A choice that isn't ready can still be picked; the summary says what to fix.
+- **The model sits under the chosen provider.** Local and pay-per-use providers have one model for
+  Chief and agents alike, and say so. The models other providers use when Chief puts one job there
+  are under **Model for each provider when Chief puts a job there**.
+- **A summary in words** under both blocks, for example: "Chief plans on Claude (Sonnet 5.5), using your
+  Claude subscription. New agents run on OpenCode free models (DeepSeek V4.1 Flash Free), free,
+  weaker." It also says what needs fixing first: Chief's provider not signed in (Chief can't answer),
+  paused (Chief runs on another meanwhile), or no model switched on for the agents' provider.
+
+The words come from `shared/modelDefaults.ts` (tests: `server/modelDefaults.test.ts`); the screen is
+`src/ModelDefaults.tsx`.
 
 ## Grades and the track record
 
@@ -922,6 +940,7 @@ The screen lists what goes and what stays, with sizes, before anything happens, 
 | `shared/preview.ts`, `src/FilePreview.tsx` | Which files open in Chief's own preview, and the preview itself (with `server/filePreview.test.ts`) |
 | `shared/models.ts` | Each provider's model list and which models are switched on (with `server/models.test.ts`) |
 | `shared/hosted.ts`, `server/hosted.ts`, `src/HostedSetup.tsx` | Pay-per-use providers (OpenRouter, Stav): their addresses, keys, credit, model lists and prices (with `server/hosted.test.ts`) |
+| `shared/modelDefaults.ts`, `src/ModelDefaults.tsx` | Settings › Models › Defaults: what runs Chief and its agents, what each costs, and the summary in words (with `server/modelDefaults.test.ts`) |
 | `shared/opencode.ts`, `server/opencode.ts` | OpenCode's free models for agents: the pinned version, each model's terms, setting it up, and running its agents with Chief's approvals (with `server/opencode.test.ts`) |
 | `shared/sidebarStatus.ts`, `src/SidebarProviders.tsx` | What the sidebar says about each provider, with one line for the AI gateways (with `server/sidebarStatus.test.ts`) |
 | `server/search.ts` | Web search for local agents (DuckDuckGo or Brave), with `search.test.ts` |
