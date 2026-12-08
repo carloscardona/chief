@@ -633,6 +633,8 @@ export interface Settings {
   stavModel: string;
   /** OpenCode free model id (opencode/…); empty means the first one switched on. */
   opencodeModel: string;
+  /** Cline free model id; empty means the first one switched on. */
+  clineModel: string;
   /** How much workers may do without anyone approving it.
    *  edits: edit files in their workspace; anything else that needs approval is denied.
    *  auto:  Claude Code's auto mode decides per action (Codex: sandboxed to the workspace).
@@ -748,6 +750,8 @@ export interface ProviderHealth {
   models?: string[];
   /** Local provider only: models loaded right now. */
   loaded?: string[];
+  /** An ACP agent that needs signing in first (Settings › AI accounts has the button). */
+  needsSignIn?: boolean;
   /** The CLI is too old for options Chief uses (and why): it counts as not ready. */
   outdated?: string;
   /** Codex and the hosted providers: the model list, with names and descriptions (and, for

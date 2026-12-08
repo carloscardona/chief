@@ -44,15 +44,17 @@ export function providerStatus(app: App, k: RealProvider, now = Date.now()): Sid
           ? 'Ready'
           : h?.outdated
             ? 'Update'
-            : !h || h.detail === 'checking…'
-              ? '…'
-              : k === 'local' || isAcpId(k)
-                ? h.installed
-                  ? 'No models'
-                  : 'Off'
-                : h.installed
-                  ? 'Sign in'
-                  : 'Not installed';
+            : h?.needsSignIn
+              ? 'Sign in'
+              : !h || h.detail === 'checking…'
+                ? '…'
+                : k === 'local' || isAcpId(k)
+                  ? h.installed
+                    ? 'No models'
+                    : 'Off'
+                  : h.installed
+                    ? 'Sign in'
+                    : 'Not installed';
   return {
     label: LABEL[k],
     text,

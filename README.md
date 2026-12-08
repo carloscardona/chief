@@ -203,6 +203,36 @@ it up. OpenCode is Chief's first agent over the Agent Client Protocol (ACP, the 
 agents speak): `server/acp.ts` runs any such agent, so another one is one more entry there, added only
 once Chief can make it ask before every step. Tests: `server/opencode.test.ts`, `server/acp.test.ts`.
 
+## Free models: Cline
+
+[Cline](https://cline.bot) offers some models free with a free Cline account. Chief runs Cline's
+command-line agent over ACP, like OpenCode. **Set up** in Settings › AI accounts downloads it (about
+130 MB, once) into Chief's folder; then **Sign in** gives you a code to enter on Cline's sign-in page,
+and the row turns green when you're done. The sign-in and everything else Cline keeps stay in Chief's
+folder, not your own `~/.cline`.
+
+- **Free models only.** Your Cline account can also pay for models. Chief lists and runs only Cline's
+  free ones (`cline-free/…` and those marked `:free`), and refuses any other, whatever a job asks for.
+- **All off until you switch one on.** Cline doesn't say what each free model's provider keeps of what
+  you send, so none starts switched on in Settings › Models. Like OpenCode's, they're for agents only.
+- **Every step asks Chief.** Chief starts Cline with auto-approve off, turns it off again in every
+  session, and stops the agent unless Cline confirms it's off. A step that does several things (Cline
+  can read several files or run several commands in one) is asked about part by part, and runs only if
+  every part is allowed. When a step is refused Cline carries on without it, and the agent's report
+  ends with a note saying which step it was.
+- **No sub-agents, questions or skills.** Cline's sub-agents and teams would run steps Chief never
+  sees, and no one is there to answer a question, so Chief always refuses those.
+- **No hooks or plugins.** Cline runs hooks and plugins from a project's `.cline`, `.clinerules` and
+  `.agents` folders (and the folders above it) and from `~/Documents/Cline` without asking, and has no
+  setting to stop that. So Chief doesn't start Cline where there are any, and never lets an agent write
+  them.
+- **Nothing left running.** Cline normally starts a background server that outlives the agent; Chief
+  runs it so sessions stay inside the agent's own program, which stops with the turn.
+- **What they can't do:** no connectors, no browser. **Cost:** none.
+
+The pinned version and how Cline's steps read in Chief's terms are in `shared/cline.ts`;
+`server/cline.ts` sets it up and holds the folder checks. Tests: `server/cline.test.ts`.
+
 ## How it works
 
 <img src="docs/images/how-chief-works.gif" width="640" alt="How Chief works, step by step: you ask Chief; it recalls its notes; it briefs a worker (Claude Code, Codex, a local model or OpenRouter); a risky step waits for your OK; changes in your apps wait for your OK; when one subscription runs out the work moves to another; the worker reports back; and the job is graded and saved on your Mac">
@@ -507,7 +537,7 @@ Below the list, **Defaults** answers two questions in separate blocks:
 - **Chief, your manager:** what runs Chief itself. **Agents, who do the work:** where new agents go
   unless Chief or you pick another provider for a job, and how many work at once.
 - **Each choice says what it means:** what it costs (your Claude or ChatGPT subscription, free on this
-  Mac, pay per use, or free but weaker for OpenCode) and whether it's ready now, in the same words as
+  Mac, pay per use, or free but weaker for OpenCode and Cline) and whether it's ready now, in the same words as
   the sidebar. A choice that isn't ready can still be picked; the summary says what to fix.
 - **The model sits under the chosen provider.** Local and pay-per-use providers have one model for
   Chief and agents alike, and say so. The models other providers use when Chief puts one job there
@@ -532,18 +562,19 @@ Every job an agent finishes gets a grade, good or bad. Chief keeps a track recor
 
 ## Getting a model ready
 
-Settings › AI accounts lists Claude, Codex, local models, OpenRouter, Stav and OpenCode. One that isn't ready shows a
+Settings › AI accounts lists Claude, Codex, local models, OpenRouter, Stav, OpenCode and Cline. One that isn't ready shows a
 button for its next step instead of a command to copy:
 - **Claude or Codex:** **Install**, **Update** or **Sign in** opens Terminal with the official
   command, and the row turns green when it's done.
 - **Local models:** **Get LM Studio** opens lmstudio.ai. Once it's installed, the row says to
   download a model in it; Chief finds it.
 - **OpenRouter or Stav:** **Add a key** jumps to its section below.
-- **OpenCode:** **Set up** downloads OpenCode's program into Chief's folder (once).
+- **OpenCode or Cline:** **Set up** downloads its program into Chief's folder (once). Cline then
+  shows **Sign in**, with a code to enter on Cline's sign-in page.
 
 ## Pausing a model
 
-Settings › AI accounts has a **Pause** button on each provider that's ready (Claude, Codex, local, OpenRouter, Stav). Pausing doesn't sign anything out. Chief just stops giving it new work:
+Settings › AI accounts has a **Pause** button on each provider that's ready (Claude, Codex, local, OpenRouter, Stav, OpenCode, Cline). Pausing doesn't sign anything out. Chief just stops giving it new work:
 - **Agents already running on it** finish their current step.
 - **New work, and follow-ups** for its agents, go to the other cloud provider. This happens even if fallback is set to "wait", since a pause doesn't end by itself.
 - **If Chief itself runs on it,** Chief moves too, taking the recent chat.
@@ -943,8 +974,9 @@ The screen lists what goes and what stays, with sizes, before anything happens, 
 | `shared/models.ts` | Each provider's model list and which models are switched on (with `server/models.test.ts`) |
 | `shared/hosted.ts`, `server/hosted.ts`, `src/HostedSetup.tsx` | Pay-per-use providers (OpenRouter, Stav): their addresses, keys, credit, model lists and prices (with `server/hosted.test.ts`) |
 | `shared/modelDefaults.ts`, `src/ModelDefaults.tsx` | Settings › Models › Defaults: what runs Chief and its agents, what each costs, and the summary in words (with `server/modelDefaults.test.ts`) |
-| `shared/acp.ts`, `server/acp.ts` | Agents over the Agent Client Protocol: which agents run this way, starting and stopping their program, each step through Chief's approvals, their health and model lists, setting one up (with `server/acp.test.ts`) |
+| `shared/acp.ts`, `server/acp.ts`, `server/acpInstall.ts` | Agents over the Agent Client Protocol: which agents run this way, starting and stopping their program, each step through Chief's approvals, their health and model lists, setting one up and signing in (with `server/acp.test.ts`) |
 | `shared/opencode.ts`, `server/opencode.ts` | OpenCode, the first of those agents: the pinned version, each free model's terms, its tool names, setting it up and the settings it runs with (with `server/opencode.test.ts`) |
+| `shared/cline.ts`, `server/cline.ts` | Cline: the pinned version, which models are free, its steps in Chief's terms, the sign-in code, and the hooks and plugins checks (with `server/cline.test.ts`) |
 | `shared/sidebarStatus.ts`, `src/SidebarProviders.tsx` | What the sidebar says about each provider, with one line for the AI gateways (with `server/sidebarStatus.test.ts`) |
 | `server/search.ts` | Web search for local agents (DuckDuckGo or Brave), with `search.test.ts` |
 | `server/notebook.ts` | Project notebooks (NOTEBOOK.md): decisions, facts, shipped, flags; with `notebook.test.ts` |

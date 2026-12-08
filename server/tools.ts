@@ -1,6 +1,6 @@
 // The PM's toolset, served over MCP (streamable HTTP, JSON responses) to whichever CLI is running the PM.
 import { ALL_PROVIDERS, PROVIDER_LABEL, enabledModels, modelState, validModelId } from '../shared/models.ts';
-import { isAcpId } from '../shared/acp.ts';
+import { ACP_IDS, ACP_INFO, isAcpId } from '../shared/acp.ts';
 import { isHostedId } from '../shared/hosted.ts';
 import fs from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -227,8 +227,7 @@ export const tools: Record<string, Tool> = {
       provider: {
         type: 'string',
         enum: ALL_PROVIDERS,
-        description:
-          'What runs it: the Claude or OpenAI subscription, a local model on this computer, OpenRouter or Stav (pay per use from the user’s credit: only when the user asks for it or for a model only it has, and only if it is set up), or opencode (OpenCode’s free models: no cost, weaker than Claude or Codex, files, commands and reading web pages only; good for simple jobs or when the user asks for it). Omit for the default.',
+        description: `What runs it: the Claude or OpenAI subscription, a local model on this computer, OpenRouter or Stav (pay per use from the user’s credit: only when the user asks for it or for a model only it has, and only if it is set up), or ${ACP_IDS.map((id) => `${id} (${ACP_INFO[id].forChief})`).join(' or ')}: free, weaker than Claude or Codex, files, commands and reading web pages only; good for simple jobs or when the user asks for one. Omit for the default.`,
       },
       model: str('Optional model for this agent. Only the models listed under "models on" in your snapshot for that provider; omit for the provider’s default.'),
       why_model: str(

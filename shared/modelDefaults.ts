@@ -10,7 +10,7 @@ import { providerStatus } from './sidebarStatus';
 export type Role = 'pm' | 'worker';
 type App = Pick<AppState, 'health' | 'limits' | 'settings' | 'usage' | 'openrouter' | 'stav'>;
 
-export const NAME: Record<RealProvider, string> = { ...PROVIDER_LABEL, local: 'Local model', opencode: 'OpenCode free models' };
+export const NAME: Record<RealProvider, string> = { ...PROVIDER_LABEL, local: 'Local model', opencode: 'OpenCode free models', cline: 'Cline free models' };
 
 /** What running on it costs, in a few words. */
 export const COST: Record<RealProvider, string> = {
@@ -20,10 +20,11 @@ export const COST: Record<RealProvider, string> = {
   openrouter: 'Pay per use from your credit',
   stav: 'Pay per use from your credit',
   opencode: 'Free, weaker',
+  cline: 'Free with a Cline account, weaker',
 };
 
 /** The providers offered for Chief or for agents. A pay-per-use one only once it has a key (or while
- *  something points at it); OpenCode only for agents, once it's set up. */
+ *  something points at it); ACP agents (OpenCode, Cline) only for agents, once they're set up. */
 export function choices(app: App, s: Settings, role: Role): RealProvider[] {
   const uses = (p: RealProvider) => s.pmProvider === p || s.defaultWorkerProvider === p;
   const list: RealProvider[] = ['claude', 'codex', 'local', ...HOSTED_IDS.filter((id) => !!app[id] || uses(id))];
