@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Plus, RefreshCw, Search, X } from 'lucide-react';
 import type { AppState, RealProvider, Settings } from '../shared/types';
 import { ALL_PROVIDERS, PROVIDER_LABEL, catalog, isOn } from '../shared/models';
-import { isAcpId } from '../shared/acp';
+import { ACP_INFO, isAcpId } from '../shared/acp';
 import { HOSTED, HOSTED_IDS, isHostedId } from '../shared/hosted';
 import { api } from './store';
 
@@ -170,12 +170,7 @@ export function ModelPicker({ app, prefs, onChange }: { app: AppState; prefs: Pr
       )}
       {note && <p className="hint">{note}</p>}
       {tab === 'claude' && <p className="hint">Claude Code can’t list its models, so Chief keeps this list. Short names like opus and sonnet always mean the newest version.</p>}
-      {tab === 'opencode' && all.length > 0 && (
-        <p className="hint">
-          OpenCode’s free models, for agents. Each one says what its provider does with what you send: only the ones that keep nothing are on until you switch others on. They’re free for a limited
-          time, so the list changes.
-        </p>
-      )}
+      {isAcpId(tab) && all.length > 0 && <p className="hint">{ACP_INFO[tab].modelsNote}</p>}
       {isHostedId(tab) && app[tab] && (
         <p className="hint">
           Every {HOSTED[tab].name} model that can use tools{tab === 'stav' ? ' and that your workspace allows' : ''}, with its price. Switch on only the few you want Chief to use; each request spends

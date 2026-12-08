@@ -34,13 +34,22 @@ export const CLAUDE_MODELS: ModelInfo[] = [
 
 /** Each provider's name, the one list of them. A screen that words one differently ("the local
  *  model") spreads this and overrides only that one, so a new provider is named here once. */
-export const PROVIDER_LABEL: Record<Provider, string> = { claude: 'Claude', codex: 'Codex', local: 'Local', openrouter: 'OpenRouter', stav: 'Stav', opencode: 'OpenCode', mock: 'Demo' };
+export const PROVIDER_LABEL: Record<Provider, string> = {
+  claude: 'Claude',
+  codex: 'Codex',
+  local: 'Local',
+  openrouter: 'OpenRouter',
+  stav: 'Stav',
+  opencode: 'OpenCode',
+  cline: 'Cline',
+  mock: 'Demo',
+};
 export const ALL_PROVIDERS: RealProvider[] = ['claude', 'codex', 'local', ...HOSTED_IDS, ...ACP_IDS];
 
 /** The Settings field that holds each hosted provider's chosen model. */
 export const HOSTED_MODEL_SETTING: Record<HostedId, 'openrouterModel' | 'stavModel'> = { openrouter: 'openrouterModel', stav: 'stavModel' };
 /** The Settings field that holds each ACP agent's chosen model. */
-export const ACP_MODEL_SETTING: Record<AcpId, 'opencodeModel'> = { opencode: 'opencodeModel' };
+export const ACP_MODEL_SETTING: Record<AcpId, 'opencodeModel' | 'clineModel'> = { opencode: 'opencodeModel', cline: 'clineModel' };
 
 /** A model id that's safe to hand a command line: no spaces, and not starting with "-", which a CLI
  *  would read as an option of its own. */
@@ -63,9 +72,10 @@ export function catalog(p: RealProvider, prefs: ModelPrefs | undefined, health: 
       ? CLAUDE_MODELS
       : p === 'codex'
         ? (h?.catalog ?? []).map((m) => ({ ...m, defaultOn: !OLD.test(m.note ?? '') }))
-        : p === 'opencode'
-          ? // Free models: on only when their provider keeps nothing you send, until the user decides.
-            (h?.catalog ?? []).map((m) => ({ ...m, defaultOn: freeTerms(m.id).keepsNothing }))
+        : isAcpId(p)
+          ? // Free models: on only when their provider is known to keep nothing you send (OpenCode
+            // says which; Cline doesn't), until the user decides.
+            (h?.catalog ?? []).map((m) => ({ ...m, defaultOn: p === 'opencode' && freeTerms(m.id).keepsNothing }))
           : isHostedId(p)
             ? // Many models, each costing credit: the user switches on the ones they want. Only priced
               // ones: Chief counts what each turn costs from the price.

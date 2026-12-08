@@ -5,9 +5,46 @@
 
 /** The agents Chief runs over ACP. Each is a provider of its own (its limits, models, health), runs
  *  agents only, never Chief itself, and asks Chief about every step (server/acp.ts). */
-export type AcpId = 'opencode';
-export const ACP_IDS: AcpId[] = ['opencode'];
+export type AcpId = 'opencode' | 'cline';
+export const ACP_IDS: AcpId[] = ['opencode', 'cline'];
 export const isAcpId = (p: unknown): p is AcpId => ACP_IDS.includes(p as AcpId);
+
+/** What the screens say about each agent (the server side of each is in server/<id>.ts). */
+/** blurb: Settings before setup. forChief: how Chief's own instructions describe it. */
+export const ACP_INFO: Record<AcpId, { blurb: string; download: string; signIn: boolean; modelsNote: string; forChief: string }> = {
+  opencode: {
+    blurb: 'Free models for agents, no account needed. Some may keep what you send: Settings › Models says which.',
+    download: 'about 225 MB',
+    signIn: false,
+    forChief: 'OpenCode’s free models, no account',
+    modelsNote:
+      'OpenCode’s free models, for agents. Each one says what its provider does with what you send: only the ones that keep nothing are on until you switch others on. They’re free for a limited time, so the list changes.',
+  },
+  cline: {
+    blurb: 'Free models for agents, with a free Cline account. Only Cline’s free models are offered: Chief never uses its paid ones.',
+    download: 'about 130 MB',
+    signIn: true,
+    forChief: 'Cline’s free models, with the user’s free Cline account',
+    modelsNote:
+      'Cline’s free models, for agents. Cline doesn’t say what each model’s provider keeps of what you send, so all are off until you switch one on. Free models have limits, and the list changes.',
+  },
+};
+
+/** A step as Chief's rules see it (Claude Code's tool names and inputs). */
+export interface ChiefStep {
+  tool: string;
+  input: Record<string, unknown>;
+}
+
+/** An agent's tool call in Chief's terms: what's shown, and, when one call does several things
+ *  (reads three files, runs two commands, a patch touching two files), each of them as a part.
+ *  Every part must be allowed. `fixed` decides it whatever the rules say: allow for a step that
+ *  does nothing (finishing the turn), refuse for one Chief never allows (starting sub-agents, whose
+ *  own steps wouldn't come back to Chief). */
+export interface ChiefCall extends ChiefStep {
+  parts?: ChiefStep[];
+  fixed?: 'allow' | 'refuse';
+}
 
 /** A tool call, as ACP describes it. */
 export interface AcpToolCall {
@@ -19,9 +56,13 @@ export interface AcpToolCall {
   locations?: { path?: string }[];
 }
 
-/** The text of a tool call's result, as ACP sends it. */
-function resultText(content: unknown): string {
-  if (!Array.isArray(content)) return '';
+/** The text of a tool call's result, as ACP sends it: its content, else the raw output (Cline). */
+function resultText(content: unknown, raw?: unknown): string {
+  if (!Array.isArray(content) || !content.length) {
+    const r: any = raw;
+    const t = typeof r === 'string' ? r : r && typeof r === 'object' ? (r.result ?? r.error ?? r.output ?? JSON.stringify(r)) : '';
+    return String(t ?? '').slice(0, 20_000);
+  }
   return content
     .map((c: any) => (c?.type === 'content' ? c.content?.text : c?.type === 'diff' ? `Changed ${c.path}` : c?.type === 'terminal' ? '' : c?.text))
     .filter((x) => typeof x === 'string' && x)
@@ -50,7 +91,7 @@ export interface AcpState {
   /** Each step's tool name: OpenCode gives it when it announces the step, not in every update. */
   names: Map<string, string>;
   /** The agent's tool calls in Chief's terms (OpenCode: chiefTool in shared/opencode.ts). */
-  toChief: (t: AcpToolCall) => { tool: string; input: Record<string, unknown> };
+  toChief: (t: AcpToolCall) => ChiefCall;
 }
 export const acpState = (toChief: AcpState['toChief']): AcpState => ({ text: '', thinking: '', last: '', shown: new Set(), finished: new Set(), names: new Map(), toChief });
 
@@ -98,7 +139,7 @@ export function readUpdate(u: any, emit: (e: AcpEvent) => void, st: AcpState) {
       }
       if (done && st.shown.has(id) && !st.finished.has(id)) {
         st.finished.add(id);
-        emit({ kind: 'tool_result', toolId: id, output: resultText(u.content) || (u.status === 'failed' ? 'Failed' : 'Done'), isError: u.status === 'failed' });
+        emit({ kind: 'tool_result', toolId: id, output: resultText(u.content, u.rawOutput) || (u.status === 'failed' ? 'Failed' : 'Done'), isError: u.status === 'failed' });
       }
       return;
     }

@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Download, ExternalLink, KeyRound, Terminal } from 'lucide-react';
 import type { AppState, ProviderHealth, RealProvider, Settings } from '../shared/types';
-import { ALL_PROVIDERS } from '../shared/models';
+import { ALL_PROVIDERS, PROVIDER_LABEL } from '../shared/models';
+import { ACP_INFO, isAcpId, type AcpId } from '../shared/acp';
 import { api } from './store';
 import { usageText, windowsFor } from '../shared/usage';
 
@@ -13,6 +14,7 @@ const NAMES: Record<Kind, string> = {
   openrouter: 'OpenRouter (pay per use)',
   stav: 'Stav (pay per use)',
   opencode: 'OpenCode (free models)',
+  cline: 'Cline (free models)',
 };
 
 const fmtTime = (t: number) => {
@@ -81,7 +83,7 @@ export function ProviderRows({ app, s, save }: { app: AppState; s: Settings; sav
 /** What to do to get one that isn't ready going. */
 function NextStep({ kind, h, mock }: { kind: Kind; h: ProviderHealth; mock: boolean }) {
   if (kind === 'claude' || kind === 'codex') return <TerminalStep kind={kind} h={h} mock={mock} />;
-  if (kind === 'opencode') return <OpenCodeStep h={h} mock={mock} />;
+  if (isAcpId(kind)) return <AcpStep id={kind} h={h} mock={mock} />;
   if (kind === 'local')
     return (
       <span className="provider-next">
@@ -179,27 +181,61 @@ function StopLocal({ app, h }: { app: AppState; h: ProviderHealth }) {
   );
 }
 
-/** OpenCode: free models with no account. Set up downloads Chief's pinned copy of OpenCode (once). */
-function OpenCodeStep({ h, mock }: { h: ProviderHealth; mock: boolean }) {
-  const [busy, setBusy] = useState(false);
+/** OpenCode, Cline: Set up downloads Chief's pinned copy (once) into Chief's folder. One that needs an
+ *  account then shows Sign in, which gives a code to enter on the agent's own sign-in page. */
+function AcpStep({ id, h, mock }: { id: AcpId; h: ProviderHealth; mock: boolean }) {
+  const info = ACP_INFO[id];
+  const name = PROVIDER_LABEL[id];
+  const [busy, setBusy] = useState<'' | 'setup' | 'signin'>('');
   const [err, setErr] = useState('');
-  const setUp = async () => {
-    setBusy(true);
+  const [code, setCode] = useState<{ code: string; url: string } | null>(null);
+  useEffect(() => {
+    if (!code) return;
+    const t = setInterval(() => void fetch('/api/health?quick=1', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }), 4000);
+    return () => clearInterval(t);
+  }, [code]);
+  useEffect(() => setCode(null), [h.needsSignIn]);
+  const call = async (what: 'setup' | 'signin') => {
+    setBusy(what);
     setErr('');
     try {
-      await api('POST', '/acp/opencode/setup', {});
+      const r = await api('POST', `/acp/${id}/${what}`, {});
+      if (what === 'signin') setCode(r);
     } catch (e: any) {
       setErr(e.message);
     }
-    setBusy(false);
+    setBusy('');
   };
+  if (h.installed && h.needsSignIn)
+    return (
+      <span className="provider-next">
+        <span className="provider-detail">
+          {err ||
+            (code ? (
+              <>
+                Enter <code>{code.code}</code> on{' '}
+                <a href={code.url} target="_blank" rel="noreferrer">
+                  {name}’s sign-in page
+                </a>
+                ; this turns green when it’s done.
+              </>
+            ) : busy ? (
+              `Asking ${name} for a sign-in code…`
+            ) : (
+              'Not signed in'
+            ))}
+        </span>
+        {!code && (
+          <button className="btn small primary" disabled={!!busy || mock} onClick={() => call('signin')} title={`Gives you a code to enter on ${name}’s sign-in page`}>
+            <KeyRound size={12} /> Sign in
+          </button>
+        )}
+      </span>
+    );
   return (
     <span className="provider-next">
-      <span className="provider-detail">
-        {err ||
-          (busy ? 'Downloading OpenCode (about 225 MB, once)…' : h.installed ? h.detail : 'Free models for agents, no account needed. Some may keep what you send: Settings › Models says which.')}
-      </span>
-      <button className="btn small primary" disabled={busy || mock} onClick={setUp} title="Downloads OpenCode into Chief’s folder. Nothing else on this Mac changes.">
+      <span className="provider-detail">{err || (busy ? `Downloading ${name} (${info.download}, once)…` : h.installed ? h.detail : info.blurb)}</span>
+      <button className="btn small primary" disabled={!!busy || mock} onClick={() => call('setup')} title={`Downloads ${name} into Chief’s folder. Nothing else on this Mac changes.`}>
         <Download size={12} /> {h.installed ? 'Set up again' : 'Set up'}
       </button>
     </span>

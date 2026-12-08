@@ -7,13 +7,13 @@
 // OpenCode allows everything by default; here every step asks (opencodeConfig) and the project
 // folder's own OpenCode settings and plugins are switched off, so Chief's rules decide each step. It
 // keeps its database and caches in Chief's folder, not the user's home.
-import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { OPENCODE_VERSION, chiefTool, modelsFrom, opencodeConfig } from '../shared/opencode.ts';
 import type { AcpAgent } from './acp.ts';
 import { HOME } from './store.ts';
 import { workerEnv } from './workerEnv.ts';
+import { npmInstall } from './acpInstall.ts';
 
 const ROOT = path.join(HOME, 'opencode');
 const PKG_DIR = path.join(ROOT, OPENCODE_VERSION);
@@ -47,35 +47,7 @@ export function opencodeEnv(from: NodeJS.ProcessEnv = process.env): NodeJS.Proce
   };
 }
 
-// ---- Installing: npm, from the Node Chief runs on, into Chief's folder. Only the program for this
-// Mac is fetched (npm skips the other platforms' packages), and no install scripts run.
-let installing: Promise<string> | null = null;
-export function installOpenCode(): Promise<string> {
-  installing ??= new Promise<string>((resolve, reject) => {
-    fs.mkdirSync(PKG_DIR, { recursive: true });
-    fs.writeFileSync(path.join(PKG_DIR, 'package.json'), JSON.stringify({ name: 'chief-opencode', private: true }));
-    const nodeDir = path.dirname(process.execPath);
-    const env = { ...workerEnv([]), PATH: `${nodeDir}:${process.env.PATH ?? '/usr/bin:/bin'}` };
-    execFile(
-      'npm',
-      ['install', '--ignore-scripts', '--no-audit', '--no-fund', '--save-exact', `@opencode/cli@${OPENCODE_VERSION}`],
-      { cwd: PKG_DIR, env, timeout: 600_000, maxBuffer: 4 << 20 },
-      (err, _out, errOut) => {
-        const bin = opencodeBin();
-        if (err || !bin)
-          return reject(
-            new Error(
-              `Couldn’t download OpenCode: ${String(errOut || err?.message || 'not found after installing')
-                .trim()
-                .slice(-400)}`,
-            ),
-          );
-        resolve(bin);
-      },
-    );
-  }).finally(() => (installing = null));
-  return installing;
-}
+export const installOpenCode = () => npmInstall('OpenCode', PKG_DIR, `@opencode/cli@${OPENCODE_VERSION}`, opencodeBin);
 
 export const OPENCODE: AcpAgent = {
   id: 'opencode',

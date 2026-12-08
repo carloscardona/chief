@@ -89,6 +89,7 @@ const defaultSettings: Settings = {
   openrouterModel: '',
   stavModel: '',
   opencodeModel: '',
+  clineModel: '',
   autonomy: 'auto',
   notifications: 'scheduled',
   phoneNotifications: 'scheduled',

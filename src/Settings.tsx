@@ -15,7 +15,7 @@ import { BrowserSettings } from './BrowserSettings';
 import { ConnectorSettings } from './Connectors';
 import { SettingsFooter } from './SettingsFooter';
 import { PastJobsSettings, pastJobsChanges } from './PastJobs';
-import { ALL_PROVIDERS, PROVIDER_LABEL, catalog, isOn } from '../shared/models';
+import { ACP_MODEL_SETTING, ALL_PROVIDERS, PROVIDER_LABEL, catalog, isOn } from '../shared/models';
 
 export const AUTONOMY: { id: Settings['autonomy']; title: string; body: string }[] = [
   {
@@ -55,7 +55,7 @@ const LABEL: Partial<Record<keyof Settings, string>> = {
   claudeWorkerModel: 'Claude agent model',
   codexWorkerModel: 'Codex agent model',
   localModel: 'Local model',
-  opencodeModel: 'OpenCode model',
+  ...Object.fromEntries(Object.entries(ACP_MODEL_SETTING).map(([id, k]) => [k, `${(PROVIDER_LABEL as Record<string, string>)[id]} model`])),
   localBaseUrl: 'LM Studio server',
   localSearch: 'Web search for local agents',
   resumeAfterRestart: 'Resume agents after a restart',
@@ -97,7 +97,7 @@ const SECTION_OF: Partial<Record<keyof Settings, Section>> = {
   checkUpdates: 'general',
 };
 function show(k: keyof Settings, v: unknown): string {
-  if (v === '' || v == null) return k === 'localModel' || k === 'opencodeModel' ? 'Auto' : 'CLI default';
+  if (v === '' || v == null) return k === 'localModel' || (Object.values(ACP_MODEL_SETTING) as string[]).includes(k) ? 'Auto' : 'CLI default';
   if (typeof v === 'boolean') return v ? 'On' : 'Off';
   const named: Record<string, string> = {
     claude: 'Claude',

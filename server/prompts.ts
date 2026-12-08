@@ -1,4 +1,4 @@
-import { isAcpId } from '../shared/acp.ts';
+import { ACP_IDS, ACP_INFO, isAcpId } from '../shared/acp.ts';
 import { ACP } from './acp.ts';
 import { ALL_PROVIDERS, enabledModels } from '../shared/models.ts';
 import { HOSTED, HOSTED_IDS, isHostedId, type HostedId } from '../shared/hosted.ts';
@@ -237,7 +237,7 @@ export function snapshot(state: AppState): string {
   };
   const localModel = state.settings.localModel || h.local.models?.[0];
   lines.push(
-    `providers: claude ${ready('claude')}, codex ${ready('codex')}, local ${ready('local')}${localModel ? ` (model ${localModel})` : ''}, ${HOSTED_IDS.map((id) => `${id} ${ready(id)}${hostedLine(state, id)}`).join(', ')}, opencode ${ready('opencode')} (OpenCode's free models, for agents only: no cost, weaker, no connectors or browser); web search for local and hosted (${HOSTED_IDS.join(', ')}) agents: ${state.settings.localSearch ?? 'duckduckgo'}${(state.settings.localSearch ?? 'duckduckgo') === 'duckduckgo' && searchBlockedUntil() ? ` (UNAVAILABLE until ${new Date(searchBlockedUntil()).toLocaleTimeString()}: DuckDuckGo is refusing searches; don't give search work to local agents until then)` : ''}; default worker provider: ${state.settings.defaultWorkerProvider}`,
+    `providers: claude ${ready('claude')}, codex ${ready('codex')}, local ${ready('local')}${localModel ? ` (model ${localModel})` : ''}, ${HOSTED_IDS.map((id) => `${id} ${ready(id)}${hostedLine(state, id)}`).join(', ')}, ${ACP_IDS.map((id) => `${id} ${ready(id)} (${ACP_INFO[id].forChief}; for agents only: no cost, weaker, no connectors or browser)`).join(', ')}; web search for local and hosted (${HOSTED_IDS.join(', ')}) agents: ${state.settings.localSearch ?? 'duckduckgo'}${(state.settings.localSearch ?? 'duckduckgo') === 'duckduckgo' && searchBlockedUntil() ? ` (UNAVAILABLE until ${new Date(searchBlockedUntil()).toLocaleTimeString()}: DuckDuckGo is refusing searches; don't give search work to local agents until then)` : ''}; default worker provider: ${state.settings.defaultWorkerProvider}`,
   );
   lines.push(
     `models on (pick only these for spawn_agent's model): ${ALL_PROVIDERS.map(
