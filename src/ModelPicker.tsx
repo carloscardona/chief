@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { Plus, RefreshCw, Search, X } from 'lucide-react';
 import type { AppState, RealProvider, Settings } from '../shared/types';
-import { PROVIDER_LABEL, catalog, isOn } from '../shared/models';
+import { ALL_PROVIDERS, PROVIDER_LABEL, catalog, isOn } from '../shared/models';
+import { isAcpId } from '../shared/acp';
 import { HOSTED, HOSTED_IDS, isHostedId } from '../shared/hosted';
 import { api } from './store';
 
 type Prefs = Settings['models'];
-const TABS: RealProvider[] = ['claude', 'codex', 'local', ...HOSTED_IDS, 'opencode'];
+const TABS: RealProvider[] = ALL_PROVIDERS;
 
 /** Settings › Models: every model each provider offers, with a switch. Only models switched on are
  *  offered as defaults and to Chief. Changes go into the section's draft, like the rest of it. */
@@ -70,10 +71,10 @@ export function ModelPicker({ app, prefs, onChange }: { app: AppState; prefs: Pr
         : 'Codex isn’t installed.'
       : tab === 'local'
         ? 'LM Studio has no chat models, or isn’t reachable. Download one in LM Studio, then Refresh models.'
-        : tab === 'opencode'
-          ? app.health.opencode?.installed
-            ? 'OpenCode didn’t list its free models. Press Refresh models to try again.'
-            : 'OpenCode isn’t set up. Set it up in AI accounts.'
+        : isAcpId(tab)
+          ? app.health[tab]?.installed
+            ? `${PROVIDER_LABEL[tab]} didn’t list its models. Press Refresh models to try again.`
+            : `${PROVIDER_LABEL[tab]} isn’t set up. Set it up in AI accounts.`
           : isHostedId(tab)
             ? app[tab]
               ? `${HOSTED[tab].name}’s model list hasn’t loaded. Press Refresh models.`
@@ -129,7 +130,7 @@ export function ModelPicker({ app, prefs, onChange }: { app: AppState; prefs: Pr
                 {m.note && <small className="muted mp-note">{m.note}</small>}
                 {t && <small className={`mp-test ${t === 'running' ? '' : t.ok ? 'ok' : 'bad'}`}>{t === 'running' ? 'Testing…' : t.ok ? `Works: “${t.message}”` : `Didn’t work: ${t.message}`}</small>}
               </div>
-              {tab !== 'local' && tab !== 'opencode' && (
+              {tab !== 'local' && !isAcpId(tab) && (
                 <button
                   className="btn ghost small"
                   disabled={t === 'running' || (isHostedId(tab) && !app[tab])}

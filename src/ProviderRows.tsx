@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Download, ExternalLink, KeyRound, Terminal } from 'lucide-react';
-import type { AppState, ProviderHealth, Settings } from '../shared/types';
-import { HOSTED_IDS } from '../shared/hosted';
+import type { AppState, ProviderHealth, RealProvider, Settings } from '../shared/types';
+import { ALL_PROVIDERS } from '../shared/models';
 import { api } from './store';
 import { usageText, windowsFor } from '../shared/usage';
 
-type Kind = 'claude' | 'codex' | 'local' | 'openrouter' | 'stav' | 'opencode';
+type Kind = RealProvider;
 const NAMES: Record<Kind, string> = {
   claude: 'Claude (Claude Code)',
   codex: 'OpenAI (Codex)',
@@ -31,7 +31,7 @@ function Detail({ text, ok }: { text: string; ok: boolean }) {
 export function ProviderRows({ app, s, save }: { app: AppState; s: Settings; save: (b: Partial<Settings>) => void }) {
   return (
     <div className="providers">
-      {(['claude', 'codex', 'local', ...HOSTED_IDS, 'opencode'] as const).map((k) => {
+      {ALL_PROVIDERS.map((k) => {
         // A server older than this screen doesn't report every provider yet.
         const h = app.health[k] ?? { installed: false, loggedIn: false, version: '', detail: 'Restart Chief to use this' };
         const lim = app.limits?.[k];
@@ -187,7 +187,7 @@ function OpenCodeStep({ h, mock }: { h: ProviderHealth; mock: boolean }) {
     setBusy(true);
     setErr('');
     try {
-      await api('POST', '/opencode/setup', {});
+      await api('POST', '/acp/opencode/setup', {});
     } catch (e: any) {
       setErr(e.message);
     }

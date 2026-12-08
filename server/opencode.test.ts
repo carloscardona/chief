@@ -17,9 +17,12 @@ const t = (label: string, good: boolean, got?: unknown) => {
   console.log(good ? 'ok  ' : 'FAIL', label, got === undefined ? '' : `→ ${typeof got === 'string' ? got : JSON.stringify(got)}`);
 };
 
-const { opencodeConfig, chiefTool, readUpdate, acpState, flushText, modelsFrom, freeTerms } = await import('../shared/opencode.ts');
+const { opencodeConfig, chiefTool, modelsFrom, freeTerms } = await import('../shared/opencode.ts');
+const { readUpdate, acpState, flushText } = await import('../shared/acp.ts');
 const { catalog, enabledModels, emptyModelPrefs } = await import('../shared/models.ts');
-const { opencodeEnv, allowedUnasked, firstMessage, runOpenCodeTurn } = await import('./opencode.ts');
+const { opencodeEnv, OPENCODE } = await import('./opencode.ts');
+const { allowedUnasked, firstMessage, runAcpTurn } = await import('./acp.ts');
+const runOpenCodeTurn = (o: Parameters<typeof runAcpTurn>[1]) => runAcpTurn(OPENCODE, o);
 
 // ---- The settings OpenCode runs with.
 const cfg = opencodeConfig();
@@ -45,7 +48,7 @@ t('a tool Chief doesn’t know keeps its name (and the rules ask about it)', chi
 
 // ---- Its messages as Chief's events.
 const seen: any[] = [];
-const st = acpState();
+const st = acpState(chiefTool);
 const up = (u: any) => readUpdate(u, (e) => seen.push(e), st);
 up({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'Hmm.' } });
 up({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Writing ' } });

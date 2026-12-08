@@ -13,7 +13,8 @@ import { validModelId } from '../shared/models.ts';
 import { runMockTurn } from './mock.ts';
 import { MIN_CONTEXT, downloadedModels, hasLms, isLocalLmStudio, serverModels } from './lmstudio.ts';
 import { runQuickTurn } from './quick.ts';
-import { openCodeHealth, runOpenCodeTurn, stopAllOpenCode } from './opencode.ts';
+import { ACP, acpHealth, runAcpTurn, stopAllAcp } from './acp.ts';
+import { ACP_IDS, isAcpId, type AcpId } from '../shared/acp.ts';
 import { HOSTED, HOSTED_IDS, isHostedId, type HostedId, type HostedModel, type Usage } from '../shared/hosted.ts';
 
 /** Provider-neutral stream of what an agent is doing. */
@@ -506,7 +507,7 @@ export function killAll() {
     quitting.push(...groups);
     signalGroups(groups, 'SIGTERM');
   }
-  stopAllOpenCode();
+  stopAllAcp();
 }
 
 /** Chief is quitting: anything that ignored SIGTERM is killed now. */
@@ -514,7 +515,7 @@ export function killAllNow() {
   for (const c of live) quitting.push(...groupsFor(c));
   signalGroups([...new Set(quitting)], 'SIGKILL');
   quitting = [];
-  stopAllOpenCode('SIGKILL');
+  stopAllAcp('SIGKILL');
 }
 
 /** The top-level `model = "…"` in Codex's config.toml (before any [section]), if set. */
@@ -551,7 +552,7 @@ export const debugLine = (role: string, line: string) => `[chief] ${role} ← ${
 export function runTurn(o: TurnOpts): TurnHandle {
   if (o.provider === 'mock') return runMockTurn(o);
   if (o.quick) return runQuickTurn({ ...o, json: o.quick.json });
-  if (o.provider === 'opencode') return runOpenCodeTurn(o);
+  if (isAcpId(o.provider)) return runAcpTurn(ACP[o.provider], o);
 
   const viaClaude = o.provider === 'claude' || o.provider === 'local' || isHosted(o.provider);
   const bin = viaClaude ? 'claude' : 'codex';
@@ -869,14 +870,14 @@ export async function checkHealth(
   refreshModels = false,
   hosted: Partial<Record<HostedId, { hasKey: boolean; models: HostedModel[] }>> = {},
 ): Promise<Record<RealProvider, ProviderHealth>> {
-  const [cv, ca, xv, xa, local, codexCatalog, opencode] = await Promise.all([
+  const [cv, ca, xv, xa, local, codexCatalog, acp] = await Promise.all([
     sh('claude', ['--version']),
     sh('claude', ['auth', 'status']),
     sh('codex', ['--version']),
     sh('codex', ['login', 'status']),
     localHealth(localBaseUrl),
     codexModels(refreshModels),
-    openCodeHealth(refreshModels),
+    Promise.all(ACP_IDS.map((id) => acpHealth(ACP[id], refreshModels))),
   ]);
 
   let claudeIn = false;
@@ -928,7 +929,7 @@ export async function checkHealth(
       outdated: claudeOld || slimBroken || undefined,
       detail: cv.missing ? 'Needs the Claude Code CLI, which runs local models too' : claudeOld ? `Local models run through Claude Code: ${claudeOld}` : slimBroken || local.detail,
     },
-    opencode,
+    ...(Object.fromEntries(ACP_IDS.map((id, i) => [id, acp[i]])) as Record<AcpId, ProviderHealth>),
     ...(Object.fromEntries(HOSTED_IDS.map((id) => [id, hostedHealth(id, hosted[id]?.hasKey ?? false, hosted[id]?.models ?? [], !cv.missing, claudeOld || slimBroken)])) as Record<
       HostedId,
       ProviderHealth

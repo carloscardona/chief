@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
-import type { Agent, AgentEvent, AppState, Outcome, Settings, SpendEntry } from '../shared/types.ts';
+import type { Agent, AgentEvent, AppState, Outcome, ProviderHealth, RealProvider, Settings, SpendEntry } from '../shared/types.ts';
 import { ALL_PROVIDERS, CLAUDE_MODELS, emptyModelPrefs } from '../shared/models.ts';
 
 /** Model choices, filled in for older state files. The first time, every model already chosen in
@@ -210,7 +210,7 @@ function load(): AppState {
     pmActiveThread: typeof saved.pmActiveThread === 'string' ? saved.pmActiveThread : 'main',
     checkins: saved.checkins ?? [],
     memory: saved.memory ?? [],
-    health: { claude: { ...blankHealth }, codex: { ...blankHealth }, local: { ...blankHealth }, openrouter: { ...blankHealth }, stav: { ...blankHealth }, opencode: { ...blankHealth } },
+    health: Object.fromEntries(ALL_PROVIDERS.map((p) => [p, { ...blankHealth }])) as Record<RealProvider, ProviderHealth>,
     search: { braveKey: null },
     openrouter: null,
     stav: null,

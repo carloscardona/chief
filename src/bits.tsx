@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import type { AgentStatus, Provider, TaskStatus } from '../shared/types';
 import { previewKind, splitPaths } from '../shared/preview';
+import { PROVIDER_LABEL } from '../shared/models';
 
 /** A file on the Mac, to open (or save) through Chief: only files in a project folder or Chief's
  *  workspaces, and never keys or passwords; the server checks. */
@@ -110,7 +111,7 @@ export const MD = memo(function MD({ text }: { text: string }) {
   );
 });
 
-export const providerName: Record<Provider, string> = { claude: 'Claude', codex: 'Codex', local: 'Local', openrouter: 'OpenRouter', stav: 'Stav', opencode: 'OpenCode', mock: 'Demo' };
+export const providerName: Record<Provider, string> = PROVIDER_LABEL;
 
 export function ProviderMark({ provider, withName = false }: { provider: Provider; withName?: boolean }) {
   return (

@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Check, ChevronRight, Pencil, ShieldAlert, X } from 'lucide-react';
 import type { AppState, Approval } from '../shared/types';
 import { editFields, editKind } from '../shared/approvalEdit';
+import { isAcpId } from '../shared/acp';
 import { api, useNow } from './store';
 
 /** Agents waiting for the user's yes, and (folded away, in Mission control) the recent answers. */
@@ -37,8 +38,8 @@ function Card({ a, app, now, showAgent, onOpenAgent }: { a: Approval; app: AppSt
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const agent = app.agents.find((x) => x.id === a.agentId);
-  // OpenCode runs a step only as it asked for it: no changing it first.
-  const kind = agent?.provider === 'opencode' ? null : editKind(a.tool, a.input);
+  // An ACP agent runs a step only as it asked for it: no changing it first.
+  const kind = isAcpId(agent?.provider) ? null : editKind(a.tool, a.input);
   const project = app.projects.find((p) => p.id === a.projectId);
   const mins = Math.max(0, Math.ceil((a.expiresAt - now) / 60_000));
   const answer = async (decision: 'approve' | 'deny', always = false) => {

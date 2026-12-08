@@ -1,8 +1,9 @@
 // Which models each provider offers, and which ones the user switched on (Settings › Models).
 // Used by the server (what Chief may pick) and by the Settings screen, so both agree.
-import type { ProviderHealth, RealProvider, Settings } from './types.ts';
+import type { Provider, ProviderHealth, RealProvider, Settings } from './types.ts';
 import { HOSTED_IDS, isHostedId, type HostedId } from './hosted.ts';
 import { freeTerms } from './opencode.ts';
+import { ACP_IDS, isAcpId, type AcpId } from './acp.ts';
 
 export interface ModelInfo {
   id: string;
@@ -31,11 +32,15 @@ export const CLAUDE_MODELS: ModelInfo[] = [
   { id: 'claude-haiku-4-5-20251001', label: 'Haiku 4.5', defaultOn: false },
 ];
 
-export const PROVIDER_LABEL: Record<RealProvider, string> = { claude: 'Claude', codex: 'Codex', local: 'Local', openrouter: 'OpenRouter', stav: 'Stav', opencode: 'OpenCode' };
-export const ALL_PROVIDERS: RealProvider[] = ['claude', 'codex', 'local', 'openrouter', 'stav', 'opencode'];
+/** Each provider's name, the one list of them. A screen that words one differently ("the local
+ *  model") spreads this and overrides only that one, so a new provider is named here once. */
+export const PROVIDER_LABEL: Record<Provider, string> = { claude: 'Claude', codex: 'Codex', local: 'Local', openrouter: 'OpenRouter', stav: 'Stav', opencode: 'OpenCode', mock: 'Demo' };
+export const ALL_PROVIDERS: RealProvider[] = ['claude', 'codex', 'local', ...HOSTED_IDS, ...ACP_IDS];
 
 /** The Settings field that holds each hosted provider's chosen model. */
 export const HOSTED_MODEL_SETTING: Record<HostedId, 'openrouterModel' | 'stavModel'> = { openrouter: 'openrouterModel', stav: 'stavModel' };
+/** The Settings field that holds each ACP agent's chosen model. */
+export const ACP_MODEL_SETTING: Record<AcpId, 'opencodeModel'> = { opencode: 'opencodeModel' };
 
 /** A model id that's safe to hand a command line: no spaces, and not starting with "-", which a CLI
  *  would read as an option of its own. */
@@ -45,9 +50,7 @@ export const emptyModelPrefs = (): ModelPrefs => ({
   claude: { on: {}, added: [] },
   codex: { on: {}, added: [] },
   local: { on: {}, added: [] },
-  openrouter: { on: {}, added: [] },
-  stav: { on: {}, added: [] },
-  opencode: { on: {}, added: [] },
+  ...(Object.fromEntries([...HOSTED_IDS, ...ACP_IDS].map((p) => [p, { on: {}, added: [] }])) as Record<HostedId | AcpId, { on: {}; added: [] }>),
 });
 
 const OLD = /legacy|previous generation/i;
@@ -71,7 +74,7 @@ export function catalog(p: RealProvider, prefs: ModelPrefs | undefined, health: 
   const seen = new Set(base.map((m) => m.id));
   // Paid models only from the provider's list, which is where their prices come from: one typed in
   // by hand would cost money Chief can't count.
-  const added = isHostedId(p) || p === 'opencode' ? [] : (prefs?.[p]?.added ?? []).filter((id) => !seen.has(id)).map((id) => ({ id, label: id, added: true, defaultOn: true }));
+  const added = isHostedId(p) || isAcpId(p) ? [] : (prefs?.[p]?.added ?? []).filter((id) => !seen.has(id)).map((id) => ({ id, label: id, added: true, defaultOn: true }));
   return [...base, ...added];
 }
 
@@ -111,5 +114,5 @@ export function resetOffDefaults(s: Settings, health: Partial<Record<RealProvide
   if (off('codex', s.codexWorkerModel)) s.codexWorkerModel = '';
   if (off('local', s.localModel)) s.localModel = '';
   for (const id of HOSTED_IDS) if (off(id, s[HOSTED_MODEL_SETTING[id]])) s[HOSTED_MODEL_SETTING[id]] = '';
-  if (off('opencode', s.opencodeModel)) s.opencodeModel = '';
+  for (const id of ACP_IDS) if (off(id, s[ACP_MODEL_SETTING[id]])) s[ACP_MODEL_SETTING[id]] = '';
 }

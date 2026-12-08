@@ -4,11 +4,12 @@
 import { claudeOnlyGrants } from './connectorHub.ts';
 import type { Agent, Provider, ProviderLimit, RealProvider } from '../shared/types.ts';
 import { changed, state } from './store.ts';
-import { enabledModels } from '../shared/models.ts';
+import { PROVIDER_LABEL, enabledModels } from '../shared/models.ts';
 import { nearLimit, nearlyUsed } from './usage.ts';
 import { HOSTED_IDS, isHostedId } from '../shared/hosted.ts';
+import { isAcpId } from '../shared/acp.ts';
 
-export const PROVIDER_NAME: Record<Provider, string> = { claude: 'Claude', codex: 'Codex', local: 'the local model', openrouter: 'OpenRouter', stav: 'Stav', opencode: 'OpenCode', mock: 'Mock' };
+export const PROVIDER_NAME: Record<Provider, string> = { ...PROVIDER_LABEL, local: 'the local model' };
 
 /** What Claude Code and Codex say when the subscription's limit is used up. Not context limits,
  *  not Chief's own budget: those don't go away by waiting or switching. */
@@ -55,7 +56,7 @@ export function parseReset(text: string, now = Date.now()): number | undefined {
 /** With no reset time given, try again after this long. */
 const UNKNOWN_RESET_MS = 60 * 60_000;
 
-const real = (p: Provider): p is RealProvider => p === 'claude' || p === 'codex' || p === 'local' || p === 'opencode' || isHostedId(p);
+const real = (p: Provider): p is RealProvider => p === 'claude' || p === 'codex' || p === 'local' || isAcpId(p) || isHostedId(p);
 
 export function limitFor(p: Provider): ProviderLimit | undefined {
   if (!real(p)) return undefined;

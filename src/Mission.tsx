@@ -5,7 +5,9 @@ import type { Agent, AppState, ConnectorSummary, Outcome, Task } from '../shared
 import { fmtDuration, fmtTokens, modelLabel } from '../shared/describe';
 import { api, useNow } from './store';
 import { fmtUsd, summarize } from '../shared/spending';
-import { HOSTED_IDS, isHostedId } from '../shared/hosted';
+import { isHostedId } from '../shared/hosted';
+import { ALL_PROVIDERS, PROVIDER_LABEL } from '../shared/models';
+import { isAcpId } from '../shared/acp';
 import { ERRANDS, ProviderMark, StatusPill, TaskIcon, finishedErrand, inView } from './bits';
 import { Upcoming, dueLabel } from './Upcoming';
 import { Approvals } from './Approvals';
@@ -15,7 +17,7 @@ import { ProjectRun } from './ProjectRun';
 
 const order: Record<Agent['status'], number> = { running: 0, queued: 1, failed: 2, stopped: 3, done: 4 };
 
-const NAME: Record<string, string> = { claude: 'Claude', codex: 'Codex', local: 'Local', openrouter: 'OpenRouter', stav: 'Stav', mock: 'Mock' };
+const NAME: Record<string, string> = PROVIDER_LABEL;
 
 const fmtTime = (t: number) => {
   const d = new Date(t);
@@ -26,7 +28,7 @@ const fmtTime = (t: number) => {
 /** A subscription that's out of usage, and where its work is going meanwhile. */
 function Limits({ app }: { app: AppState }) {
   useNow(true, 30_000);
-  const out = (['claude', 'codex', 'local', ...HOSTED_IDS, 'opencode'] as const).filter((p) => (app.limits?.[p]?.until ?? 0) > Date.now());
+  const out = ALL_PROVIDERS.filter((p) => (app.limits?.[p]?.until ?? 0) > Date.now());
   if (!out.length) return null;
   const f = app.settings.fallback;
   return (
@@ -36,7 +38,7 @@ function Limits({ app }: { app: AppState }) {
         const other = p === 'claude' ? 'codex' : 'claude';
         const otherOk = f !== 'off' && app.health[other].installed && app.health[other].loggedIn && !((app.limits[other]?.until ?? 0) > Date.now());
         const where =
-          p === 'local' || p === 'opencode' || isHostedId(p)
+          p === 'local' || isAcpId(p) || isHostedId(p)
             ? 'Agents on it wait until then.'
             : f === 'off'
               ? 'Its work waits until then (fallback is off in Settings).'

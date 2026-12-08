@@ -2,6 +2,7 @@
 // Chief's rules flag the risky ones, Claude Code then hands those to Chief's approval tool (its
 // permission prompt tool), and Chief holds that call until the user answers or the wait times out.
 import { randomBytes } from 'node:crypto';
+import { isAcpId } from '../shared/acp.ts';
 import type { Agent, Approval } from '../shared/types.ts';
 import { addEvent, evId, changed, getAgent, state, uid } from './store.ts';
 import { check, describeConnectorCall, ruleKey, ruleKeys } from './policy.ts';
@@ -50,7 +51,7 @@ export function n8nProxyFor(agent: Agent): string | null {
 /** The browser for a worker Chief gave it to (served through Chief, see browser.ts). With approvals
  *  off it still gets it, but browser.ts opens only the project's own pages there. */
 export function browserProxyFor(agent: Agent): string | null {
-  if (!agent.browser || agent.role !== 'worker' || agent.provider === 'codex' || agent.provider === 'opencode' || !base) return null;
+  if (!agent.browser || agent.role !== 'worker' || agent.provider === 'codex' || isAcpId(agent.provider) || !base) return null;
   return `${base}/mcp/browser/${tokenFor(agent.id)}`;
 }
 
@@ -131,7 +132,7 @@ export async function gate(agent: Agent, args: any): Promise<Answer> {
   // Local models, hosted providers and Careful mode send everything that needs permission here, not
   // just risky steps; the rules decide those. On Balanced, a call here means the hook or Claude
   // Code's own check wants a human, so it always goes to the user.
-  const ruleDecides = agent.provider === 'local' || agent.provider === 'opencode' || isHosted(agent.provider) || careful();
+  const ruleDecides = agent.provider === 'local' || isAcpId(agent.provider) || isHosted(agent.provider) || careful();
   if ((ruleDecides && !v.ask) || allowedInProject(agent, tool, input)) return { allow: true };
 
   const toolUseId = String(args?.tool_use_id ?? '');
@@ -141,10 +142,10 @@ export async function gate(agent: Agent, args: any): Promise<Answer> {
   return askUser(agent, { tool, summary: v.summary, reason: v.reason || 'Claude Code’s own safety check wants your OK', input, toolUseId });
 }
 
-/** OpenCode agents ask about every step (server/opencode.ts): Chief's rules answer, and the inbox
+/** ACP agents ask about every step (server/acp.ts): Chief's rules answer, and the inbox
  *  when they say a person should. None with approvals off: the runner refuses what would ask. */
 export function permitFor(agent: Agent) {
-  if (agent.provider !== 'opencode' || !gateFor(agent)) return undefined;
+  if (!isAcpId(agent.provider) || !gateFor(agent)) return undefined;
   return (tool: string, input: Record<string, unknown>, id: string) => gate(agent, { tool_name: tool, input, tool_use_id: id });
 }
 

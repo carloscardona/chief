@@ -4,7 +4,8 @@ import { api } from './store';
 import { Field, Seg } from './bits';
 import { ModelPicker } from './ModelPicker';
 import { ModelDefaults } from './ModelDefaults';
-import { HOSTED_MODEL_SETTING, modelState } from '../shared/models';
+import { ACP_MODEL_SETTING, HOSTED_MODEL_SETTING, PROVIDER_LABEL, modelState } from '../shared/models';
+import { ACP_IDS } from '../shared/acp';
 import { HOSTED, HOSTED_IDS } from '../shared/hosted';
 
 /** Settings › Models: which models Chief may use, what runs Chief and its agents (ModelDefaults), and
@@ -18,7 +19,7 @@ export function ModelSettings({ app, s, save }: { app: AppState; s: Settings; sa
     offNow('codex', s.codexWorkerModel) && 'the Codex agent model',
     offNow('local', s.localModel) && 'the local model',
     ...HOSTED_IDS.map((id) => offNow(id, s[HOSTED_MODEL_SETTING[id]]) && `the ${HOSTED[id].name} model`),
-    offNow('opencode', s.opencodeModel) && 'the OpenCode model',
+    ...ACP_IDS.map((id) => offNow(id, s[ACP_MODEL_SETTING[id]]) && `the ${PROVIDER_LABEL[id]} model`),
   ].filter(Boolean) as string[];
   const ready = (k: RealProvider) => !!app.health[k]?.installed && !!app.health[k]?.loggedIn;
 
