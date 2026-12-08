@@ -128,8 +128,17 @@ function connect(a: AcpAgent, bin: string, cwd: string, onRequest: (method: stri
 const INIT = { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false }, clientInfo: { name: 'chief', version: '1' } };
 
 const live = new Set<ChildProcess>();
+/** How long an agent gets to stop before it's made to. */
+const STOP_GRACE = 3_000;
+/** Stops an agent's program and everything it started. Cline ignores SIGTERM but exits when its
+ *  input closes, so the input is closed first; whatever is still running after STOP_GRACE is killed. */
 function stopTree(child: ChildProcess, sig: NodeJS.Signals = 'SIGTERM') {
   if (!child.pid) return;
+  child.stdin?.end();
+  if (sig !== 'SIGKILL')
+    setTimeout(() => {
+      if (child.exitCode === null && child.signalCode === null) stopTree(child, 'SIGKILL');
+    }, STOP_GRACE).unref();
   try {
     signalGroups(groupsOf(child.pid), sig);
   } catch {
@@ -260,7 +269,8 @@ export function runAcpTurn(a: AcpAgent, o: TurnOpts): TurnHandle {
     if (a.approvalOption) {
       // Asking must be on in this session, whatever the agent's own settings say: turn auto-approve
       // off and check the agent says so, or don't run.
-      const r = await conn.call('session/set_config_option', { sessionId, configId: a.approvalOption, value: false });
+      // A true/false option is sent with its type; without it, ACP reads the value as a choice's name.
+      const r = await conn.call('session/set_config_option', { sessionId, configId: a.approvalOption, type: 'boolean', value: false });
       const opt = Array.isArray(r?.configOptions) ? r.configOptions.find((x: any) => x?.id === a.approvalOption) : null;
       if (opt?.currentValue !== false) throw new Error(`${a.name} didn’t confirm it will ask before each step, so Chief stopped it.`);
     }
