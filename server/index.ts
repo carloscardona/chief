@@ -4,7 +4,8 @@ import { fileURLToPath } from 'node:url';
 import { randomBytes } from 'node:crypto';
 import express from 'express';
 import type { AgentEvent, Device, RealProvider } from '../shared/types.ts';
-import { ALL_PROVIDERS, cleanModelPrefs, resetOffDefaults, validModelId } from '../shared/models.ts';
+import { ACP_MODEL_SETTING, ALL_PROVIDERS, HOSTED_MODEL_SETTING, cleanModelPrefs, resetOffDefaults, validModelId } from '../shared/models.ts';
+import { isAcpId } from '../shared/acp.ts';
 import { addEvent, bus, changed, flush, loadProblem, readEvents, state, HOME } from './store.ts';
 import { keepLogTrimmed } from './serverLog.ts';
 import { botRoutes, newKey, turnOff } from './bot.ts';
@@ -42,7 +43,7 @@ import { checkForUpdate, dismissUpdate, startUpdateChecks } from './updates.ts';
 import { rateAgent, resetOutcomes } from './outcomes.ts';
 import { filesRouter } from './files.ts';
 import { runRouter, stopAllProjects } from './runProject.ts';
-import { opencodeRouter } from './opencode.ts';
+import { acpRouter } from './acp.ts';
 import { callTool, contextSize, mcpHandler, toolsVersion, warnIfLarge, workerMcpHandler } from './tools.ts';
 import { isAction, newlyReady, openInTerminal, shownActions } from './setup.ts';
 import { checkHealth, childEnv, killAll, killAllNow, testModel } from './providers.ts';
@@ -413,7 +414,7 @@ app.use('/api', filesRouter);
 app.use('/api', runRouter);
 app.use(
   '/api',
-  opencodeRouter(() => refreshHealth(true)),
+  acpRouter(() => refreshHealth(true)),
 );
 app.use('/api', watchRouter);
 app.use('/api', goalRouter);
@@ -585,10 +586,10 @@ app.post(
     const provider = (v: unknown) => (v === 'claude' || v === 'codex' || v === 'local' || isHostedId(v) ? v : undefined);
     if (!state.mock) {
       s.pmProvider = provider(b.pmProvider) ?? s.pmProvider;
-      // OpenCode runs agents only: Chief itself needs its tools, which OpenCode isn't given.
-      s.defaultWorkerProvider = (b.defaultWorkerProvider === 'opencode' ? 'opencode' : provider(b.defaultWorkerProvider)) ?? s.defaultWorkerProvider;
+      // ACP agents run agents only: Chief itself needs its tools, which they aren't given.
+      s.defaultWorkerProvider = (isAcpId(b.defaultWorkerProvider) ? b.defaultWorkerProvider : provider(b.defaultWorkerProvider)) ?? s.defaultWorkerProvider;
     }
-    for (const k of ['pmModel', 'claudeWorkerModel', 'codexWorkerModel', 'localModel', 'openrouterModel', 'stavModel', 'opencodeModel'] as const)
+    for (const k of ['pmModel', 'claudeWorkerModel', 'codexWorkerModel', 'localModel', ...Object.values(HOSTED_MODEL_SETTING), ...Object.values(ACP_MODEL_SETTING)] as const)
       if (typeof b[k] === 'string') {
         const v = b[k].trim();
         if (v && !validModelId(v)) throw new Error(`"${v}" isn’t a valid model name.`);

@@ -2,21 +2,15 @@
 // one costs, which model each would use, and one summary of what happens with the current choice.
 // The screen itself is src/ModelDefaults.tsx; this part is shared so it can be tested.
 import type { AppState, RealProvider, Settings } from './types';
-import { HOSTED_MODEL_SETTING, enabledModels, modelState } from './models';
-import { HOSTED, HOSTED_IDS, isHostedId } from './hosted';
+import { ACP_MODEL_SETTING, HOSTED_MODEL_SETTING, PROVIDER_LABEL, enabledModels, modelState } from './models';
+import { ACP_IDS, isAcpId } from './acp';
+import { HOSTED_IDS, isHostedId } from './hosted';
 import { providerStatus } from './sidebarStatus';
 
 export type Role = 'pm' | 'worker';
 type App = Pick<AppState, 'health' | 'limits' | 'settings' | 'usage' | 'openrouter' | 'stav'>;
 
-export const NAME: Record<RealProvider, string> = {
-  claude: 'Claude',
-  codex: 'Codex',
-  local: 'Local model',
-  openrouter: 'OpenRouter',
-  stav: 'Stav',
-  opencode: 'OpenCode free models',
-};
+export const NAME: Record<RealProvider, string> = { ...PROVIDER_LABEL, local: 'Local model', opencode: 'OpenCode free models' };
 
 /** What running on it costs, in a few words. */
 export const COST: Record<RealProvider, string> = {
@@ -33,7 +27,7 @@ export const COST: Record<RealProvider, string> = {
 export function choices(app: App, s: Settings, role: Role): RealProvider[] {
   const uses = (p: RealProvider) => s.pmProvider === p || s.defaultWorkerProvider === p;
   const list: RealProvider[] = ['claude', 'codex', 'local', ...HOSTED_IDS.filter((id) => !!app[id] || uses(id))];
-  if (role === 'worker' && (app.health.opencode?.installed || s.defaultWorkerProvider === 'opencode')) list.push('opencode');
+  if (role === 'worker') for (const id of ACP_IDS) if (app.health[id]?.installed || s.defaultWorkerProvider === id) list.push(id);
   return list;
 }
 
@@ -42,8 +36,9 @@ export function choices(app: App, s: Settings, role: Role): RealProvider[] {
 export function modelSetting(p: RealProvider, role: Role): keyof Settings | null {
   if (p === 'local') return 'localModel';
   if (isHostedId(p)) return HOSTED_MODEL_SETTING[p];
+  if (isAcpId(p)) return role === 'worker' ? ACP_MODEL_SETTING[p] : null;
   if (role === 'pm') return p === 'claude' || p === 'codex' ? 'pmModel' : null;
-  return p === 'claude' ? 'claudeWorkerModel' : p === 'codex' ? 'codexWorkerModel' : p === 'opencode' ? 'opencodeModel' : null;
+  return p === 'claude' ? 'claudeWorkerModel' : p === 'codex' ? 'codexWorkerModel' : null;
 }
 
 /** The local model Auto means: the loaded one, else the one used last, else the first (only models
@@ -89,7 +84,7 @@ export function summary(app: App, s: Settings): { text: string; warnings: string
   const text =
     `Chief plans on ${NAME[pm]} (${modelWords(app, s, pm, 'pm')}), ${how(pm)}. ` +
     (w === pm && modelWords(app, s, w, 'worker') === modelWords(app, s, pm, 'pm') ? 'New agents run there too.' : `New agents run on ${NAME[w]} (${modelWords(app, s, w, 'worker')}), ${how(w)}.`) +
-    (w === 'opencode' ? ' Jobs that need email, your calendar or the browser go to another provider.' : '');
+    (isAcpId(w) ? ' Jobs that need email, your calendar or the browser go to another provider.' : '');
   const warnings: string[] = [];
   const ps = status(app, s, pm);
   if (!ps.usable)
@@ -100,7 +95,6 @@ export function summary(app: App, s: Settings): { text: string; warnings: string
     );
   const ws = status(app, s, w);
   if (w !== pm && !ws.usable) warnings.push(`${NAME[w]} isn’t ready (${ws.text}), so new agents can’t start there until it is.`);
-  if ((w === 'opencode' || isHostedId(w)) && !enabledModels(w, s.models, app.health).length)
-    warnings.push(`No ${w === 'opencode' ? 'OpenCode' : HOSTED[w].name} model is switched on: switch one on in the list above.`);
+  if ((isAcpId(w) || isHostedId(w)) && !enabledModels(w, s.models, app.health).length) warnings.push(`No ${PROVIDER_LABEL[w]} model is switched on: switch one on in the list above.`);
   return { text, warnings };
 }

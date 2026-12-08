@@ -1,5 +1,6 @@
 // The PM's toolset, served over MCP (streamable HTTP, JSON responses) to whichever CLI is running the PM.
-import { PROVIDER_LABEL, enabledModels, modelState, validModelId } from '../shared/models.ts';
+import { ALL_PROVIDERS, PROVIDER_LABEL, enabledModels, modelState, validModelId } from '../shared/models.ts';
+import { isAcpId } from '../shared/acp.ts';
 import { isHostedId } from '../shared/hosted.ts';
 import fs from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -225,7 +226,7 @@ export const tools: Record<string, Tool> = {
       prompt: str('The full brief: goal, context, constraints, what done looks like, what to report'),
       provider: {
         type: 'string',
-        enum: ['claude', 'codex', 'local', 'openrouter', 'stav', 'opencode'],
+        enum: ALL_PROVIDERS,
         description:
           'What runs it: the Claude or OpenAI subscription, a local model on this computer, OpenRouter or Stav (pay per use from the user’s credit: only when the user asks for it or for a model only it has, and only if it is set up), or opencode (OpenCode’s free models: no cost, weaker than Claude or Codex, files, commands and reading web pages only; good for simple jobs or when the user asks for it). Omit for the default.',
       },
@@ -283,7 +284,7 @@ export const tools: Record<string, Tool> = {
       if (want.length && inBotTurn()) throw new Error('A bot asked for this, so the agent can’t get connector access. Ask the user if it should.');
       const problems = want.map((x) => grantProblem(x, state.settings.approvals !== 'off')).filter(Boolean);
       if (problems.length) throw new Error(problems.join(' '));
-      if (p === 'opencode' && want.length) throw new Error('OpenCode agents can’t use connectors. Use another provider, or read what is needed yourself and put it in the brief.');
+      if (isAcpId(p) && want.length) throw new Error(`${PROVIDER_LABEL[p]} agents can’t use connectors. Use another provider, or read what is needed yourself and put it in the brief.`);
       const onlyClaude = claudeOnlyGrants(want);
       if (onlyClaude.length && p !== 'claude' && p !== 'mock')
         throw new Error(
@@ -310,7 +311,7 @@ export const tools: Record<string, Tool> = {
         if (inBotTurn()) throw new Error('A bot asked for this, so the agent can’t get the browser. Ask the user if it should.');
         const why = browserProblem();
         if (why) throw new Error(why);
-        if (p === 'codex' || p === 'opencode') throw new Error(`${p === 'codex' ? 'Codex' : 'OpenCode'} agents can’t use Chief’s browser. Use provider "claude", "local", "openrouter" or "stav".`);
+        if (p === 'codex' || isAcpId(p)) throw new Error(`${PROVIDER_LABEL[p]} agents can’t use Chief’s browser. Use provider "claude", "local", "openrouter" or "stav".`);
       }
       if (model && !validModelId(String(model))) throw new Error(`"${model}" isn't a valid model name.`);
       if (model && p !== 'mock') {

@@ -199,7 +199,9 @@ else on your Mac changes, and OpenCode keeps its data there too.
 - **Cost:** none. Their turns count toward the time and tool-call limits like any other.
 
 The pinned version is in `shared/opencode.ts`, with each free model's terms; `server/opencode.ts` sets
-it up and runs it. Tests: `server/opencode.test.ts`.
+it up. OpenCode is Chief's first agent over the Agent Client Protocol (ACP, the standard many coding
+agents speak): `server/acp.ts` runs any such agent, so another one is one more entry there, added only
+once Chief can make it ask before every step. Tests: `server/opencode.test.ts`, `server/acp.test.ts`.
 
 ## How it works
 
@@ -941,7 +943,8 @@ The screen lists what goes and what stays, with sizes, before anything happens, 
 | `shared/models.ts` | Each provider's model list and which models are switched on (with `server/models.test.ts`) |
 | `shared/hosted.ts`, `server/hosted.ts`, `src/HostedSetup.tsx` | Pay-per-use providers (OpenRouter, Stav): their addresses, keys, credit, model lists and prices (with `server/hosted.test.ts`) |
 | `shared/modelDefaults.ts`, `src/ModelDefaults.tsx` | Settings › Models › Defaults: what runs Chief and its agents, what each costs, and the summary in words (with `server/modelDefaults.test.ts`) |
-| `shared/opencode.ts`, `server/opencode.ts` | OpenCode's free models for agents: the pinned version, each model's terms, setting it up, and running its agents with Chief's approvals (with `server/opencode.test.ts`) |
+| `shared/acp.ts`, `server/acp.ts` | Agents over the Agent Client Protocol: which agents run this way, starting and stopping their program, each step through Chief's approvals, their health and model lists, setting one up (with `server/acp.test.ts`) |
+| `shared/opencode.ts`, `server/opencode.ts` | OpenCode, the first of those agents: the pinned version, each free model's terms, its tool names, setting it up and the settings it runs with (with `server/opencode.test.ts`) |
 | `shared/sidebarStatus.ts`, `src/SidebarProviders.tsx` | What the sidebar says about each provider, with one line for the AI gateways (with `server/sidebarStatus.test.ts`) |
 | `server/search.ts` | Web search for local agents (DuckDuckGo or Brave), with `search.test.ts` |
 | `server/notebook.ts` | Project notebooks (NOTEBOOK.md): decisions, facts, shipped, flags; with `notebook.test.ts` |

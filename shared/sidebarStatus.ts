@@ -2,6 +2,8 @@
 // for the AI gateways (OpenRouter, Stav) that have a key. Pure, so it can be tested.
 import type { AppState, RealProvider } from './types.ts';
 import { HOSTED, HOSTED_IDS, type HostedId } from './hosted.ts';
+import { PROVIDER_LABEL } from './models.ts';
+import { isAcpId } from './acp.ts';
 import { fullest, overReserve, usageText, windowsFor } from './usage.ts';
 
 export interface SidebarStatus {
@@ -20,7 +22,7 @@ export interface SidebarStatus {
 
 type App = Pick<AppState, 'health' | 'limits' | 'settings' | 'usage' | 'openrouter' | 'stav'>;
 
-const LABEL: Record<RealProvider, string> = { claude: 'Claude', codex: 'Codex', local: 'Local models', openrouter: 'OpenRouter', stav: 'Stav', opencode: 'OpenCode' };
+const LABEL: Record<RealProvider, string> = { ...PROVIDER_LABEL, local: 'Local models' };
 
 /** One provider's line. */
 export function providerStatus(app: App, k: RealProvider, now = Date.now()): SidebarStatus {
@@ -44,7 +46,7 @@ export function providerStatus(app: App, k: RealProvider, now = Date.now()): Sid
             ? 'Update'
             : !h || h.detail === 'checking…'
               ? '…'
-              : k === 'local' || k === 'opencode'
+              : k === 'local' || isAcpId(k)
                 ? h.installed
                   ? 'No models'
                   : 'Off'

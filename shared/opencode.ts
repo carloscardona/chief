@@ -2,7 +2,10 @@
 // that program (`opencode acp`, Agent Client Protocol over stdin/stdout) the way it runs Claude Code
 // and Codex. This file is the part both the server and the Settings screen need: which version Chief
 // installs, what each free model does with what you send it, the settings OpenCode always runs with,
-// and how its tools and messages read in Chief's terms. The program itself: server/opencode.ts.
+// and how its tools read in Chief's terms. What every ACP agent shares is in shared/acp.ts; the
+// program itself: server/opencode.ts.
+
+import { modelOptions, type AcpToolCall } from './acp.ts';
 
 /** The version Chief installs and runs. A newer one is tried here first, then this is raised. */
 export const OPENCODE_VERSION = '2.4.5';
@@ -51,16 +54,6 @@ export function opencodeConfig() {
   };
 }
 
-/** One of OpenCode's tool calls, as ACP describes it. */
-export interface AcpToolCall {
-  toolCallId?: string;
-  name?: string;
-  title?: string;
-  kind?: string;
-  rawInput?: any;
-  locations?: { path?: string }[];
-}
-
 /** An OpenCode tool call in Claude Code's terms, which Chief's rules, activity list and approval
  *  cards understand: write → Write, edit → Edit, shell → Bash and so on. A tool Chief doesn't know
  *  keeps its own name, and the rules ask the user about it. */
@@ -92,106 +85,9 @@ export function chiefTool(t: AcpToolCall): { tool: string; input: Record<string,
   }
 }
 
-/** The text of a tool call's result, as ACP sends it. */
-function resultText(content: unknown): string {
-  if (!Array.isArray(content)) return '';
-  return content
-    .map((c: any) => (c?.type === 'content' ? c.content?.text : c?.type === 'diff' ? `Changed ${c.path}` : c?.type === 'terminal' ? '' : c?.text))
-    .filter((x) => typeof x === 'string' && x)
-    .join('\n')
-    .slice(0, 20_000);
-}
-
-/** What Chief shows of an OpenCode turn, provider-neutral (the Norm events in server/providers.ts). */
-export type AcpEvent =
-  | { kind: 'delta'; text: string }
-  | { kind: 'text'; text: string }
-  | { kind: 'thinking'; text: string }
-  | { kind: 'tool'; toolId: string; name: string; input: unknown }
-  | { kind: 'tool_result'; toolId: string; output: string; isError: boolean }
-  | { kind: 'todos'; todos: { text: string; status: 'pending' | 'in_progress' | 'completed' }[] }
-  | { kind: 'cost'; usd: number };
-
-/** What a turn has seen so far: text being written, tool calls already shown. */
-export interface AcpState {
-  text: string;
-  thinking: string;
-  /** The last complete message written, for the turn's result. */
-  last: string;
-  shown: Set<string>;
-  finished: Set<string>;
-  /** Each step's tool name: OpenCode gives it when it announces the step, not in every update. */
-  names: Map<string, string>;
-}
-export const acpState = (): AcpState => ({ text: '', thinking: '', last: '', shown: new Set(), finished: new Set(), names: new Map() });
-
-/** Text and thinking stream in pieces; a tool call or the end of the turn completes them. */
-export function flushText(st: AcpState, emit: (e: AcpEvent) => void) {
-  if (st.thinking.trim()) emit({ kind: 'thinking', text: st.thinking.trim() });
-  st.thinking = '';
-  if (st.text.trim()) {
-    st.last = st.text.trim();
-    emit({ kind: 'text', text: st.last });
-  }
-  st.text = '';
-}
-
-/** One `session/update` from OpenCode, as Chief's events. A tool call is shown once its input is
- *  known (OpenCode first announces it empty), and its result once it's finished. */
-export function readUpdate(u: any, emit: (e: AcpEvent) => void, st: AcpState) {
-  switch (u?.sessionUpdate) {
-    case 'agent_message_chunk': {
-      const t = u.content?.type === 'text' ? String(u.content.text ?? '') : '';
-      if (!t) return;
-      if (st.thinking) {
-        emit({ kind: 'thinking', text: st.thinking.trim() });
-        st.thinking = '';
-      }
-      st.text += t;
-      emit({ kind: 'delta', text: t });
-      return;
-    }
-    case 'agent_thought_chunk':
-      if (u.content?.type === 'text') st.thinking += String(u.content.text ?? '');
-      return;
-    case 'tool_call':
-    case 'tool_call_update': {
-      const id = String(u.toolCallId ?? '');
-      if (!id) return;
-      if (u.name) st.names.set(id, String(u.name));
-      const hasInput = u.rawInput && typeof u.rawInput === 'object' && Object.keys(u.rawInput).length > 0;
-      const done = u.status === 'completed' || u.status === 'failed';
-      if (!st.shown.has(id) && (hasInput || done)) {
-        flushText(st, emit);
-        st.shown.add(id);
-        const { tool, input } = chiefTool({ ...u, name: st.names.get(id) ?? u.name });
-        emit({ kind: 'tool', toolId: id, name: tool, input });
-      }
-      if (done && st.shown.has(id) && !st.finished.has(id)) {
-        st.finished.add(id);
-        emit({ kind: 'tool_result', toolId: id, output: resultText(u.content) || (u.status === 'failed' ? 'Failed' : 'Done'), isError: u.status === 'failed' });
-      }
-      return;
-    }
-    case 'plan': {
-      const entries = Array.isArray(u.entries) ? u.entries : [];
-      const status = (s: unknown) => (s === 'completed' || s === 'in_progress' ? s : 'pending');
-      emit({ kind: 'todos', todos: entries.filter((e: any) => typeof e?.content === 'string').map((e: any) => ({ text: e.content, status: status(e.status) })) });
-      return;
-    }
-    case 'usage_update': {
-      const usd = Number(u.cost?.amount);
-      if (Number.isFinite(usd) && u.cost?.currency === 'USD') emit({ kind: 'cost', usd });
-      return;
-    }
-  }
-}
-
 /** The free models OpenCode offers, from the model choice in a new session (`configOptions`). */
 export function modelsFrom(configOptions: unknown): { id: string; label: string; note: string }[] {
-  const model = Array.isArray(configOptions) ? configOptions.find((o: any) => o?.id === 'model') : null;
-  const options = Array.isArray(model?.options) ? model.options : [];
-  return options
-    .filter((o: any) => typeof o?.value === 'string' && /^opencode\/[A-Za-z0-9][\w.:-]{0,100}$/.test(o.value))
-    .map((o: any) => ({ id: o.value, label: String(o.name ?? o.value).replace(/^OpenCode \/ /, ''), note: freeTerms(o.value).note }));
+  return modelOptions(configOptions)
+    .filter((o) => /^opencode\/[A-Za-z0-9][\w.:-]{0,100}$/.test(o.value))
+    .map((o) => ({ id: o.value, label: o.name.replace(/^OpenCode \/ /, ''), note: freeTerms(o.value).note }));
 }

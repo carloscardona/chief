@@ -1,8 +1,11 @@
-export type Provider = 'claude' | 'codex' | 'local' | 'openrouter' | 'stav' | 'opencode' | 'mock';
-/** openrouter and stav: hosted providers (shared/hosted.ts), pay-per-use credit for many companies'
- *  models, run through Claude Code. opencode: OpenCode's free models, run through its own program
- *  (server/opencode.ts); agents only, never Chief itself. */
-export type RealProvider = 'claude' | 'codex' | 'local' | 'openrouter' | 'stav' | 'opencode';
+import type { AcpId } from './acp.ts';
+import type { HostedId } from './hosted.ts';
+
+export type Provider = RealProvider | 'mock';
+/** HostedId (openrouter, stav): pay-per-use credit for many companies' models, run through Claude
+ *  Code (shared/hosted.ts). AcpId (opencode): an agent's own program, driven over the Agent Client
+ *  Protocol (server/acp.ts); agents only, never Chief itself. */
+export type RealProvider = 'claude' | 'codex' | 'local' | HostedId | AcpId;
 
 export type AgentStatus = 'queued' | 'running' | 'done' | 'failed' | 'stopped';
 export type TaskStatus = 'todo' | 'in_progress' | 'blocked' | 'done';
