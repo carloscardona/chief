@@ -227,7 +227,9 @@ folder, not your own `~/.cline`.
   setting to stop that. So Chief doesn't start Cline where there are any, and never lets an agent write
   them.
 - **Nothing left running.** Cline normally starts a background server that outlives the agent; Chief
-  runs it so sessions stay inside the agent's own program, which stops with the turn.
+  runs it so sessions stay inside the agent's own program, which stops with the turn. Cline ignores
+  the usual request to stop, so Chief also closes its input and, if it's still running a few seconds
+  later, makes it stop. That goes for the short runs that list its models and sign in, too.
 - **What they can't do:** no connectors, no browser. **Cost:** none.
 
 The pinned version and how Cline's steps read in Chief's terms are in `shared/cline.ts`;

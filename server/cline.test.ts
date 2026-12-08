@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
+import { execFileSync } from 'node:child_process';
 import express from 'express';
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'chief-cline-test-'));
@@ -102,6 +103,10 @@ fs.writeFileSync(
 import readline from 'node:readline';
 if (process.argv.includes('--version')) { console.log('3.0.76'); process.exit(0); }
 const dir = process.env.CLINE_DIR;
+// Like Cline: SIGTERM is ignored; it exits when its input closes. With a "hang" file it doesn't
+// even do that, so only being killed stops it.
+process.on('SIGTERM', () => {});
+if (fs.existsSync(dir + '/hang')) setInterval(() => {}, 1000);
 const log = (m) => fs.appendFileSync(process.cwd() + '/acp.log', JSON.stringify(m) + '\\n');
 const send = (m) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\\n');
 const update = (u) => send({ method: 'session/update', params: { sessionId: 's1', update: u } });
@@ -126,6 +131,9 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
   }
   if (m.method === 'session/close') return reply({});
   if (m.method === 'session/set_config_option') {
+    // As strict as Cline: a true/false option needs its type, and a choice needs a name.
+    const ok = m.params.type === 'boolean' ? typeof m.params.value === 'boolean' && m.params.configId === 'auto_approve' : typeof m.params.value === 'string';
+    if (!ok) return send({ id: m.id, error: { code: -32602, message: 'Invalid params' } });
     if (m.params.configId === 'auto_approve') return reply({ configOptions: [{ id: 'auto_approve', currentValue: fs.existsSync(process.cwd() + '/stubborn') ? true : m.params.value }] });
     return reply({ configOptions: [models] });
   }
@@ -170,6 +178,24 @@ t('OpenCode needs no sign-in', (await fetch(`http://127.0.0.1:${port}/acp/openco
 server.close();
 h = await acpHealth(CLINE, true);
 t('signed in: its free models, and only those', h.loggedIn && h.catalog?.map((m) => m.id).join() === 'cline-free/glm-5' && h.detail === '1 free models', h);
+
+// ---- Nothing left running: Cline ignores SIGTERM.
+const running = () => {
+  try {
+    return execFileSync('pgrep', ['-f', fake]).toString().trim().split('\n').filter(Boolean).length;
+  } catch {
+    return 0;
+  }
+};
+await new Promise((r) => setTimeout(r, 1000));
+t('after listing models and signing in, no Cline is left running', running() === 0, running());
+fs.writeFileSync(path.join(home, 'cline', 'home', 'hang'), '');
+await acpHealth(CLINE, true);
+await new Promise((r) => setTimeout(r, 500));
+t('one that won’t stop is still running just after…', running() === 1, running());
+await new Promise((r) => setTimeout(r, 3500));
+t('…and is made to stop a few seconds later', running() === 0, running());
+fs.rmSync(path.join(home, 'cline', 'home', 'hang'));
 
 // ---- Turns.
 const run = async (o: Record<string, unknown>) => {
