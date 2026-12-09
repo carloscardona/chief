@@ -41,6 +41,19 @@ async function say(text: string, emit: (n: Norm) => void, sleep: (ms: number) =>
   emit({ kind: 'text', text });
 }
 
+/** Small words a name shouldn't end on ("Build a landing page for" → "Build a landing page"). */
+const TRAILING = new Set(['a', 'an', 'the', 'my', 'our', 'your', 'for', 'to', 'and', 'or', 'of', 'in', 'on', 'at', 'by', 'with', 'from', 'into', 'under', 'over', 'about']);
+
+/** A short project name from the user's message: its first clause, up to six words, without a
+ *  lead-in ("please", "help me") or a dangling small word at the end. */
+export function projectName(user: string): string {
+  const clause = user.split(/[.!?,;:\n]/)[0].replace(/^\s*(i want to|i need to|help me|please|can you|could you)\s+/i, '');
+  const words = clause.split(/\s+/).filter(Boolean).slice(0, 6);
+  while (words.length > 1 && TRAILING.has(words[words.length - 1].toLowerCase())) words.pop();
+  const name = words.join(' ') || 'New project';
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}
+
 async function mockPM(o: TurnOpts, emit: (n: Norm) => void, sleep: (ms: number) => Promise<void>) {
   let n = 0;
   const call = async (name: string, args: any) => {
@@ -86,13 +99,7 @@ async function mockPM(o: TurnOpts, emit: (n: Norm) => void, sleep: (ms: number) 
   }
 
   if (user) {
-    const name = user
-      .split(/[.!?\n]/)[0]
-      .split(/\s+/)
-      .slice(0, 5)
-      .join(' ')
-      .replace(/^(i want to|i need to|help me|please)\s+/i, '');
-    const title = name.charAt(0).toUpperCase() + name.slice(1);
+    const title = projectName(user);
     const project = await call('create_project', { name: title, description: user });
     const plan = await call('create_tasks', {
       project_id: project.id,
@@ -170,9 +177,33 @@ async function mockWorker(o: TurnOpts, emit: (n: Norm) => void, sleep: (ms: numb
   await tool('Bash', { command: 'wc -w notes.md && ls -la' }, '  412 notes.md');
   todos(3);
   await tool('Read', { file_path: `${o.cwd}/notes.md` }, '412 words');
+  // A builder asked to deploy reaches a step Chief's rules (policy.ts) want the user's OK for, and
+  // asks through the same inbox real agents use. Declined (or no one to ask): it stops there.
+  let open = 'nothing blocking';
+  if (wantsDeploy(o.prompt)) {
+    const command = 'git push origin main';
+    const toolId = `mock_${Date.now()}_${n++}`;
+    emit({ kind: 'tool', toolId, name: 'Bash', input: { command } });
+    const answer = o.permit ? await o.permit('Bash', { command }, toolId) : { allow: false, message: 'Approvals are off, so steps that need your OK are refused.' };
+    const why = o.permit ? 'you didn’t approve it.' : 'approvals are off, so steps that need your OK are refused.';
+    if (stopped()) return;
+    if (!answer.allow) {
+      emit({ kind: 'tool_result', toolId, output: answer.message || why, isError: true });
+      const report = `## Report\n\nThe first version is ready in \`${o.cwd}/notes.md\`, but I did **not** deploy it: ${why}\n\n- **Open:** deploy when you're ready`;
+      emit({ kind: 'text', text: report });
+      emit({ kind: 'result', text: report, isError: false, costUsd: 0, tokensIn: Math.round(rand(20000, 60000)), tokensOut: Math.round(rand(1500, 4000)) });
+      return;
+    }
+    await sleep(rand(800, 1600));
+    emit({ kind: 'tool_result', toolId, output: 'To github.com:example/site.git\n   1a2b3c4..5d6e7f8  main -> main', isError: false });
+    open = 'nothing: deployed with your OK';
+  }
   todos(4);
   if (stopped()) return;
-  const report = `## Report\n\nDone. I surveyed the options and wrote up the result in \`${o.cwd}/notes.md\`.\n\n- **Approach:** the simplest of three viable options\n- **Verified:** re-read the output and cross-checked the two main sources\n- **Open:** nothing blocking`;
+  const report = `## Report\n\nDone. I surveyed the options and wrote up the result in \`${o.cwd}/notes.md\`.\n\n- **Approach:** the simplest of three viable options\n- **Verified:** re-read the output and cross-checked the two main sources\n- **Open:** ${open}`;
   emit({ kind: 'text', text: report });
   emit({ kind: 'result', text: report, isError: false, costUsd: 0, tokensIn: Math.round(rand(20000, 60000)), tokensOut: Math.round(rand(1500, 4000)) });
 }
+
+/** A builder's brief that mentions deploying: the demo's way to show an approval. */
+export const wantsDeploy = (prompt: string) => /Build a first version of:[^\n]*\bdeploy/i.test(prompt);
