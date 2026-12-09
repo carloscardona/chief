@@ -52,6 +52,10 @@ subscription, no usage, and its data in a folder of its own (`.chief-demo`). Ope
 2. Open Chief. A short setup walks you through the rest (below).
 3. Tell Chief what you're working on.
 
+Or, with [Homebrew](https://brew.sh): `brew install --cask carloscardona/tap/chief`. It installs
+the same dmg; `brew upgrade --cask chief` updates it. `brew uninstall --cask chief` removes the app and
+keeps your data in `~/.chief`; adding `--zap` moves that to the Trash too.
+
 The app is signed with its developer's Apple Developer ID and checked by Apple (notarized), so
 macOS opens it without a warning. Chief 0.1.32 and earlier weren't: macOS blocked them the first
 time until you chose **Open Anyway** in **System Settings › Privacy & Security**.
