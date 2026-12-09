@@ -58,5 +58,7 @@ The developer Mac app (`~/Applications/Chief.app`) runs the server from this fol
 3. Commit "Version X.Y.Z", tag `vX.Y.Z`, push `main` and the tag.
 4. `gh release create vX.Y.Z Chief-X.Y.Z.dmg Chief.dmg --title "Chief X.Y.Z" --latest`, then
    download both back and compare the SHA-256.
+5. `scripts/bump-cask.sh` points the Homebrew cask (`carloscardona/homebrew-tap`) at the new
+   release: it downloads the dmg, checks it's notarized and pushes the new version and SHA-256.
 
 The app's update notice reads the latest GitHub release, so only publish finished, tested builds.
