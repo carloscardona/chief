@@ -132,7 +132,7 @@ export async function gate(agent: Agent, args: any): Promise<Answer> {
   // Local models, hosted providers and Careful mode send everything that needs permission here, not
   // just risky steps; the rules decide those. On Balanced, a call here means the hook or Claude
   // Code's own check wants a human, so it always goes to the user.
-  const ruleDecides = agent.provider === 'local' || isAcpId(agent.provider) || isHosted(agent.provider) || careful();
+  const ruleDecides = agent.provider === 'local' || agent.provider === 'mock' || isAcpId(agent.provider) || isHosted(agent.provider) || careful();
   if ((ruleDecides && !v.ask) || allowedInProject(agent, tool, input)) return { allow: true };
 
   const toolUseId = String(args?.tool_use_id ?? '');
@@ -143,9 +143,10 @@ export async function gate(agent: Agent, args: any): Promise<Answer> {
 }
 
 /** ACP agents ask about every step (server/acp.ts): Chief's rules answer, and the inbox
- *  when they say a person should. None with approvals off: the runner refuses what would ask. */
+ *  when they say a person should. The demo's simulated agents (mock.ts) ask the same way. None with
+ *  approvals off: the runner refuses what would ask. */
 export function permitFor(agent: Agent) {
-  if (!isAcpId(agent.provider) || !gateFor(agent)) return undefined;
+  if (!(isAcpId(agent.provider) || agent.provider === 'mock') || !gateFor(agent)) return undefined;
   return (tool: string, input: Record<string, unknown>, id: string) => gate(agent, { tool_name: tool, input, tool_use_id: id });
 }
 

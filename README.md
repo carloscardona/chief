@@ -110,7 +110,13 @@ restart open the new link. The Mac app does this for you.
 
 `npm run demo` starts it with simulated agents (no subscription usage) on port 4487, which is handy
 for trying the interface. Demo mode never asks your real Tailscale: it shows a made-up address
-(`my-mac.tail1234.ts.net`), so screens recorded from it are safe to share. `npm run mac` builds a Mac app that runs from this folder, and
+(`my-mac.tail1234.ts.net`), so screens recorded from it are safe to share. In the demo, Chief names a
+project after the start of your message (stopping at a comma and never on a word like "for"), and a
+request that mentions deploying has its builder ask for your OK before it pushes, through the same
+approval inbox real agents use: approve and it carries on, decline and it stops and says so. A fresh
+demo also starts with a few dozen made-up past jobs over the last two months, so the Track record and
+its report card have something to show; that only happens in the demo's own folder, never in
+`~/.chief`. Tests: `server/mock.test.ts`. `npm run mac` builds a Mac app that runs from this folder, and
 `npm run release` builds the downloadable `mac/build/Chief-<version>.dmg`. A Chief running from this folder reloads the page when its
 source changes. It doesn't watch the Mac app's build folders or follow links, so building a release while Chief runs is safe.
 
