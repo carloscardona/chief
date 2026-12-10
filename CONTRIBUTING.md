@@ -29,7 +29,7 @@ of them.
 
 **Building the app.** `npm run mac` builds a developer copy of the Mac app that runs from this
 folder. It's signed with your Developer ID if the keychain has one (so macOS remembers what you
-allowed it across rebuilds), or for this Mac only if not, or with `CHIEF_UNSIGNED=1`. `npm run release` builds the downloadable one, `mac/build/Chief-<version>.dmg` (Apple
+allowed it across rebuilds), or for this Mac only if not, or with `CHIEF_UNSIGNED=1`. The first developer build may show a keychain dialog saying codesign wants to access a key; automated builds can set `CHIEF_UNSIGNED=1` to skip it. `npm run release` builds the downloadable one, `mac/build/Chief-<version>.dmg` (Apple
 silicon). It carries its own Node (the version and checksum are pinned in `scripts/build-mac.sh`)
 and the server packed into one file. It's signed with the maintainer's Developer ID and notarized
 by Apple, which needs their certificate and a saved `notarytool` profile (the top of

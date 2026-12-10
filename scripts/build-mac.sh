@@ -116,9 +116,11 @@ if [[ -n "$SIGN_ID" ]]; then
 else
   DEV_ID=""
   [[ -z "$CHIEF_UNSIGNED" ]] && DEV_ID="${CHIEF_SIGN_ID:-$(security find-identity -v -p codesigning | sed -n 's/.*"\(Developer ID Application: .*\)"$/\1/p' | head -1)}"
-  if [[ -n "$DEV_ID" ]] && codesign --force --deep --sign "$DEV_ID" "$APP" 2>/dev/null; then
+  # No secure timestamp here: a developer build shouldn't wait on Apple's timestamp server.
+  if [[ -n "$DEV_ID" ]] && ERR=$(codesign --force --deep --timestamp=none --sign "$DEV_ID" "$APP" 2>&1); then
     echo "Signed as $DEV_ID"
   else
+    [[ -n "$DEV_ID" ]] && echo "Developer ID signing failed ($(echo "$ERR" | tail -1)), signed for this Mac only"
     codesign --force --deep --sign - "$APP"
   fi
 fi
