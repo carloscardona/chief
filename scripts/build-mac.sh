@@ -4,7 +4,10 @@
 #   scripts/build-mac.sh --release  the downloadable app: carries its own Node and Chief, packed as
 #                                   mac/build/Chief-<version>.dmg (Apple silicon), signed with the
 #                                   maintainer's Developer ID and notarized by Apple
-# The developer build is signed for this Mac only (ad-hoc).
+# The developer build is signed with the same Developer ID when the keychain has one, so macOS
+# knows it as the same app after every rebuild and remembers what you allowed it (such as reading an
+# external drive). Without one, or with CHIEF_UNSIGNED=1, it's signed for this Mac only (ad-hoc), and
+# macOS asks again after each rebuild.
 #
 # Signing a release needs, once, on the Mac that builds it:
 #   - a "Developer ID Application" certificate with its private key in the login keychain;
@@ -111,7 +114,13 @@ if [[ -n "$SIGN_ID" ]]; then
   codesign --force --options runtime --timestamp --sign "$SIGN_ID" "$APP"
   codesign --verify --strict --deep "$APP"
 else
-  codesign --force --deep --sign - "$APP"
+  DEV_ID=""
+  [[ -z "$CHIEF_UNSIGNED" ]] && DEV_ID="${CHIEF_SIGN_ID:-$(security find-identity -v -p codesigning | sed -n 's/.*"\(Developer ID Application: .*\)"$/\1/p' | head -1)}"
+  if [[ -n "$DEV_ID" ]] && codesign --force --deep --sign "$DEV_ID" "$APP" 2>/dev/null; then
+    echo "Signed as $DEV_ID"
+  else
+    codesign --force --deep --sign - "$APP"
+  fi
 fi
 
 if (( RELEASE )); then

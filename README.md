@@ -378,7 +378,8 @@ PostToolUse hook adds the note. Tests are in `server/approvalEdit.test.ts`.
 
 `npm run mac` builds Chief.app (Swift, no Xcode needed) and installs it to `~/Applications/Chief.app`. The app:
 - **Runs Chief's server itself.** It starts it with your PATH, restarts it if it crashes, and stops it cleanly when you quit. It replaces the old start-at-login service; that service's plist is kept as `~/.chief/local.chief.plist.backup`.
-  It runs the server with the first `node` on your PATH that's on this Mac's own disk. A `node` on an external drive is used only if there's no other: each rebuild of the app is new to macOS, which can hold a program started from an external drive until it asks again whether Chief may use that drive.
+  It runs the server with the first `node` on your PATH that's on this Mac's own disk. A `node` on an external drive is used only if there's no other: macOS can hold a program started from an external drive until it asks whether Chief may use that drive.
+- **Keeps what you allowed it.** When the keychain has a Developer ID, the developer build is signed with it, so macOS knows it as the same app after every rebuild and doesn't ask again about things you already allowed, such as reading an external drive (LM Studio's models may be on one). Without one it's signed for this Mac only, and macOS asks again after each rebuild.
 - **Shows Chief in its own window.** Closing the window keeps Chief running in the menu bar. **Quit** (⌘Q) stops Chief, schedules and check-ins included, and asks first.
 - **Has a menu-bar icon** that fills in while agents work and shows a red count when steps wait for your OK. Its menu has:
   - Approve / Decline for each waiting step;

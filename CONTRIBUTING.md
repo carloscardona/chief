@@ -28,7 +28,8 @@ the Claude Code CLI. Codex, LM Studio, Tailscale and n8n are optional. `npm run 
 of them.
 
 **Building the app.** `npm run mac` builds a developer copy of the Mac app that runs from this
-folder. `npm run release` builds the downloadable one, `mac/build/Chief-<version>.dmg` (Apple
+folder. It's signed with your Developer ID if the keychain has one (so macOS remembers what you
+allowed it across rebuilds), or for this Mac only if not, or with `CHIEF_UNSIGNED=1`. `npm run release` builds the downloadable one, `mac/build/Chief-<version>.dmg` (Apple
 silicon). It carries its own Node (the version and checksum are pinned in `scripts/build-mac.sh`)
 and the server packed into one file. It's signed with the maintainer's Developer ID and notarized
 by Apple, which needs their certificate and a saved `notarytool` profile (the top of
